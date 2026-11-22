@@ -1,0 +1,33 @@
+name: Bug
+description: Something is wrong or broken
+labels: ["type:bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Remove account numbers, names and other personal data from files and screenshots. Security problems go to the Security tab, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options: ["Self-hosted (Docker)", "Hosted", "Local development"]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or doctor output
+      render: text

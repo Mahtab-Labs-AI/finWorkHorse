@@ -1,0 +1,39 @@
+name: Story
+description: One requirement, or part of one, under an epic (maintainers)
+title: "FR-##: "
+labels: ["type:story"]
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: Who needs this and what it lets them do.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      value: |
+        - [ ] 
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: Test plan
+      description: Golden file for anything touching money.
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+    validations:
+      required: true
+  - type: input
+    id: spec
+    attributes:
+      label: Spec links
+      placeholder: docs/prd.md#functional-requirements · docs/data-model.md

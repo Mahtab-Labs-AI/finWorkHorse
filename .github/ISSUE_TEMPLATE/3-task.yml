@@ -1,0 +1,23 @@
+name: Task
+description: About a day of work; one branch, one pull request
+labels: ["type:task"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What to do
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: input
+    id: paths
+    attributes:
+      label: Paths touched
+      placeholder: analytics/lots/
