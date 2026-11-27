@@ -1,0 +1,31 @@
+name: Epic
+description: A large piece of the plan, broken into stories (maintainers)
+title: "E#: "
+labels: ["type:epic"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What is true for the user when this epic is done?
+    validations:
+      required: true
+  - type: input
+    id: requirements
+    attributes:
+      label: Requirements
+      placeholder: FR-01, FR-02
+  - type: input
+    id: gate
+    attributes:
+      label: Gate and sprints
+      placeholder: M1 · S2–S3
+  - type: textarea
+    id: stories
+    attributes:
+      label: Stories
+      description: Added as sub-issues.
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope

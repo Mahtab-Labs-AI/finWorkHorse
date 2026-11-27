@@ -1,0 +1,90 @@
+# AGENTS.md
+
+Shared rules for every coding agent working in this repository (Claude Code, Codex and others). `CLAUDE.md` imports this file.
+
+## What this project is
+
+finWorkHorse is a multi-user web app that imports broker transactions and positions, tracks lots (including options), reconciles to broker statements and reports returns, allocation and risk. Requirements are numbered FR-01, FR-02 … in [docs/prd.md](docs/prd.md). The data model is in [docs/data-model.md](docs/data-model.md) and the formulas are in [docs/analytics-methodology.md](docs/analytics-methodology.md). If code and docs disagree, stop and ask; do not guess which one is right.
+
+## Stack
+
+- **Backend:** Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, ARQ on Redis
+- **Database:** PostgreSQL 16 with row-level security
+- **Analytics:** pandas, NumPy, scipy, pyxirr, quantstats-lumi, arch
+- **Frontend:** React 18, TypeScript, Vite, TanStack Query and Table, Tailwind, shadcn/ui, Apache ECharts
+- **Infra:** Docker, GitHub Actions, Terraform
+
+## Repository layout
+
+```
+api/              FastAPI app: routers, services, SQLAlchemy models, Alembic migrations
+  importers/      broker CSV templates, mapping wizard, import batches
+  market_data/    Massive client, Yahoo fallback, market calendar
+  identifiers/    CUSIP, ISIN, FIGI, OCC symbol handling
+  connectors/     broker connectors (IBKR MCP client, Flex)
+analytics/        pure Python, no web or database imports
+  lots/           lot engine and trades
+  returns/        valuation, TWR, XIRR, cash
+  reconciliation/ comparison with broker statements
+  risk/           risk and relative metrics
+workers/          ARQ jobs: imports, price sync, valuation rebuild, broker sync
+tools/            portfolio tool layer shared by the API, MCP server and AI assistant
+mcp/              our read-only MCP server (Streamable HTTP and stdio)
+web/              React app
+infra/            Dockerfiles, Terraform
+fixtures/         anonymized broker files and golden expected results
+tests/            cross-package and end-to-end tests
+docs/             PRD, architecture, data model, ADRs, planning
+```
+
+Folders are created by the sprint that first needs them.
+
+## Commands
+
+The project skeleton lands in sprint S1. Until then there is nothing to build or test. When S1 adds them, they will be listed here:
+
+```
+make dev        # start Postgres, Redis, API and web with docker compose
+make test       # unit and integration tests
+make lint       # ruff, mypy, eslint, tsc
+make golden     # golden-file tests for imports, lots, returns, reconciliation
+```
+
+## Rules that always apply
+
+1. **Money is never a float.** Use `decimal.Decimal` in Python, `NUMERIC(20,6)` for money and `NUMERIC(20,8)` for prices and quantities in PostgreSQL, and strings or a decimal library in TypeScript. Every money column has a currency code (USD for the MVP).
+2. **Tests first for money logic.** Any change to imports, lots, returns, cash or reconciliation starts with a failing golden-file test in `fixtures/`. Golden files change only with a reason stated in the PR.
+3. **Every tenant table has `user_id`, and row-level security is on.** Never bypass it with a superuser session in application code. Market data tables are shared and read-only to tenants.
+4. **Brokers are read-only.** Connectors and our MCP server never place, modify or cancel orders. Broker MCP tools are called only through an explicit allowlist in code, and the allowlist has a test proving order tools are blocked.
+5. **Secrets stay secret.** Broker tokens and AI keys are encrypted per user, never logged, never returned to the browser, and redacted from error messages. Do not commit `.env` files or real credentials.
+6. **No real customer data in the repo.** Fixtures are synthetic or anonymized with the owner's permission.
+7. **`analytics/` stays pure.** No FastAPI, SQLAlchemy or network imports there; it takes plain data in and returns plain data out.
+8. **Missing data never crashes a page.** Show a flag and a fix action instead (FR-45).
+9. **One schema change at a time.** Migrations are numbered, the PR carries the `schema-change` label, and two open schema PRs are never allowed.
+10. **Descriptive, not advice.** The app reports on the user's own data. No buy or sell recommendations in code, copy or AI prompts.
+
+## Working on an issue
+
+- One task issue = one branch = one pull request. Name branches `<epic>/<short-task>`, e.g. `e4/fifo-partial-sells`.
+- Keep pull requests under about 400 changed lines. If the work is bigger, split the task first.
+- The PR body says `Closes #<issue>` and fills in the PR template.
+- Update docs in the same PR when behaviour changes. Add an ADR in `docs/adr/` when a decision changes the architecture.
+- Stay inside your lane's paths (see [docs/planning.md](docs/planning.md)). If you need to touch another lane's code, say so in the PR.
+
+## Code Review Rules
+
+Reviewers (Codex, Claude `/code-review` and humans) must flag these as serious:
+
+- A float, `double` or JavaScript `number` used for money, prices or quantities in storage or calculations
+- Money logic changed without a new or updated golden-file test
+- A golden file changed without a stated reason
+- A query on a tenant table that could return another user's rows, or a missing `user_id` or row-level security policy
+- Any code path that could call a broker order tool, or a broker MCP tool missing from the allowlist
+- Secrets, tokens or API keys in code, logs, error messages, fixtures or API responses
+- Real account numbers, names or other personal data in fixtures
+- Web, database or network imports inside `analytics/`
+- A migration that is not reversible, or a second open schema change
+- A page or API that crashes or returns 500 on missing prices, marks or classifications
+- Text that reads as investment advice
+
+Do not flag style issues that the linters already enforce.

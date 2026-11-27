@@ -1,0 +1,76 @@
+# UX design
+
+> Moved from the planning doc on 2026-11-21. This file is now the source of truth; change it in the same PR as the code.
+
+## UX design
+
+**Principle: answer "where is my money and how is it doing?" in one glance, then let the user click into any slice for more.** Every page shares one filter bar and one drill-down position, so clicking "Technology" on the sunburst re-scopes every chart on the page.
+
+**Navigation:** Overview · Holdings · Allocation · Performance · Risk · Transactions · Imports · Settings.
+
+**Overview = the weekly review.** It opens with three plain sentences (value change, top contributor, top detractor), then attention items: options expiring within 14 days, unclassified tickers, reconciliation differences, import gaps. This header is built from rules, so it works without AI; v1 lets the BYOK assistant rewrite it.
+
+**First run.** A demo portfolio (two accounts, stocks, ETFs and a few option spreads) is loaded before any upload, so every screen shows real-looking data. A Reconciliation page per account compares our value, cost basis and realized P&L with the broker statement and explains each difference.
+
+**Global filter bar:** account picker (all, a group, or one account) · date range (1M, 3M, YTD, 1Y, 3Y, Max, custom) · group-by path builder (drag dimensions: Asset class › Sector › Industry › Asset › Lot) · benchmark · Simple / Advanced toggle · theme.
+
+**Drill-down behaviour**
+
+1. Click a segment (sunburst, treemap, table row) → that node becomes the scope; a breadcrumb shows the path (All › Equity › Technology › Semiconductors).
+2. All panels refresh for the node: KPIs, performance line, allocation history of its children, risk stats.
+3. At asset level the table expands to lots: open date, qty, cost, value, $ and % return, short/long term.
+4. "Group next by…" menu on any node changes the next dimension without leaving the page (e.g. Technology › by Account).
+
+**Chart catalog**
+
+| Chart | Question it answers | Page | Mode |
+| --- | --- | --- | --- |
+| KPI tiles: value, day change, $ and % return, TWR, XIRR | How am I doing? | Overview | Simple |
+| Sunburst for the top two levels, then icicle or treemap + table | Where is my money, level by level? | Overview, Allocation | Simple |
+| Treemap, size = value, colour = return | Which slices drive gains and losses? | Allocation | Simple |
+| 100% stacked area over time | How has my mix shifted over the range? | Allocation | Simple |
+| Start vs end weight bars (diverging) | Which groups gained or lost weight? | Allocation | Simple |
+| Sankey of reallocation between periods | When did money move from one asset class to another? | Allocation | Advanced (v1) |
+| Value line + net contributions line | Is growth from markets or from deposits? | Performance | Simple |
+| Cumulative return lines, rebased to 100 | How did groups compare over time vs benchmark? | Performance | Simple |
+| Contribution-to-return bars | Which groups added or subtracted the most? | Performance | Simple |
+| Monthly returns heatmap | Which months were good or bad? | Performance | Advanced |
+| Underwater (drawdown) chart | How deep and long were the declines? | Risk | Simple |
+| Histogram + normal curve (bell graph) | Are my returns normal or fat-tailed? | Risk | Advanced |
+| Lognormal forward-value density | Where might the portfolio be in a year? | Risk | Advanced |
+| Q-Q plot | How far do tails depart from normal? | Risk | Advanced |
+| Risk vs return scatter, bubble = weight | Which holdings pay for their risk? | Risk | Simple |
+| Rolling Sharpe, Sortino, volatility lines | Is risk-adjusted return improving? | Risk | Advanced |
+| EWMA / GARCH volatility forecast vs realized | Is volatility rising? | Risk | Advanced (v1) |
+| Correlation heatmap of groups | Am I really diversified? | Risk | Advanced (v1) |
+
+**Added after the panel review**
+
+| Chart | Question it answers | Page | Mode |
+| --- | --- | --- | --- |
+| Reconciliation table with difference flags | Do my numbers match the broker? | Reconciliation | Simple |
+| Trade markers on the allocation timeline | When did I move money, and from where to where? | Allocation | Simple |
+| Options expiration calendar | What expires this week and month? | Overview, Options | Simple |
+| Concentration panel (top-10, largest exposure, effective holdings) | Am I too concentrated? | Risk | Simple |
+| Excess return vs benchmark with tracking error | Am I beating the benchmark, and how consistently? | Performance | Advanced |
+| Strategy scorecard bars (win rate, expectancy) | Which strategies actually work for me? | Options | Simple (v1) |
+| Drift vs decisions waterfall per group | Did the mix change because of markets or because of me? | Allocation | Simple (v1) |
+| Allocation vs selection bars by sector | Was I right on sectors or on stock picks? | Performance | Advanced (v1) |
+| Weight vs risk contribution bars | Which holdings carry my risk? | Risk | Advanced (v1) |
+
+### Allocation targets and bands over time (FR-67, v1)
+
+**Targets are optional guardrails, and the value is in seeing actual weight move against its band over time, not in a single snapshot.** Each target has four numbers (target, minimum, maximum, current), like the advisory portal, but targets are versioned with effective dates and charted as history.
+
+- **Levels:** instrument or asset class (stocks, ETFs, options, cash), sector, industry, and single name; each level drills into the next (asset class › sector › industry › holding).
+- **Simple setup:** most users start with ceilings only ("no sector above 30%", "no single stock above 10%", "options notional below 50% of equity"); full target + min + max is optional.
+- **Versioned targets:** changing a target creates a new version from a date, so the chart shows when the goal moved and how the portfolio followed.
+- **Views:** a current table (target, min, max, current, gap) and, for any row, the band-over-time chart below; small multiples compare all sectors or all industries at once.
+- **Metrics:** time in band (% of days or month-ends), number and length of breaches, current gap to target in $ and %.
+- **Signals, not advice:** breaches appear as attention items in the weekly review and the digest. No buy or sell suggestions.
+
+The chart shows actual weight as a line over month-ends, with the target as a stepped line and the min–max band shaded behind it; the band steps when a target version changes, and month-ends outside the band are marked.
+
+**Simple vs Advanced.** Simple mode is laid out as the weekly review and shows plain-language labels ("Worst drop from a high", "Return per unit of downside risk" from Sortino) and at most four numbers per panel, each with an ⓘ explanation. Advanced mode shows every metric, formulas on hover, return frequency (daily, weekly, monthly), raw tables and export.
+
+**Themes.** Design tokens as CSS variables; registered ECharts light and dark themes; "follow system" default via `prefers-color-scheme`. One colour per asset class, fixed across every chart, from a colour-blind-safe palette validated in both themes. Every chart offers a "view as table" toggle.

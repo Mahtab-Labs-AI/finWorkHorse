@@ -1,0 +1,29 @@
+name: Broker template
+description: Ask for, or contribute, a CSV import template for a broker
+labels: ["broker-template"]
+body:
+  - type: markdown
+    attributes:
+      value: Only attach anonymized sample rows. Replace account numbers, names and amounts you consider private.
+  - type: input
+    id: broker
+    attributes:
+      label: Broker
+    validations:
+      required: true
+  - type: dropdown
+    id: file
+    attributes:
+      label: Export type
+      multiple: true
+      options: ["Transactions", "Positions", "Realized gains", "Other"]
+  - type: textarea
+    id: sample
+    attributes:
+      label: Header row and a few anonymized rows
+      render: text
+  - type: textarea
+    id: notes
+    attributes:
+      label: Rows that are tricky
+      description: Options assignments, splits, transfers, DRIP, fees …

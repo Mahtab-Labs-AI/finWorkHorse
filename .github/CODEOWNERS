@@ -1,0 +1,25 @@
+# Maintainer review is required on these paths (branch protection: "Require review from Code Owners").
+# Default owner for everything:
+*                         @behzadgof
+
+# Money core: lots, returns, reconciliation (line-by-line review)
+/analytics/lots/          @behzadgof
+/analytics/returns/       @behzadgof
+/analytics/reconciliation/ @behzadgof
+/fixtures/golden/         @behzadgof
+
+# Schema and migrations
+/api/migrations/          @behzadgof
+
+# Auth, key handling, broker connectors, MCP
+/api/auth/                @behzadgof
+/api/secrets/             @behzadgof
+/api/connectors/          @behzadgof
+/mcp/                     @behzadgof
+/ai/                      @behzadgof
+
+# Infrastructure, CI and agent rules
+/infra/                   @behzadgof
+/.github/                 @behzadgof
+/AGENTS.md                @behzadgof
+/CLAUDE.md                @behzadgof
