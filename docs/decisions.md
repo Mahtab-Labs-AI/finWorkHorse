@@ -46,3 +46,4 @@ Answers to the open questions, Nov 21, 2026.
 | Identifiers | Track CUSIP and ISIN in addition to ticker; placeholders when unknown | FR-56 in MVP; identifier history table; OpenFIGI resolver; CGS licensing check before commercial launch |
 | Allocation targets | Keep target / min / max / current, but make the history of actual vs band the main view, by asset class, sector and industry | FR-67 in v1; versioned targets; rebalance advice stays out |
 | IBKR connection | Pull positions, balances and trades through IBKR's official MCP server instead of file import; Flex for history | FR-71, MVP Should or first v1 item; read-only allowlist; confirm IBKR terms |
+| Identifier scope (Nov 27) | CUSIP and ISIN are stored per user, never on the shared securities table, to avoid CUSIP licensing violations | `security_identifiers` tenant rows (ADR-0009); a shared licensed table for organization deployments is a Later item |
