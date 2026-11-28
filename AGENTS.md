@@ -52,7 +52,7 @@ make golden     # golden-file tests for imports, lots, returns, reconciliation
 
 ## Rules that always apply
 
-1. **Money is never a float.** Use `decimal.Decimal` in Python, `NUMERIC(20,6)` for money and `NUMERIC(20,8)` for prices and quantities in PostgreSQL, and strings or a decimal library in TypeScript. Every money column has a currency code (USD for the MVP).
+1. **Money is never a float.** Use `decimal.Decimal` in Python, `NUMERIC(20,6)` for money, `NUMERIC(20,8)` for prices and quantities and `NUMERIC(24,12)` for FX rates in PostgreSQL, and strings or a decimal library in TypeScript. Float is allowed only in the analytics zones listed in [ADR-0010](docs/adr/0010-decimal-float-boundary.md). Every money column has a currency code (USD for the MVP).
 2. **Tests first for money logic.** Any change to imports, lots, returns, cash or reconciliation starts with a failing golden-file test in `fixtures/`. Golden files change only with a reason stated in the PR.
 3. **Every tenant table has `user_id`, and row-level security is on.** Never bypass it with a superuser session in application code. Market data tables are shared and read-only to tenants.
 4. **Brokers are read-only.** Connectors and our MCP server never place, modify or cancel orders. Broker MCP tools are called only through an explicit allowlist in code, and the allowlist has a test proving order tools are blocked.
@@ -76,6 +76,7 @@ make golden     # golden-file tests for imports, lots, returns, reconciliation
 Reviewers (Codex, Claude `/code-review` and humans) must flag these as serious:
 
 - A float, `double` or JavaScript `number` used for money, prices or quantities in storage or calculations
+- A Decimal-to-float conversion outside `analytics/numeric.py`, or a float result flowing into a stored or reconciled money value (ADR-0010)
 - Money logic changed without a new or updated golden-file test
 - A golden file changed without a stated reason
 - A query on a tenant table that could return another user's rows, or a missing `user_id` or row-level security policy
