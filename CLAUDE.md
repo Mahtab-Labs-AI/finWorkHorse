@@ -10,12 +10,12 @@
 4. **Before opening the PR:** run the tests and linters, then run `/code-review` and fix what it finds.
 5. **Open the PR** with `Closes #<issue>` and the template filled in. Codex reviews it automatically; fix its findings in the same branch.
 6. **Never merge.** Only the maintainer merges.
-7. **End every session with a three-line comment on the issue:** what changed, what is next, what is blocked.
+7. **End every session that worked on an issue with a three-line comment on that issue:** what changed, what is next, what is blocked.
 
 ## Parallel work
 
 - Each parallel session runs in its own worktree (`claude --worktree <name>`) or a cloud session.
-- At most one agent works in the money core at a time.
+- At most one agent works in the money core at a time, in a local worktree, not a cloud session (see `docs/planning.md`).
 - If two tasks would touch the same files or both need a migration, do them one after the other.
 
 ## When to stop and ask
@@ -24,3 +24,7 @@
 - A fix needs a schema change that the issue did not mention.
 - A test fixture would need real account data.
 - A change touches auth, key handling, broker connectors or infrastructure and the issue did not say so.
+
+## Plugins and skills
+
+Project rules (`CLAUDE.md`, `AGENTS.md`) override plugin skills. Never merge into `main` locally: finish a branch by pushing it and opening a PR. Stop and ask on anything in "When to stop and ask", even inside a superpowers workflow.
