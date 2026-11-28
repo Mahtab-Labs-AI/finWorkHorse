@@ -1,6 +1,6 @@
 # ADR-0009: Schema conventions
 
-- Status: proposed
+- Status: accepted (2026-11-28)
 - Date: 2026-11-27
 
 ## Context
