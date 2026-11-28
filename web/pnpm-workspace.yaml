@@ -1,0 +1,3 @@
+# Lets esbuild's install script run (Vite needs its native binary). Other build scripts stay blocked.
+onlyBuiltDependencies:
+  - esbuild
