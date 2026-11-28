@@ -41,7 +41,17 @@ Folders are created by the sprint that first needs them.
 
 ## Commands
 
-The project skeleton lands in sprint S1. Until then there is nothing to build or test. When S1 adds them, they will be listed here:
+Python tooling is uv, ruff, mypy and pytest ([ADR-0006](docs/adr/0006-python-and-web-tooling.md)):
+
+```
+uv sync                    # install Python 3.12, the workspace packages and dev tools
+uv run pytest              # tests
+uv run ruff check .        # lint (analytics/ also bans web, database and network imports)
+uv run ruff format --check .
+uv run mypy                # strict type check of api/, analytics/ and workers/
+```
+
+The Makefile and docker compose land with #26:
 
 ```
 make dev        # start Postgres, Redis, API and web with docker compose
