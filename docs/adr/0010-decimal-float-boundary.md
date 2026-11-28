@@ -1,92 +1,129 @@
 # ADR-0010: Decimal and float boundary, numeric precision and FIFO golden files
 
-- Status: proposed
-- Date: 2026-11-28
+- Status: accepted
+- Date: 2026-11-28 (revised the same day after panel review)
 
 ## Context
 
-ADR-0004 says money is `Decimal` and that analytics "convert to float only for statistics such as volatility, never for stored values". It does not say which modules may use float, how values cross back, how CI enforces it, or what precision FX rates need. The analytics stack (pandas, NumPy, pyxirr, quantstats-lumi, scipy, arch) works only in float64, and the lot engine (#59, FR-05) starts in S2 on Dec 21, 2026. Gate M1 requires cost basis to match the broker, so the boundary and the rounding rules must be fixed before the first lot code lands.
+ADR-0004 says money is `Decimal` and that analytics "convert to float only for statistics such as volatility, never for stored values". It does not say which modules may use float, how values cross back, how CI enforces it, how stored results are recomputed when a rule changes, or what precision FX rates need. The analytics stack (pandas, NumPy, pyxirr, quantstats-lumi, scipy, arch) works only in float64, and the lot engine (#59, FR-05) starts in S2 on Dec 21, 2026. Gate M1 requires cost basis to match the broker, so the boundary and the rounding rules must be fixed before the first lot code lands.
 
-This ADR refines ADR-0004 and ADR-0009 rule 5. It keeps their storage types and adds an FX rate type.
+This ADR refines ADR-0004 and ADR-0009 rule 5. It keeps their storage types and adds an FX rate type. A review panel (project manager, production manager, two senior developers) and two financial accountants reviewed the first draft on Nov 27–28, 2026; this version applies their blocking and major findings.
 
 ## Decision
 
-### 1. Zones
+### 1. Zones (default deny)
 
-Money, prices, quantities and anything summed into them stay `Decimal` end to end. Float64 is allowed only inside functions that turn a Decimal series into a ratio or statistic, and that output never flows back into a money value.
+Money, prices, quantities and anything summed into them stay `Decimal` end to end. **Float64 is allowed only in these modules:**
 
-| Zone | Float allowed? | Notes |
-| --- | --- | --- |
-| Import and parsing (`api/importers/`, `api/connectors/`) | No | Parse broker text straight to `Decimal(str)` |
-| Lots and closures (`analytics/lots/`, FR-05) | No | No NumPy, pandas or scipy imports |
-| Cash and valuation (`valuation_daily` MV and CF) | No | MV = sum of qty x close in Decimal |
-| Dollar returns: unrealized, realized, income, total (FR-09) | No | These are money |
-| TWR (FR-09, FR-49) | No | Chain-linked in Decimal, quantized to 10 places |
-| Reconciliation (`analytics/reconciliation/`) | No | Differences are money |
-| XIRR (FR-09) | Yes, inside the call | `pyxirr` needs float; output is a rate |
-| Risk, relative, concentration, distributions (FR-12, FR-13) | Yes | Input is the TWR daily return series |
-| Storage | No | No `real`, `double precision` or `money` columns (ADR-0009) |
-| API | No | Money, rates and ratios serialize as strings |
-| Web | Charts only | Tables and tooltips show the API string; a JS `number` is allowed only as a chart coordinate |
+| Float zone | Why |
+| --- | --- |
+| `analytics/numeric.py` | The only Decimal-to-float and float-to-Ratio doors |
+| `analytics/returns/xirr.py` | `pyxirr` solves iteratively in float; output is a rate |
+| `analytics/risk/` | Risk, relative, concentration and distribution statistics (FR-12, FR-13) on the TWR daily return series |
+
+**Everything else is a money zone,** including `api/`, `workers/`, `tools/`, `mcp/`, the grouping engine that splits market value by classification weight, valuation, cash, dollar returns, TWR, lots and reconciliation. In money zones:
+
+- SQL never applies `ln`, `exp`, `power`, `percentile_cont` or a `::float` / `CAST(... AS double precision)` to money, prices or quantities; these return `double precision`.
+- Money in `jsonb` is stored as a JSON string, never a JSON number.
+- The web app shows API strings in tables and tooltips; a JS `number` is allowed only as a chart coordinate.
 
 ### 2. Numeric types
 
-| Value | PostgreSQL | Python type | Reason |
+| Value | PostgreSQL | Python | Reason |
 | --- | --- | --- | --- |
 | Money: trade amounts, fees, dividends, balances, total cost basis | `NUMERIC(20,6)` | `Money` | 14 integer digits; scale 6 exceeds every ISO 4217 minor unit (max 4) |
 | Quantity: shares, fractional shares, option contracts | `NUMERIC(20,8)` | `Qty` | Contracts stored as contracts with a separate multiplier, never as 100x shares |
 | Price, including sub-penny and option premium | `NUMERIC(20,8)` | `Price` | Covers 4-place sub-penny quotes |
 | FX rate | `NUMERIC(24,12)` | `FxRate` | 12 integer digits for high-unit currencies (COP or VND per USD); 12 places keep significant digits on inverse quotes |
-| Ratios: returns, weights in results, risk statistics | `NUMERIC(20,10)` | `Ratio` | Persisted ratios only |
+| Ratios: returns, risk statistics | `NUMERIC(20,10)` | `Ratio` | Persisted ratios only |
 | Per-unit cost basis | not stored | derived | Total cost / qty repeats (1000 / 3); total cost is the source of truth |
 
 `NUMERIC(19,8)` was considered and rejected for both money and rates. For money it leaves 11 integer digits: at an assumed rate of about 4,000 COP per USD that overflows near USD 25M held in pesos, sooner for summed totals. For rates, 8 places keep only 5 significant digits on a USD-per-COP quote (about 0.00024), which can be about USD 50 off on 10 billion pesos.
 
 FX tables arrive in v2 (USD-only MVP), but the type is fixed now so v2 needs no migration of money columns. Money scale stays 6 for every currency; a `currencies` table holds each currency's ISO 4217 minor unit (for example COP 2, USD 2, JPY 0, CLP 0, KWD 3, CLF 4) for display and reconciliation.
 
-### 3. Rules at the boundary
+### 3. Modules and types
 
-1. **One door out.** Decimal to float happens only in `analytics/numeric.py`. A bare `float(...)` on a money value anywhere else is a review-blocking defect.
-2. **One door back.** Float results re-enter only through `ratio_from_float(x, places=10)`, which returns a quantized `Ratio`.
-3. **Floats never become money.** A float-zone output is never multiplied back into a stored or reconciled dollar amount. A descriptive dollar figure (for example VaR in dollars) is computed as Decimal MV x `Ratio` and never persisted as a balance.
-4. **No Decimal from a float.** Use `Decimal("0.1")`, never `Decimal(0.1)`. Money zones run with the `decimal.FloatOperation` trap on.
-5. **Non-finite results are data gaps.** NaN or infinity (for example an XIRR that does not converge) returns `None` plus a data flag, never a 500 (FR-45).
+- **`analytics/money.py`** (standard library only; every money zone imports it): `Money`, `Price`, `Qty`, `FxRate` as `NewType` over `Decimal`; `Ratio`; quantize helpers; the allocation helper of section 5; `install_context()`.
+- **`analytics/numeric.py`** (imports NumPy; only float zones import it): `to_float_array`, `to_float`, `ratio_from_float(x, places=10)`.
+- **`Ratio` is a frozen wrapper class around `Decimal`, not a `Decimal` subclass.** It supports arithmetic only with other `Ratio` values and exposes `apply(amount) -> Decimal` for an explicit, descriptive money x ratio. `Money + Ratio` is then a mypy error and a runtime `TypeError`. `NewType` alone does not stop `Money + Ratio` (the sum type-checks as plain `Decimal`); it only catches a wrong type at a function boundary.
+- **Pinned context.** `install_context()` sets `decimal.DefaultContext` and the current context to precision 28, `ROUND_HALF_EVEN`, with the `FloatOperation`, `InvalidOperation` and `DivisionByZero` traps on. It runs at API startup, ARQ worker startup and test-session start, so threads from `ThreadPoolExecutor` and `run_in_executor` inherit it. Float-zone tests opt out through a fixture.
 
-### 4. Rounding
+### 4. Rules at the boundary
+
+1. **One door out.** Decimal to float happens only in `analytics/numeric.py`.
+2. **One door back.** Float results re-enter only through `ratio_from_float`, which returns a quantized `Ratio`.
+3. **Floats never become money.** A float-zone result never flows into a stored or reconciled amount. A descriptive dollar figure (for example VaR in dollars) is `ratio.apply(market_value)`, labelled descriptive, and never persisted as a balance.
+4. **No Decimal from a float.** Use `Decimal("0.1")`, never `Decimal(0.1)` or `Decimal.from_float`. With the trap on, `Decimal(float)` and ordering comparisons (`<`, `max`) raise, but `==`, `!=`, `in`, dictionary lookups, `float(Decimal)` and `math.*` calls pass silently, so the float scan covers those.
+5. **Known float leaks are banned in money zones:** `pandas.read_sql` and `DataFrame.from_records` without `coerce_float=False`; pandas reductions over Decimal columns (`.mean()`, `.std()` return `float64`); `json.loads` without `parse_float=Decimal`; raw SQL results not mapped through `Numeric(asdecimal=True)`; `/` between two ints.
+6. **Non-finite results are data gaps.** NaN or infinity (for example an XIRR that does not converge) returns `None` plus a data flag, never a 500 (FR-45).
+7. **API types.** A shared Pydantic type `MoneyStr` (and `RatioStr`, `FxRateStr`) accepts only JSON strings, rejects JSON numbers, and publishes JSON schema type `string`, on request and response models alike.
+
+### 5. Rounding and allocation
 
 | Stage | Rule |
 | --- | --- |
-| Per transaction | Store the broker's own amount and fees as given; never rebuild them from qty x price |
-| Storage | `ROUND_HALF_EVEN` when quantizing: money 6 places, prices and quantities 8, FX rates 12, ratios 10. Intermediate math keeps full context precision (28 digits) |
-| Lot closures | A partial close takes `cost_total x q / qty_open`; the close that empties the lot takes `cost_total` minus the sum of earlier closure costs. For a sell across several lots, proceeds are split by quantity and the last lot matched takes the proceeds remainder. Parts always sum exactly to the whole |
-| Broker matching (gate M1) | Round each closure line to the currency's minor unit, then sum and compare with the broker statement or 1099-B, within one minor unit per line |
-| Display | `ROUND_HALF_UP` to the currency's minor unit, looked up from `currencies`, never a fixed 2 |
+| Per transaction | The broker's `amount` and `fees` are the source of truth, stored as given; never rebuilt from qty x price. Buy fees are part of the lot's `cost_total`; a sell's proceeds are the broker's net amount after fees |
+| Storage | `ROUND_HALF_EVEN` when quantizing: money 6 places, prices and quantities 8, FX rates 12, ratios 10. Intermediate math keeps full precision |
+| Lot cost on a close | A partial close takes `cost_total x q / qty_open`. The close that empties the lot takes `cost_total` minus the sum of earlier closure costs. Splitting from the original cost, not the remaining cost, keeps every result independent of the order of earlier partial sells |
+| Proceeds across lots | A sell's net proceeds are split by quantity across the lots it closes; the last lot matched takes the remainder |
+| Broker matching (gate M1) | Round each closure line to the currency's minor unit, then compare with the broker statement or 1099-B within one minor unit per line. Differences beyond that carry a reason code (for example wash-sale basis adjustment, which is out of scope for MVP lots) |
+| Display | `ROUND_HALF_UP` to the currency's minor unit from `currencies`, never a fixed 2 |
 | Analytics totals | Sum unrounded stored values |
 
-Assumption: brokers round half-up on statements. Confirm against Schwab and Fidelity samples in the S2 golden set.
+Assumption until checked against the Schwab and Fidelity samples: brokers round half-up on statements.
 
-### 5. FX conversion (v2, fixed now)
+### 6. Lot ordering, oversells and missing history
 
-- Store each rate as quoted, with base, quote, rate date and source. Derive inverses in Decimal at compute time; never store a rounded inverse.
-- Convert per transaction, not totals. Use the broker's reported rate when there is one, else trade-date spot. Quantize once to scale 6, then sum. Holdings are valued at a closing rate.
-- Keep the original amount and currency, the rate and the converted amount side by side.
+- **Order within a trade date:** broker execution time when the file has one, else `transactions.seq`. `seq` is assigned at import in chronological order for that broker's file layout (Schwab exports are newest first, so they are reversed) and is kept when a re-import dedupes a row by `row_hash`.
+- A sell matches only lots opened before it in that order, never a buy later the same day.
+- **Oversell:** close the quantity available, record the unmatched quantity in `data_health_issues` ("insufficient lots"), and continue the rebuild; never create a negative stock lot and never stop the whole account.
+- **History before the import window:** opening lots are seeded from the positions snapshot (`basis_status = seeded_from_snapshot`, FR-02) so sells of older shares have lots to match.
 
-### 6. Enforcement
+### 7. Holding period
 
-| Check | What fails CI |
-| --- | --- |
-| Import contract (`import-linter`) | Money-zone modules importing `numpy`, `pandas`, `scipy`, `pyxirr` or `quantstats` |
-| Float scan (`tools/check_float_boundary.py`, in `make lint`) | `float(`, `Decimal(<float>)`, `.astype(float)`, `np.float64` in money-zone paths |
-| Types (mypy strict on money-zone paths) | A `float` or `Ratio` passed where `Money` is expected |
-| Runtime trap (`FloatOperation`) | Implicit float and Decimal mixing during tests |
-| Schema test (ADR-0009 rule 12) | Any float column |
-| API schema test | A money, rate or ratio field typed `number` instead of `string` |
+Long term means held more than one year, counted from the day after the trade date. The anniversary is computed with an add-one-year helper (`date.replace(year=...)` raises on Feb 29). A lot bought Feb 29, 2024 has its anniversary on Feb 28, 2025: a sale on Feb 28 is short term and a sale on Mar 1 is long term. This follows the IRS "more than one year" rule as we read it; it is descriptive, not tax advice.
+
+### 8. Recomputing stored results
+
+Lots, closures and valuations are derived data and are rebuilt when the rules change.
+
+- `lots`, `lot_closures`, `valuation_daily` and any persisted ratio carry `calc_version`. The code constant `CALC_VERSION` is bumped by any change to rounding, allocation, ordering or lot rules, and by any golden-file change that changes semantics.
+- A version bump enqueues one rebuild job per account (ARQ job id per account, so jobs coalesce). The job is idempotent: it writes new rows and swaps them in one transaction.
+- Realized P&L differences per closure between versions are written to `audit_log`, and the user sees a "recalculated" flag with the date.
+- Re-imports and back-dated edits mark the account dirty from the earliest affected trade date; the rebuild runs from that date forward. While dirty, the UI shows "recomputing". A failed rebuild marks the values stale, never leaves them looking current.
+
+### 9. Performance
+
+Valuation and TWR run as Python loops over Decimal, a risk to the < 1.5 s p95 dashboard target (5 accounts, 500 lots, 3 years). Daily market value, flows and sub-period returns are precomputed per account and per security by the rebuild job; a request only chains precomputed values for the node and range asked. The benchmark runs in S3 on synthetic data, not in S4, with a nightly pytest-benchmark threshold rather than a per-PR gate.
+
+### 10. Enforcement
+
+| Check | What fails CI | When |
+| --- | --- | --- |
+| Import contract (`import-linter`, whole module names) | Any module outside the float zones importing `numpy`, `pandas`, `scipy`, `pyxirr`, `quantstats`, `arch` or `analytics.numeric` | S1 |
+| Float scan (`tools/check_float_boundary.py`, AST, in `make lint`) | Outside the float zones: `float()` calls, `Decimal(<float>)`, `from_float`, `math.*` on Decimals, `.astype(float)`, `np.float64`, rule 5 leaks, the SQL functions and casts in section 1 | S2 day 1 |
+| Types (mypy strict on money-zone paths) | `float` or `Ratio` passed where `Money` is expected; `Money + Ratio` | S2 day 1 |
+| Runtime context | `install_context()` not called at API, worker or test startup | S2 day 1 |
+| Schema test (ADR-0009 rule 12) | Any float column; a derived table without `calc_version` | S2 day 1 |
+| API schema test | A money, rate or ratio field that is not `MoneyStr`-style string on request or response schemas | with #44 |
 
 Money-zone golden files compare exactly, as strings at storage scale. Float-zone outputs compare with a tolerance stated in the golden file.
 
 ## FIFO golden files for #59
 
-Synthetic cases in `fixtures/lots/fifo/<case-id>/`, written before any lot code: `README.md`, `account.yaml`, `transactions.csv`, `expected.lots.csv`, `expected.closures.csv`. Column lists are provisional until the lot-engine interface is settled in #59.
+Synthetic cases in `fixtures/lots/fifo/<case-id>/`, committed and failing before the engine PR. Column lists are provisional until the lot-engine interface is settled in #59.
+
+```
+README.md               what the case proves; reason for any golden change
+account.yaml            lot_method: FIFO, currency: USD
+transactions.csv        canonical internal format with seq (not a broker CSV)
+expected.lots.csv       open_txn_id, open_date, qty_open, qty_remaining, cost_total, cost_remaining, basis_status, status
+expected.closures.csv   open_txn_id, close_txn_id, qty, proceeds, cost, realized_pnl, term
+expected.flags.csv      txn_id, flag, qty_unmatched
+```
+
+Lots are keyed by `open_txn_id` from `transactions.csv`, not by a database id. Every number is a string at storage scale: money 6 places, quantities 8.
 
 | ID | Scenario | Proves |
 | --- | --- | --- |
@@ -94,33 +131,44 @@ Synthetic cases in `fixtures/lots/fifo/<case-id>/`, written before any lot code:
 | F02 | Two buys, sell exactly the first lot | FIFO order; lot closes fully |
 | F03 | One buy, partial sell | Closure row plus remaining qty and cost |
 | F04 | Two buys, one sell spanning both | FIFO across lots; proceeds split by qty; mixed terms |
-| F05 | Buy and sell with commissions and fees | Buy fees add to cost; sell fees reduce proceeds |
-| F06 | Sells on the one-year anniversary and the day after | Short vs long term (more than one year is long) |
-| F07 | Two buys on the same day, then a sell | Same-day tie-break |
-| F08 | Sell more shares than held | No negative stock lot; the row is flagged |
+| F05 | One lot, buy and sell with fees | Buy fees in cost; proceeds are the net amount |
+| F06 | Sells on the anniversary and the day after, including a Feb 29, 2024 buy sold Feb 28 and Mar 1, 2025 | Short vs long term boundary (section 7) |
+| F07 | Two buys and a sell on one trade date, no execution time | Order by `seq`; a sell never matches a later same-day buy |
+| F08 | Sell more shares than held | Available lots close; unmatched qty in `expected.flags.csv`; rebuild continues |
 | F09 | 3 shares for 1000.00, sold one at a time | Closure costs 333.333333, 333.333333, 333.333334 sum to 1000.000000 |
+| F10 | F04 with fees on both sides | Fee and remainder allocation across lots |
 
-Worked example F04: buy 100 at 10.00 on 2025-01-02, buy 50 at 12.00 on 2025-03-03, sell 120 at 15.00 on 2026-02-02 (proceeds 1800.00). Lot 1 closes 100 with proceeds 1500.000000, cost 1000.000000, P&L 500.000000, long term. Lot 2 closes 20 with proceeds 300.000000, cost 240.000000, P&L 60.000000, short term, leaving 30 at cost 360.000000.
+**F04:** buy 100 at 10.00 on 2025-01-02 (cost 1000.00); buy 50 at 12.00 on 2025-03-03 (cost 600.00); sell 120 at 15.00 on 2026-02-02 (net 1800.00).
 
-Out of scope for #59: other lot methods, splits (FR-06), options lots (FR-22), transfers in, wash sales. Returns golden files for #71 are specified when #71 is refined in S3.
+| Lot | Qty closed | Proceeds | Cost | P&L | Term | Left |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 100.00000000 | 1500.000000 | 1000.000000 | 500.000000 | long | 0.00000000 / 0.000000 |
+| 2 | 20.00000000 | 300.000000 | 240.000000 | 60.000000 | short | 30.00000000 / 360.000000 |
+
+**F10:** as F04, but lot 2 has a 1.00 buy fee (cost 601.00) and the sell nets 1800.01 after fees.
+
+| Lot | Qty closed | Proceeds | Cost | P&L | Left |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 100.00000000 | 1500.008333 | 1000.000000 | 500.008333 | 0.00000000 / 0.000000 |
+| 2 | 20.00000000 | 300.001667 (remainder) | 240.400000 | 59.601667 | 30.00000000 / 360.600000 |
+
+Out of scope for #59: other lot methods, splits (FR-06), options lots (FR-22), transfers in, wash sales.
+
+**Returns golden files (#71)** are written when #71 is refined in S3. They must cover about a quarter of history reusing F04 and F05 lots, a dividend, a deposit and a withdrawal; assert exactly that unrealized + realized + income equals MV(end) - MV(start) - net flows + income; test TWR at both account level (deposits are flows) and asset level (buys and sells are flows); and use a relative tolerance for XIRR.
 
 ## Consequences
 
-- Reviewers check one module and a fixed set of paths; lots, valuation, dollar returns and TWR have exact golden files; the analytics libraries stay usable.
-- Valuation and TWR run as Python loops over Decimal, a risk to the 1.5 s p95 dashboard target. `valuation_daily` is precomputed by the rebuild job; benchmark it before M2.
-- Adding `FxRate` and `currencies` now avoids a money-column migration when multi-currency arrives in v2.
+- Reviewers check two modules and a short list of float-zone paths; lots, valuation, dollar returns and TWR have exact golden files; the analytics libraries stay usable.
+- The schema gains `transactions.seq`, `lots.cost_remaining`, `calc_version` on derived tables, a `currencies` table and the `FxRate` type; these land with the schema task (#36).
+- Rule changes after launch cost a rebuild per account, but they are versioned, audited and visible to the user.
+- Decimal valuation is slower than vectorized float; precomputation and the S3 benchmark manage that risk.
 
-## Open items
+## Open questions
 
-A panel review on 2026-11-27 rated this ADR sound with changes. These items are still to be decided before it is accepted:
-
-- Split `numeric.py` so money-zone modules can import the types without importing NumPy.
-- `NewType` does not stop `Money + Ratio`; consider a `Ratio` wrapper class.
-- The `FloatOperation` trap does not catch equality, `from_float` or executor threads; set it process-wide and extend the scan.
-- A `calc_version` on derived tables and a rebuild plan for when a rounding or lot rule changes.
-- Same-day tie-break (F07) and oversell handling (F08) against real Schwab exports.
-- Holding period for a lot bought on Feb 29.
-- Size and sprint of the enforcement work in S1 versus S2.
+| # | Question | Owner | Decide by |
+| --- | --- | --- | --- |
+| Q1 | Do Schwab and Fidelity round statement amounts half-up? Confirm with the anonymized samples | Maintainer | Dec 18, 2026 |
+| Q2 | Does the Schwab transactions export carry an execution time? If not, F07's `seq` rule is final | Maintainer | Dec 18, 2026 |
 
 ## Alternatives considered
 
@@ -130,4 +178,5 @@ A panel review on 2026-11-27 rated this ADR sound with changes. These items are 
 | Decimal everywhere, with hand-written XIRR and risk statistics | Large custom numeric code for ratios that need no cent precision |
 | TWR in float64 | Golden files would need tolerances on the headline return |
 | `NUMERIC(19,8)` for money and rates | Too little integer headroom for money; too few significant digits for inverse rates |
+| Per-currency money scale | More schema complexity; scale 6 already covers every minor unit |
 | Integer micro-units | Scale juggling across 6- and 8-place columns; no gain over `NUMERIC` and `Decimal` |
