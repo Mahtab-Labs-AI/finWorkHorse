@@ -32,7 +32,8 @@ strict = true
 files = ["api", "analytics", "workers"]
 
 [tool.pytest.ini_options]
-testpaths = ["api", "analytics", "workers"]
+# tests/ holds cross-package and end-to-end tests (ADR-0006); pytest skips it while it doesn't exist.
+testpaths = ["api", "analytics", "workers", "tests"]
 addopts = "--import-mode=importlib -ra"
 
 [dependency-groups]
