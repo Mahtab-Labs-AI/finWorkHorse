@@ -1,0 +1,39 @@
+[project]
+name = "finworkhorse-analytics"
+version = "0.0.0"
+description = "Pure analytics: lots, returns, reconciliation, risk. No web, database or network imports."
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# The package is this folder itself (analytics/lots/, analytics/numeric.py ...), so the paths in
+# CODEOWNERS and the ADRs stay valid. The editable install puts the repo root on sys.path.
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+dev-mode-dirs = [".."]
+
+# AGENTS.md rule 7: analytics stays pure. Lint fails on any web, database or network import here.
+[tool.ruff]
+extend = "../pyproject.toml"
+
+[tool.ruff.lint]
+extend-select = ["TID"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"fastapi".msg = "analytics/ must not import web frameworks (AGENTS.md rule 7)"
+"starlette".msg = "analytics/ must not import web frameworks (AGENTS.md rule 7)"
+"sqlalchemy".msg = "analytics/ must not import database libraries (AGENTS.md rule 7)"
+"alembic".msg = "analytics/ must not import database libraries (AGENTS.md rule 7)"
+"psycopg".msg = "analytics/ must not import database libraries (AGENTS.md rule 7)"
+"redis".msg = "analytics/ must not import database libraries (AGENTS.md rule 7)"
+"arq".msg = "analytics/ must not import worker or queue libraries (AGENTS.md rule 7)"
+"httpx".msg = "analytics/ must not import network libraries (AGENTS.md rule 7)"
+"requests".msg = "analytics/ must not import network libraries (AGENTS.md rule 7)"
+"aiohttp".msg = "analytics/ must not import network libraries (AGENTS.md rule 7)"
+"urllib3".msg = "analytics/ must not import network libraries (AGENTS.md rule 7)"
+"socket".msg = "analytics/ must not import network libraries (AGENTS.md rule 7)"
+"urllib.request".msg = "analytics/ must not import network libraries (AGENTS.md rule 7)"
+"http.client".msg = "analytics/ must not import network libraries (AGENTS.md rule 7)"
