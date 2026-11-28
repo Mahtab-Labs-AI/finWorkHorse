@@ -51,7 +51,7 @@ uv run ruff format --check .
 uv run mypy                # strict type check of api/, analytics/ and workers/
 ```
 
-The web app in `web/` uses pnpm with Node 22 (run these inside `web/`):
+The web app in `web/` uses pnpm with Node 22.22.2 or later (`web/.nvmrc`; install refuses older versions). Run these inside `web/`:
 
 ```
 pnpm install               # install from pnpm-lock.yaml
