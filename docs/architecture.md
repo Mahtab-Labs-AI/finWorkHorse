@@ -47,7 +47,7 @@ Requests flow top-down; workers write prices and recomputed valuations into the 
 | Analytics | pandas, NumPy, quantstats-lumi, scipy, arch, pyxirr | Proven finance libraries; avoids re-implementing metrics |
 | Jobs | ARQ on Redis (Celery if job volume grows) | Async, light, fits FastAPI |
 | Database | PostgreSQL 16 (managed: RDS, Neon or Supabase); prices partitioned by year | Daily prices for thousands of tickers over years stay in the tens of millions of rows — plain Postgres handles it. TimescaleDB is optional (not available on RDS) |
-| Auth | One OIDC layer: Google sign-in for personal deployments, Auth0 for company deployments ([ADR-0007](adr/0007-sign-in-and-identity-provider.md)) | No passwords stored; MFA policy and SSO for companies |
+| Auth | One OIDC layer: user-managed sign-in providers (Google first) for self-service deployments, Auth0 for company deployments ([ADR-0007](adr/0007-sign-in-and-identity-provider.md)) | No passwords stored; MFA policy and SSO for companies |
 | Hosting | Containers on AWS ECS Fargate (or Fly.io / Render early on); SPA on S3 + CloudFront | Scale API and workers separately |
 | Ops | GitHub Actions, Terraform, Sentry, OpenTelemetry | CI/CD, infrastructure as code, error and trace visibility |
 
@@ -141,7 +141,7 @@ A tool is written once and exposed to both paths.
 
 ### MCP server
 
-- **Transport and auth.** Remote server over Streamable HTTP. Under the MCP authorization spec, HTTP servers must publish OAuth 2.0 Protected Resource Metadata (RFC 9728) so clients can find the authorization server ([MCP spec 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)). The tokens are issued for our MCP server: by Auth0 on company deployments, and by our own OAuth 2.1 server, which signs people in with Google, on personal deployments (ADR-0007). A stdio build runs locally for the personal phase.
+- **Transport and auth.** Remote server over Streamable HTTP. Under the MCP authorization spec, HTTP servers must publish OAuth 2.0 Protected Resource Metadata (RFC 9728) so clients can find the authorization server ([MCP spec 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)). The tokens are issued for our MCP server: by Auth0 on company deployments, and by our own OAuth 2.1 server, which signs people in through the configured providers, on self-service deployments (ADR-0007). A stdio build runs locally for the personal phase.
 - **Scopes.** `portfolio:read` in MVP. Write scopes (`imports:write`) only later, behind explicit consent.
 - **Tools (read-only):** `get_portfolio_summary`, `get_holdings_tree(group_path, node)`, `get_allocation_history(group_path, from, to)`, `get_performance(nodes, from, to, benchmark)`, `get_risk_metrics(node, from, to)`, `get_return_distribution(node)`, `list_lots(security)`, `list_transactions(filters)`, `compare_to_benchmarks(node)`, `list_options_positions(underlying)`.
 - **Resources:** account list and classification tree, so a client can learn the portfolio's shape before calling tools.
