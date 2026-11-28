@@ -11,6 +11,7 @@ Schema conventions are in [ADR-0009](adr/0009-schema-conventions.md). In short: 
 | Table | Key columns | Scope | Notes |
 | --- | --- | --- | --- |
 | `users` | id, email, settings (theme, mode, base currency, risk-free override) | Tenant |  |
+| `user_identities` | id, user\_id, issuer, subject, email, email\_verified, created\_at, last\_login\_at | Tenant | Unique (issuer, subject). Maps a sign-in token to `users.id`; resolved by the `auth_resolve_user` function (ADR-0007) |
 | `accounts` | id, user\_id, name, broker, type (taxable, IRA, Roth, 401k/PCRA, HSA), lot\_method, currency | Tenant | lot\_method drives the lot engine |
 | `account_groups`, `account_group_members` | id, user\_id, name; user\_id, group\_id, account\_id | Tenant | e.g. "Retirement" = IRA + 401(k) |
 | `securities` | id, ticker, figi, name, asset\_type (stock, ETF, fund, option, bond, cash, crypto), exchange, currency, sic\_code, identifier\_status, multiplier (default 1), occ\_symbol, underlying\_id, strike, expiry, option\_right (C, P) | Shared | One row per instrument, kept across ticker changes. CUSIP and ISIN are not stored here; they live in tenant rows of `security_identifiers` (see Security identifiers). Check: asset\_type = option requires occ\_symbol, underlying\_id, strike, expiry and option\_right; standard options have multiplier 100, and an adjusted contract after a corporate action is its own security row |
