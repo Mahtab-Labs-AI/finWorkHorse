@@ -1,6 +1,6 @@
 # ADR-0006: Python and web tooling: uv, pnpm, ruff, mypy, pytest
 
-- Status: proposed
+- Status: accepted (2026-11-28)
 - Date: 2026-11-28
 
 ## Context
