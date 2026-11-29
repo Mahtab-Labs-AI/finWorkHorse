@@ -62,14 +62,17 @@ pnpm typecheck             # tsc in strict mode
 pnpm build                 # type check, then production build to web/dist/
 ```
 
-The Makefile and docker compose land with #26:
+The `Makefile` wraps these. `make dev` needs only Docker; `make test` and `make lint` run on the host, so they need uv and Node with `corepack enable` (for pnpm):
 
 ```
-make dev        # start Postgres, Redis, API and web with docker compose
-make test       # unit and integration tests
-make lint       # ruff, mypy, eslint, tsc
-make golden     # golden-file tests for imports, lots, returns, reconciliation
+make dev        # docker compose: Postgres 16, Redis, API and web; returns once all are healthy
+make down       # stop the stack (make clean also deletes the local database volume)
+make logs       # follow the logs of every service
+make test       # uv run pytest, then pnpm test
+make lint       # ruff check, ruff format --check, mypy, then pnpm lint and pnpm typecheck
 ```
+
+`make dev` copies `.env.example` to `.env` on first run (placeholder values only; `.env` is git-ignored). The stack listens on 127.0.0.1 only: API on 8000 (`/health`), web on 5173, Postgres on 5432 and Redis on 6379; change a port in `.env` if it's taken. Source folders are bind-mounted, so the API and web reload on save. Images are in `infra/docker/`. `make golden` arrives with the first golden-file test.
 
 ## Rules that always apply
 

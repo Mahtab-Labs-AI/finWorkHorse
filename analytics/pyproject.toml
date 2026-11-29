@@ -31,6 +31,7 @@ extend-select = ["TID"]
 "redis".msg = "analytics/ must not import database libraries (AGENTS.md rule 7)"
 "arq".msg = "analytics/ must not import worker or queue libraries (AGENTS.md rule 7)"
 "httpx".msg = "analytics/ must not import network libraries (AGENTS.md rule 7)"
+"httpx2".msg = "analytics/ must not import network libraries (AGENTS.md rule 7)"
 "requests".msg = "analytics/ must not import network libraries (AGENTS.md rule 7)"
 "aiohttp".msg = "analytics/ must not import network libraries (AGENTS.md rule 7)"
 "urllib3".msg = "analytics/ must not import network libraries (AGENTS.md rule 7)"

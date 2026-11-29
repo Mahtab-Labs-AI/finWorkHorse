@@ -14,6 +14,7 @@ FORBIDDEN_IN_ANALYTICS = (
     "redis",
     "arq",
     "httpx",
+    "httpx2",
     "requests",
     "aiohttp",
     "urllib3",
