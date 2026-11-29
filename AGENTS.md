@@ -65,12 +65,18 @@ pnpm build                 # type check, then production build to web/dist/
 The `Makefile` wraps these. `make dev` needs only Docker; `make test` and `make lint` run on the host, so they need uv and Node with `corepack enable` (for pnpm):
 
 ```
-make dev        # docker compose: Postgres 16, Redis, API and web; returns once all are healthy
-make down       # stop the stack (make clean also deletes the local database volume)
-make logs       # follow the logs of every service
-make test       # uv run pytest, then pnpm test
-make lint       # ruff check, ruff format --check, mypy, then pnpm lint and pnpm typecheck
+make dev               # docker compose: Postgres 16, Redis, API and web; returns once all are healthy
+make down              # stop the stack (make clean also deletes the local database volume)
+make logs              # follow the logs of every service
+make test              # test-python (pytest), then test-web (vitest)
+make lint              # lint-python (ruff check, ruff format --check, mypy), then lint-web (eslint, tsc)
+make build-web         # full Vite and Tailwind production build
+make migrations-check  # alembic upgrade head, then downgrade base, on a disposable *_test database
 ```
+
+`make migrations-check` destroys data, so it refuses to run unless `MIGRATIONS_DATABASE_URL` names a database ending in `_test`. It never uses `DATABASE_URL` or the development database. To run it locally, create a throwaway database first (`docker compose exec db createdb -U finworkhorse finworkhorse_test`). Until #37 adds `api/migrations/`, it only checks the URL. #37 adds the schema and RLS tests to this target: they run against the migrated database after the upgrade and before the downgrade.
+
+CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`, as four jobs that call these targets: `python`, `web` (including `build-web`), `compose-smoke` (`make dev`, `/health`, and the web page rendered in headless Chrome) and `migrations`. A green local `make lint test` predicts a green CI. The maintainer must configure these four job names as required checks in branch protection.
 
 `make dev` copies `.env.example` to `.env` on first run (placeholder values only; `.env` is git-ignored). The stack listens on 127.0.0.1 only: API on 8000 (`/health`), web on 5173, Postgres on 5432 and Redis on 6379; change a port in `.env` if it's taken. Source folders are bind-mounted, so the API and web reload on save. Images are in `infra/docker/`. `make golden` arrives with the first golden-file test.
 
