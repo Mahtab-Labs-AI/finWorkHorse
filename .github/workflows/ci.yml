@@ -1,0 +1,123 @@
+# Checks for every pull request and every push to main. Each job calls the same make targets as a
+# local run (AGENTS.md "Commands"). The maintainer configures the four job names as required checks.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels that PR's older run, running or queued. Each push to main gets its own
+# group (keyed by run_id), so a main run is never cancelled or replaced by a later one.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      # --locked fails if uv.lock is out of date with the pyproject.toml files.
+      - run: uv sync --locked
+      - run: make lint-python
+      - run: make test-python
+
+  web:
+    name: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # Corepack must not stop to ask before downloading pnpm (same as infra/docker/web.Dockerfile).
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: web/.nvmrc
+          package-manager-cache: false
+      # pnpm comes from web/package.json "packageManager".
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+        working-directory: web
+      - run: make lint-web
+      - run: make test-web
+      # The full Vite and Tailwind build, which lint, tsc and Vitest (css: false) don't cover.
+      - run: make build-web
+
+  compose-smoke:
+    name: compose-smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Copies .env.example to .env (placeholder values only) and waits until every service is healthy.
+      - run: make dev
+      - name: API health
+        run: |
+          body="$(curl -fsS http://127.0.0.1:8000/health)"
+          echo "$body"
+          test "$body" = '{"status":"ok"}'
+      # Static index.html has only an empty <div id="root">, so this passes only if React renders.
+      - name: Web page renders in a browser
+        run: |
+          dom="$(google-chrome --headless=new --no-sandbox --disable-gpu --virtual-time-budget=15000 \
+            --dump-dom http://127.0.0.1:5173/)"
+          if ! grep -q '<h1[^>]*>finWorkHorse</h1>' <<<"$dom" || ! grep -q 'Nothing to show yet' <<<"$dom"; then
+            echo "::error::The web placeholder did not render. Page DOM:"
+            echo "$dom" | head -c 4000
+            exit 1
+          fi
+      - if: failure()
+        run: docker compose logs --no-color
+      - if: always()
+        run: make down
+
+  migrations:
+    name: migrations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      # A disposable database (the _test name is what make migrations-check requires).
+      postgres:
+        image: postgres:16.16-alpine
+        env:
+          POSTGRES_USER: finworkhorse
+          POSTGRES_PASSWORD: local-dev-only-change-me
+          POSTGRES_DB: finworkhorse_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U finworkhorse -d finworkhorse_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked
+      - run: make migrations-check
+        env:
+          MIGRATIONS_DATABASE_URL: postgresql://finworkhorse:local-dev-only-change-me@127.0.0.1:5432/finworkhorse_test
