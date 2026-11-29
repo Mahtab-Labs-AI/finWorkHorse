@@ -26,6 +26,15 @@ USAGE = (
     "(the superuser of a disposable database), with no query string"
 )
 VERSIONS = Path(__file__).resolve().parents[1] / "migrations" / "versions"
+# Never passed to a child process: each child gets only the one URL it needs.
+CREDENTIAL_VARS = {
+    "MIGRATIONS_DATABASE_URL",
+    "BOOTSTRAP_DATABASE_URL",
+    "DATABASE_URL",
+    "TEST_APP_DATABASE_URL",
+    "FWH_OWNER_PASSWORD",
+    "FWH_APP_PASSWORD",
+}
 
 
 def fail(message: str) -> NoReturn:
@@ -60,11 +69,38 @@ def password_hashes(conn: psycopg.Connection) -> dict[str, str | None]:
     return {name: hashed for name, hashed in rows}
 
 
+# Anything a migration could leave behind in public, apart from the alembic_version table itself.
+LEFTOVERS = """
+    SELECT 'relation ' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+       AND c.relname <> 'alembic_version'
+    UNION ALL SELECT 'function ' || p.proname FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'
+    UNION ALL SELECT 'type ' || t.typname FROM pg_type t
+      JOIN pg_namespace n ON n.oid = t.typnamespace
+     WHERE n.nspname = 'public' AND t.typrelid = 0 AND t.typelem = 0
+    UNION ALL SELECT 'extension ' || extname FROM pg_extension WHERE extname <> 'plpgsql'
+"""
+
+
+def leftovers(conn: psycopg.Connection) -> list[str]:
+    found = [str(name) for (name,) in conn.execute(LEFTOVERS)]
+    version_table = conn.execute("SELECT to_regclass('public.alembic_version')").fetchone()
+    if version_table and version_table[0] is not None:
+        version = conn.execute("SELECT count(*) FROM alembic_version").fetchone()
+        if version and version[0]:
+            found.append("an alembic_version row")
+    return found
+
+
 def run_bootstrap(superuser: URL) -> None:
     with psycopg.connect(libpq(superuser)) as conn:
         name = conn.execute("SELECT current_database()").fetchone()
         if name is None or not str(name[0]).endswith("_test"):
             fail("the connected database is not a *_test database.")
+        # A failed earlier run leaves the schema at head, and upgrading again would test nothing.
+        if left := leftovers(conn):
+            fail(f"the test database is not empty ({', '.join(left[:5])}); drop and recreate it.")
         before = password_hashes(conn)
         try:
             created = bootstrap(conn, role_passwords())
@@ -91,8 +127,14 @@ def sign_in(url: URL, role: str) -> None:
         )
 
 
+def child_env(name: str, url: URL) -> dict[str, str]:
+    """os.environ without any credential, plus the one URL this child process may use."""
+    env = {k: v for k, v in os.environ.items() if k not in CREDENTIAL_VARS}
+    return {**env, name: url.render_as_string(hide_password=False)}
+
+
 def alembic(owner: URL, *args: str) -> None:
-    env = {**os.environ, "DATABASE_URL": owner.render_as_string(hide_password=False)}
+    env = child_env("DATABASE_URL", owner)
     if subprocess.run([sys.executable, "-m", "alembic", *args], env=env, check=False).returncode:
         fail(f"alembic {' '.join(args)} failed.")
 
@@ -100,21 +142,9 @@ def alembic(owner: URL, *args: str) -> None:
 def run_db_tests(app: URL) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "db-tests.xml"
-        env = {**os.environ, "TEST_APP_DATABASE_URL": app.render_as_string(hide_password=False)}
-        code = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                "-m",
-                "db",
-                "-p",
-                "no:cacheprovider",
-                f"--junitxml={report}",
-            ],
-            env=env,
-            check=False,
-        ).returncode
+        pytest = ["-m", "pytest", "-m", "db", "-p", "no:cacheprovider", f"--junitxml={report}"]
+        env = child_env("TEST_APP_DATABASE_URL", app)  # the tests only ever see fwh_app
+        code = subprocess.run([sys.executable, *pytest], env=env, check=False).returncode
         if not report.exists():
             fail(f"pytest wrote no report (exit code {code}).")
         counts = junit_counts(ET.parse(report).getroot())
@@ -138,13 +168,10 @@ def junit_counts(root: ET.Element) -> dict[str, int]:
 
 def check_clean(superuser: URL) -> None:
     with psycopg.connect(libpq(superuser)) as conn:
-        left = conn.execute(
-            "SELECT tablename FROM pg_tables"
-            " WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
-        ).fetchall()
+        left = leftovers(conn)
     if left:
-        fail(f"downgrade base left tables behind: {', '.join(t for (t,) in left)}")
-    print("downgrade: only alembic_version left")
+        fail(f"downgrade base left objects behind: {', '.join(left)}")
+    print("downgrade: nothing left but an empty alembic_version")
 
 
 def main() -> None:

@@ -15,7 +15,7 @@ AGENTS.md requires `user_id` and row-level security on every tenant table and a 
    - **Shared + tenant:** `user_id uuid` nullable; null means a system or public row.
    - **Shared:** market data, no `user_id`, read-only to the application role.
    Link and child tables are not exempt.
-3. **Row-level security.** Every table with `user_id` has row-level security enabled and forced, with one `tenant_isolation` policy on `current_setting('app.user_id', true)::uuid`:
+3. **Row-level security.** Every table with `user_id` has row-level security enabled and forced, with one `tenant_isolation` policy on `current_setting('app.user_id', true)::uuid`, written as `NULLIF(current_setting('app.user_id', true), '')::uuid` so a pooled connection that has reset the setting to `''` matches no rows instead of raising (ADR-0011):
    - Tenant: `USING` and `WITH CHECK` on `user_id = setting`.
    - Shared + tenant: `USING (user_id IS NULL OR user_id = setting)`, `WITH CHECK (user_id = setting)`; system rows are written only by the owner role.
    - `users`: `id = setting`.

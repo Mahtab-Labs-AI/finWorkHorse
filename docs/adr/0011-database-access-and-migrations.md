@@ -18,13 +18,13 @@ ADR-0002 fixes PostgreSQL 16, SQLAlchemy 2 and Alembic. ADR-0009 fixes the schem
 4. **Who connects as what.** Migrations run as `fwh_owner`, which owns the tables. The API and workers run as `fwh_app`, which owns nothing. Forced RLS applies even to the owner.
 5. **Tenant scope.** `api/db/rls.py` is the one helper. It enables and forces RLS, creates the `tenant_isolation` policy on `NULLIF(current_setting('app.user_id', true), '')::uuid`, and grants DML to `fwh_app`. `NULLIF` matters because a pooled connection reads the setting as `''` after a `SET LOCAL` transaction ends. Without it, `''::uuid` would raise an error instead of matching no rows. Each transaction sets the user with `api.db.session.set_current_user`, which is `set_config('app.user_id', …, true)`, the bindable form of `SET LOCAL`.
 6. **Database tests and `make migrations-check`.** Tests that need a database are marked `db`. The default pytest run leaves them out. `api/db/check.py`:
-   - takes only a superuser URL for a database whose name ends in `_test`, with no query string;
+   - takes only a superuser URL for a database whose name ends in `_test`, with no query string, and requires that database to be empty, because after a failed run `upgrade head` would otherwise test nothing;
    - bootstraps the roles, confirming that a second pass changes no password;
    - upgrades to head as `fwh_owner`;
    - runs the `db` tests as `fwh_app`, requiring at least one pass and no skips, failures or errors, read from the JUnit report;
-   - downgrades to base and checks that only `alembic_version` is left.
+   - downgrades to base and checks that `public` holds nothing but an empty `alembic_version`: no relation, function, type or extension.
 
-   It fails if there are no migrations. It never prints a URL or a password.
+   It fails if there are no migrations. It never prints a URL or a password, and each child process gets only the one database URL it needs. `env.py` refuses to run as anyone but `fwh_owner`, and the bootstrap turns statement logging off for its own transaction, so `CREATE ROLE … PASSWORD` never reaches the server log.
 
 ## Consequences
 

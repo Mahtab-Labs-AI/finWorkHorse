@@ -35,7 +35,7 @@ services:
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     environment:
       # fwh_app: no superuser, no BYPASSRLS, owns nothing, so row-level security always applies.
-      DATABASE_URL: postgresql+psycopg://fwh_app:${FWH_APP_PASSWORD:?set FWH_APP_PASSWORD in .env (see .env.example)}@db:5432/${POSTGRES_DB}
+      DATABASE_URL: postgresql+psycopg://fwh_app:${FWH_APP_PASSWORD:-}@db:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
@@ -65,9 +65,9 @@ services:
     command: ["sh", "-c", "python -m api.db.roles && python -m alembic upgrade head"]
     environment:
       BOOTSTRAP_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
-      DATABASE_URL: postgresql+psycopg://fwh_owner:${FWH_OWNER_PASSWORD:?set FWH_OWNER_PASSWORD in .env (see .env.example)}@db:5432/${POSTGRES_DB}
-      FWH_OWNER_PASSWORD: ${FWH_OWNER_PASSWORD}
-      FWH_APP_PASSWORD: ${FWH_APP_PASSWORD}
+      DATABASE_URL: postgresql+psycopg://fwh_owner:${FWH_OWNER_PASSWORD:-}@db:5432/${POSTGRES_DB}
+      FWH_OWNER_PASSWORD: ${FWH_OWNER_PASSWORD:-}
+      FWH_APP_PASSWORD: ${FWH_APP_PASSWORD:-}
     volumes:
       - ./api:/app/api
       - ./alembic.ini:/app/alembic.ini:ro

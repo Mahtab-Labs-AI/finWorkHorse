@@ -69,6 +69,10 @@ def check_roles(conn: psycopg.Connection) -> None:
 def bootstrap(conn: psycopg.Connection, passwords: Mapping[str, str]) -> list[str]:
     """Create missing roles, check them all and grant this database's access; return those made."""
     created = []
+    # CREATE ROLE carries the password in plain text: keep it out of the server log.
+    conn.execute("SET LOCAL log_statement = 'none'")
+    conn.execute("SET LOCAL log_min_error_statement = panic")
+    conn.execute("SET LOCAL log_min_duration_statement = -1")
     for role in ROLES:
         if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone() is None:
             conn.execute(
