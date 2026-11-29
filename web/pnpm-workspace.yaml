@@ -1,0 +1,6 @@
+# Lets esbuild's install script run (Vite needs its native binary). Other build scripts stay blocked.
+onlyBuiltDependencies:
+  - esbuild
+
+# Refuse to install on a Node version outside package.json "engines" (set to jsdom's range, the strictest locked dependency).
+engineStrict: true
