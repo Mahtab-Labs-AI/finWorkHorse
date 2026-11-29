@@ -47,17 +47,29 @@ build-web: ## full Vite and Tailwind production build to web/dist/
 	cd web && pnpm build
 
 # Upgrade to head, then downgrade to base. This destroys data, so it runs only against a disposable
-# database: MIGRATIONS_DATABASE_URL must be set and name a database ending in _test. It never uses
-# DATABASE_URL or the development database, and never prints the URL (it holds the password).
-# For #37: env.py reads DATABASE_URL. Run the schema and RLS tests (ADR-0009 guard, cross-tenant
-# tests) against the migrated database between the upgrade and the downgrade, so the downgrade
-# runs only after they pass.
+# database. MIGRATIONS_DATABASE_URL must be exactly postgresql://user:password@host[:port]/<name>_test:
+# a query string or fragment is refused, because libpq lets ?dbname= (or ?service=) override the
+# path. It never uses DATABASE_URL or the development database, and never prints the URL or any
+# part of it (it holds the password).
+# For #37:
+#   - Add alembic and a Postgres driver to api/pyproject.toml; env.py reads DATABASE_URL.
+#   - Before the downgrade, check SELECT current_database() ends in _test (belt and braces).
+#   - Run the schema and RLS tests (ADR-0009 guard, cross-tenant tests) against the migrated
+#     database between the upgrade and the downgrade, so the downgrade runs only after they pass.
 migrations-check: ## alembic upgrade head, then downgrade base, on a disposable *_test database
-	@if [ -z "$${MIGRATIONS_DATABASE_URL:-}" ]; then \
-	  echo "MIGRATIONS_DATABASE_URL is not set. Point it at a disposable database whose name ends in _test." >&2; exit 1; \
+	@fail() { echo "migrations-check: $$1" >&2; exit 1; }; \
+	usage="MIGRATIONS_DATABASE_URL must be postgresql://user:password@host[:port]/<name>_test, with no query string or fragment"; \
+	url="$${MIGRATIONS_DATABASE_URL:-}"; \
+	[ -n "$$url" ] || fail "MIGRATIONS_DATABASE_URL is not set. $$usage."; \
+	case "$$url" in postgresql://*|postgres://*|postgresql+*://*) ;; *) fail "$$usage.";; esac; \
+	case "$$url" in *'?'*|*'#'*) fail "$$usage.";; esac; \
+	hostpath="$${url##*@}"; \
+	case "$$hostpath" in */*) ;; *) fail "$$usage.";; esac; \
+	db="$${hostpath#*/}"; \
+	case "$$db" in ""|*/*) fail "$$usage.";; *_test) ;; *) fail "$$usage.";; esac; \
+	if [ ! -d api/migrations ]; then \
+	  prefix=""; [ -z "$${GITHUB_ACTIONS:-}" ] || prefix="::notice::"; \
+	  echo "$${prefix}No Alembic environment yet (#37); nothing to check."; exit 0; \
 	fi; \
-	db="$${MIGRATIONS_DATABASE_URL##*/}"; db="$${db%%\?*}"; \
-	case "$$db" in *_test) ;; *) echo "MIGRATIONS_DATABASE_URL must name a database ending in _test, not '$$db'." >&2; exit 1;; esac; \
-	if [ ! -d api/migrations ]; then echo "::notice::No Alembic environment yet (#37); nothing to check."; exit 0; fi; \
-	DATABASE_URL="$$MIGRATIONS_DATABASE_URL" uv run alembic upgrade head && \
-	DATABASE_URL="$$MIGRATIONS_DATABASE_URL" uv run alembic downgrade base
+	DATABASE_URL="$$url" uv run alembic upgrade head && \
+	DATABASE_URL="$$url" uv run alembic downgrade base

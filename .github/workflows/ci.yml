@@ -39,6 +39,9 @@ jobs:
     name: web
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      # Corepack must not stop to ask before downloading pnpm (same as infra/docker/web.Dockerfile).
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
