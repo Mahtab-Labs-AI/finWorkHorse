@@ -143,15 +143,37 @@ def test_unset_user_sees_no_identities(app_engine: Engine, a_and_b: tuple[Person
         assert conn.execute(text("SELECT count(*) FROM user_identities")).scalar_one() == 0
 
 
-def test_issuer_and_subject_are_unique(app_engine: Engine, a_and_b: tuple[Person, Person]) -> None:
+INSERT_IDENTITY = (
+    "INSERT INTO user_identities (id, user_id, issuer, subject)"
+    " VALUES (:id, :user_id, :issuer, :subject)"
+)
+
+
+@pytest.mark.parametrize("holder", ["same user", "another user"])
+def test_an_identity_belongs_to_one_user_only(
+    app_engine: Engine, a_and_b: tuple[Person, Person], holder: str
+) -> None:
+    # Unique across users, not per user: B can never take A's (issuer, subject).
+    a, b = a_and_b
+    who = a if holder == "same user" else b
+    params = {"id": uuid4(), "user_id": who.user_id, "issuer": a.issuer, "subject": a.subject}
+    _fails(app_engine, who.user_id, INSERT_IDENTITY, params, UNIQUE)
+
+
+@pytest.mark.parametrize("claim", ["issuer", "subject"])
+def test_empty_claims_are_refused(
+    app_engine: Engine, a_and_b: tuple[Person, Person], claim: str
+) -> None:
     a, _ = a_and_b
+    issuer, subject = _unique_claims()
+    params = {"id": uuid4(), "user_id": a.user_id, "issuer": issuer, "subject": subject}
+    params[claim] = ""
     _fails(
         app_engine,
         a.user_id,
-        "INSERT INTO user_identities (id, user_id, issuer, subject)"
-        " VALUES (:id, :user_id, :issuer, :subject)",
-        {"id": uuid4(), "user_id": a.user_id, "issuer": a.issuer, "subject": a.subject},
-        UNIQUE,
+        INSERT_IDENTITY,
+        params,
+        f'check constraint "user_identities_{claim}_not_empty_ck"',
     )
 
 

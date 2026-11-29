@@ -34,6 +34,9 @@ def upgrade() -> None:
         ),
         sa.Column("last_login_at", sa.DateTime(timezone=True), nullable=True),
         sa.UniqueConstraint("issuer", "subject"),
+        # A missing claim must never become a key that later tokens could match.
+        sa.CheckConstraint("issuer <> ''", name="issuer_not_empty"),
+        sa.CheckConstraint("subject <> ''", name="subject_not_empty"),
     )
     op.create_index("user_identities_user_id_idx", "user_identities", ["user_id"])
     enable_tenant_rls("user_identities")
