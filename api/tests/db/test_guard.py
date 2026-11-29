@@ -9,6 +9,8 @@ pytestmark = pytest.mark.db
 SHARED = {"alembic_version"}
 # Tenant tables keyed by their own id instead of user_id.
 SELF_KEYED = {"users"}
+# Every table the migrations create so far, so a missing migration fails the guard.
+EXPECTED = {"users", "user_identities"}
 
 
 def test_every_table_is_shared_or_under_forced_rls(app_engine: Engine) -> None:
@@ -25,7 +27,7 @@ def test_every_table_is_shared_or_under_forced_rls(app_engine: Engine) -> None:
             """)
         ).all()
     tables = {row[0] for row in rows}
-    assert tables >= SELF_KEYED, "the migrated schema is missing tables the guard expects"
+    assert tables >= EXPECTED, f"the migrated schema is missing {sorted(EXPECTED - tables)}"
     problems = []
     for name, enabled, forced, has_user_id, has_policy in rows:
         if name in SHARED:
