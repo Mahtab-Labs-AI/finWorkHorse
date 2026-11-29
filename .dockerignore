@@ -1,0 +1,22 @@
+# Keep the build context small and free of local state and secrets.
+.git
+.github
+.claude
+.venv
+**/__pycache__
+**/*.py[cod]
+.mypy_cache
+.pytest_cache
+.ruff_cache
+**/node_modules
+web/dist
+*.tsbuildinfo
+# Secrets at any depth (web/.env.local too), as in .gitignore.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/secrets
+**/private
+**/*.private.csv
+docs

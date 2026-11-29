@@ -3,7 +3,11 @@ name = "finworkhorse-api"
 version = "0.0.0"
 description = "FastAPI app: routers, services, models, migrations, importers, connectors."
 requires-python = ">=3.12,<3.13"
-dependencies = ["finworkhorse-analytics"]
+dependencies = [
+    "fastapi>=0.165.0",
+    "finworkhorse-analytics",
+    "uvicorn>=0.55.0",
+]
 
 [tool.uv.sources]
 finworkhorse-analytics = { workspace = true }
