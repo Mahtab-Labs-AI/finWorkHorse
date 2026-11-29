@@ -12,8 +12,9 @@ help: ## list the targets
 	cp .env.example .env
 
 dev: .env ## start Postgres, Redis, the API and the web app; returns once all are healthy
-	$(COMPOSE) up --build --wait --detach
-	@. ./.env; echo "API  http://127.0.0.1:$${API_PORT:-8000}/health"; echo "Web  http://127.0.0.1:$${WEB_PORT:-5173}/"
+	$(COMPOSE) up --build --renew-anon-volumes --wait --detach
+	@echo "API  http://$$($(COMPOSE) port api 8000)/health"
+	@echo "Web  http://$$($(COMPOSE) port web 5173)/"
 
 down: ## stop the stack (the database volume is kept)
 	$(COMPOSE) down

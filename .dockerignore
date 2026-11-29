@@ -11,6 +11,12 @@
 **/node_modules
 web/dist
 *.tsbuildinfo
-.env
-.env.*
+# Secrets at any depth (web/.env.local too), as in .gitignore.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/secrets
+**/private
+**/*.private.csv
 docs
