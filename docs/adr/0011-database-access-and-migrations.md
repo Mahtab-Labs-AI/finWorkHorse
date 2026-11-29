@@ -13,6 +13,7 @@ ADR-0002 fixes PostgreSQL 16, SQLAlchemy 2 and Alembic. ADR-0009 fixes the schem
 2. **Layout.** `alembic.ini` sits at the repo root. Migrations live in `api/migrations/versions/` with numbered revision IDs (`0001`, `0002`, …), and `env.py` reads `DATABASE_URL`, runs online only, and uses the ADR-0009 rule 11 naming conventions from `api/db/naming.py`.
 3. **Roles come from a bootstrap, never from a migration.** Roles and passwords are cluster-wide, shared by every database on the server, so `downgrade base` must never drop or change them. `api/db/roles.py` runs as the superuser:
    - It **creates** a missing role with `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS` and its password from the environment.
+   - **The password never reaches the server.** `CREATE ROLE` carries a SCRAM-SHA-256 verifier computed on the client by libpq, not the plaintext. The bootstrap connection also turns off every way PostgreSQL 16 logs statement text: `log_statement`, the duration and sampled-duration settings, `log_statement_sample_rate`, `log_transaction_sample_rate` and `log_min_error_statement`. These are set as startup options, because the transaction sample is decided when a transaction begins, so a `SET LOCAL` inside it comes too late. `bootstrap` refuses a connection where any of them could log.
    - It **never alters** an existing role. It checks it, and stops with an error if the role has any of those attributes, can't log in, or **belongs to any role**. A membership would let `fwh_app` act as `fwh_owner`, and the table owner can turn row-level security off.
    - It grants `CONNECT`, schema `USAGE`, and schema `CREATE` to `fwh_owner` only, on the one database it is run against.
 4. **Who connects as what.** Migrations run as `fwh_owner`, which owns the tables. The API and workers run as `fwh_app`, which owns nothing. Forced RLS applies even to the owner.
@@ -22,9 +23,10 @@ ADR-0002 fixes PostgreSQL 16, SQLAlchemy 2 and Alembic. ADR-0009 fixes the schem
    - bootstraps the roles, confirming that a second pass changes no password;
    - upgrades to head as `fwh_owner`;
    - runs the `db` tests as `fwh_app`, requiring at least one pass and no skips, failures or errors, read from the JUnit report;
-   - downgrades to base and checks that `public` holds nothing but an empty `alembic_version`: no relation, function, type or extension.
+   - downgrades to base and checks that `public` holds nothing but an empty `alembic_version`: no relation, standalone composite type or other type, function or extension;
+   - runs the `checker`-marked tests of the checker and the bootstrap as the superuser, then checks that the database is empty again.
 
-   It fails if there are no migrations. It never prints a URL or a password, and each child process gets only the one database URL it needs. `env.py` refuses to run as anyone but `fwh_owner`, and the bootstrap turns statement logging off for its own transaction, so `CREATE ROLE … PASSWORD` never reaches the server log.
+   It fails if there are no migrations. It never prints a URL or a password, and each child process gets only the one database URL it needs. `env.py` refuses to run as anyone but `fwh_owner`.
 
 ## Consequences
 

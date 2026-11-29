@@ -53,7 +53,8 @@ db-migrate: .env ## create or check the database roles, then migrate the dev dat
 # Destroys data, so it runs only on a disposable database: MIGRATIONS_DATABASE_URL is the superuser
 # URL of an empty database whose name ends in _test, with no query string. Steps (api/db/check.py): create
 # or check the roles (never altered), upgrade head as fwh_owner, run the db-marked tests as fwh_app
-# (at least one must pass, none may skip), downgrade base, check nothing is left. Fails if there
+# (at least one must pass, none may skip), downgrade base, check nothing is left, then the
+# checker-marked tests as the superuser. Fails if there
 # are no migrations. Never prints a URL or a password.
 migrations-check: ## migrate, test as fwh_app, then downgrade a disposable *_test database
 	uv run python -m api.db.check

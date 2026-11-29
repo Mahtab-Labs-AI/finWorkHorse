@@ -19,7 +19,15 @@ import psycopg
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
-from api.db.roles import APP, OWNER, ROLES, BootstrapError, bootstrap, role_passwords
+from api.db.roles import (
+    APP,
+    OWNER,
+    ROLES,
+    BootstrapError,
+    bootstrap,
+    connect_quietly,
+    role_passwords,
+)
 
 USAGE = (
     "MIGRATIONS_DATABASE_URL must be postgresql://user:password@host[:port]/<name>_test "
@@ -32,6 +40,7 @@ CREDENTIAL_VARS = {
     "BOOTSTRAP_DATABASE_URL",
     "DATABASE_URL",
     "TEST_APP_DATABASE_URL",
+    "TEST_SUPERUSER_DATABASE_URL",
     "FWH_OWNER_PASSWORD",
     "FWH_APP_PASSWORD",
 }
@@ -71,8 +80,9 @@ def password_hashes(conn: psycopg.Connection) -> dict[str, str | None]:
 
 # Anything a migration could leave behind in public, apart from the alembic_version table itself.
 LEFTOVERS = """
-    SELECT 'relation ' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+    SELECT CASE c.relkind WHEN 'c' THEN 'type ' ELSE 'relation ' END || c.relname
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f', 'c')
        AND c.relname <> 'alembic_version'
     UNION ALL SELECT 'function ' || p.proname FROM pg_proc p
       JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'
@@ -94,7 +104,7 @@ def leftovers(conn: psycopg.Connection) -> list[str]:
 
 
 def run_bootstrap(superuser: URL) -> None:
-    with psycopg.connect(libpq(superuser)) as conn:
+    with connect_quietly(libpq(superuser)) as conn:
         name = conn.execute("SELECT current_database()").fetchone()
         if name is None or not str(name[0]).endswith("_test"):
             fail("the connected database is not a *_test database.")
@@ -139,11 +149,12 @@ def alembic(owner: URL, *args: str) -> None:
         fail(f"alembic {' '.join(args)} failed.")
 
 
-def run_db_tests(app: URL) -> None:
+def run_tests(marker: str, variable: str, url: URL) -> None:
+    """Run one marker's tests with only `url` (as `variable`); all must run and pass."""
     with tempfile.TemporaryDirectory() as tmp:
-        report = Path(tmp) / "db-tests.xml"
-        pytest = ["-m", "pytest", "-m", "db", "-p", "no:cacheprovider", f"--junitxml={report}"]
-        env = child_env("TEST_APP_DATABASE_URL", app)  # the tests only ever see fwh_app
+        report = Path(tmp) / "report.xml"
+        pytest = ["-m", "pytest", "-m", marker, "-p", "no:cacheprovider", f"--junitxml={report}"]
+        env = child_env(variable, url)
         code = subprocess.run([sys.executable, *pytest], env=env, check=False).returncode
         if not report.exists():
             fail(f"pytest wrote no report (exit code {code}).")
@@ -152,10 +163,10 @@ def run_db_tests(app: URL) -> None:
     # Exit code 5 catches an empty run, but a fully skipped run exits 0, so check the report too.
     if code != 0 or passed < 1 or counts["skipped"] or counts["failures"] or counts["errors"]:
         fail(
-            f"database tests must all run and pass: {passed} passed, {counts['skipped']} skipped, "
+            f"{marker} tests must all run and pass: {passed} passed, {counts['skipped']} skipped, "
             f"{counts['failures']} failed, {counts['errors']} errors (pytest exit code {code})."
         )
-    print(f"db tests: {passed} passed, 0 skipped")
+    print(f"{marker} tests: {passed} passed, 0 skipped")
 
 
 def junit_counts(root: ET.Element) -> dict[str, int]:
@@ -166,12 +177,12 @@ def junit_counts(root: ET.Element) -> dict[str, int]:
     return {key: int(suite.get(key, "0")) for key in keys}
 
 
-def check_clean(superuser: URL) -> None:
+def check_clean(superuser: URL, step: str = "downgrade base") -> None:
     with psycopg.connect(libpq(superuser)) as conn:
         left = leftovers(conn)
     if left:
-        fail(f"downgrade base left objects behind: {', '.join(left)}")
-    print("downgrade: nothing left but an empty alembic_version")
+        fail(f"{step} left objects behind: {', '.join(left)}")
+    print(f"{step}: nothing left but an empty alembic_version")
 
 
 def main() -> None:
@@ -189,9 +200,12 @@ def main() -> None:
     sign_in(owner, OWNER)
     sign_in(app, APP)
     alembic(owner, "upgrade", "head")
-    run_db_tests(app)
+    run_tests("db", "TEST_APP_DATABASE_URL", app)  # the db tests only ever see fwh_app
     alembic(owner, "downgrade", "base")
     check_clean(superuser)
+    # Tests of this checker and the bootstrap, as the superuser, on the now empty database.
+    run_tests("checker", "TEST_SUPERUSER_DATABASE_URL", superuser)
+    check_clean(superuser, "checker tests")
     print("migrations-check: passed")
 
 

@@ -19,6 +19,17 @@ APP = "fwh_app"
 ROLES = (OWNER, APP)
 ATTRIBUTES = "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
 PRIVILEGED = ("rolsuper", "rolcreaterole", "rolcreatedb", "rolreplication", "rolbypassrls")
+# Every way PostgreSQL 16 can log a statement's text, switched off. They are set when the session
+# starts, because log_transaction_sample_rate is decided as each transaction begins, before any
+# SET LOCAL inside it could apply.
+QUIET_LOGGING = {
+    "log_statement": "none",
+    "log_min_duration_statement": "-1",
+    "log_min_duration_sample": "-1",
+    "log_statement_sample_rate": "0",
+    "log_transaction_sample_rate": "0",
+    "log_min_error_statement": "panic",
+}
 
 
 class BootstrapError(Exception):
@@ -28,6 +39,29 @@ class BootstrapError(Exception):
 def libpq_url(url: str) -> str:
     """The same URL without a SQLAlchemy driver suffix, as psycopg.connect expects."""
     return make_url(url).set(drivername="postgresql").render_as_string(hide_password=False)
+
+
+def connect_quietly(conninfo: str) -> psycopg.Connection:
+    """A superuser connection on which no statement text reaches the server log."""
+    options = " ".join(f"-c {name}={value}" for name, value in QUIET_LOGGING.items())
+    return psycopg.connect(conninfo, options=options)
+
+
+def logging_is_quiet(conn: psycopg.Connection) -> bool:
+    return all(
+        conn.execute("SELECT current_setting(%s)", (name,)).fetchone() == (value,)
+        for name, value in QUIET_LOGGING.items()
+    )
+
+
+def create_role(conn: psycopg.Connection, role: str, password: str) -> None:
+    """CREATE ROLE with a SCRAM-SHA-256 verifier made here, so the password never leaves us."""
+    verifier = conn.pgconn.encrypt_password(password.encode(), role.encode(), b"scram-sha-256")
+    conn.execute(
+        sql.SQL("CREATE ROLE {} " + ATTRIBUTES + " PASSWORD {}").format(
+            sql.Identifier(role), sql.Literal(verifier.decode())
+        )
+    )
 
 
 def check_roles(conn: psycopg.Connection) -> None:
@@ -68,18 +102,12 @@ def check_roles(conn: psycopg.Connection) -> None:
 
 def bootstrap(conn: psycopg.Connection, passwords: Mapping[str, str]) -> list[str]:
     """Create missing roles, check them all and grant this database's access; return those made."""
+    if not logging_is_quiet(conn):
+        raise BootstrapError("the bootstrap must use connect_quietly, so nothing reaches the log")
     created = []
-    # CREATE ROLE carries the password in plain text: keep it out of the server log.
-    conn.execute("SET LOCAL log_statement = 'none'")
-    conn.execute("SET LOCAL log_min_error_statement = panic")
-    conn.execute("SET LOCAL log_min_duration_statement = -1")
     for role in ROLES:
         if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone() is None:
-            conn.execute(
-                sql.SQL("CREATE ROLE {} " + ATTRIBUTES + " PASSWORD {}").format(
-                    sql.Identifier(role), sql.Literal(passwords[role])
-                )
-            )
+            create_role(conn, role, passwords[role])
             created.append(role)
     check_roles(conn)
     owner, app = sql.Identifier(OWNER), sql.Identifier(APP)
@@ -114,7 +142,7 @@ def main() -> None:
     if not url:
         sys.exit("roles: BOOTSTRAP_DATABASE_URL is not set (the database superuser URL).")
     try:
-        with psycopg.connect(libpq_url(url)) as conn:
+        with connect_quietly(libpq_url(url)) as conn:
             created = bootstrap(conn, role_passwords())
     except BootstrapError as error:
         sys.exit(f"roles: {error}")
