@@ -10,7 +10,7 @@ Schema conventions are in [ADR-0009](adr/0009-schema-conventions.md). In short: 
 
 | Table | Key columns | Scope | Notes |
 | --- | --- | --- | --- |
-| `users` | id, email, settings (theme, mode, base currency, risk-free override) | Tenant |  |
+| `users` | id, email, settings (jsonb: theme, mode, base currency, risk-free override), created\_at | Tenant | Keyed by its own `id`: the row-level security policy is on `id`, not `user_id`. Migration 0001 |
 | `user_identities` | id, user\_id, issuer, subject, email, email\_verified, created\_at, last\_login\_at | Tenant | Unique (issuer, subject). Maps a sign-in token to `users.id`; resolved by the `auth_resolve_user` function (ADR-0007) |
 | `accounts` | id, user\_id, name, broker, type (taxable, IRA, Roth, 401k/PCRA, HSA), lot\_method, currency | Tenant | lot\_method drives the lot engine |
 | `account_groups`, `account_group_members` | id, user\_id, name; user\_id, group\_id, account\_id | Tenant | e.g. "Retirement" = IRA + 401(k) |
@@ -77,6 +77,12 @@ Schema conventions are in [ADR-0009](adr/0009-schema-conventions.md). In short: 
 | `benchmark_map` | unique (user\_id, taxonomy\_node\_id), nulls not distinct | |
 
 Every other table has `id` as its primary key. Parent tenant tables (accounts, account\_groups, tags, transactions, lots, trades, option\_strategies) also have `UNIQUE (id, user_id)` as the target of these foreign keys.
+
+### Roles and row-level security
+
+Two roles, set up by `api/db/roles.py` and never by a migration ([ADR-0011](adr/0011-database-access-and-migrations.md)). `fwh_owner` owns the tables and runs migrations. `fwh_app` is what the API and workers use. It has no superuser, `BYPASSRLS`, `CREATEROLE`, `CREATEDB` or `REPLICATION` attribute, belongs to no role and owns nothing. Every table with `user_id` (and `users`, on `id`) has row-level security enabled and forced, with one `tenant_isolation` policy on `NULLIF(current_setting('app.user_id', true), '')::uuid`. So a transaction that hasn't set the user sees no rows.
+
+The guard test (`api/tests/db/test_guard.py`, ADR-0009 rule 12) fails if a table outside the Shared list lacks `user_id`, if a tenant table lacks forced row-level security, or if any column is `real`, `double precision` or `money`. The Shared list in the test is currently `alembic_version`. Market data tables join it as they're created.
 
 Benchmarks read `prices_daily.adj_close` so every comparison is total return.
 

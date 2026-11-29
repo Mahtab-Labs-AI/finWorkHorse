@@ -118,6 +118,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
       - run: uv sync --locked
+      # Bootstrap roles, upgrade head, run the db tests as fwh_app, downgrade base (ADR-0011).
       - run: make migrations-check
         env:
           MIGRATIONS_DATABASE_URL: postgresql://finworkhorse:local-dev-only-change-me@127.0.0.1:5432/finworkhorse_test
+          FWH_OWNER_PASSWORD: local-dev-only-owner
+          FWH_APP_PASSWORD: local-dev-only-app
