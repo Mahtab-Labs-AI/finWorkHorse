@@ -34,7 +34,8 @@ services:
       dockerfile: infra/docker/api.Dockerfile
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      # fwh_app: no superuser, no BYPASSRLS, owns nothing, so row-level security always applies.
+      DATABASE_URL: postgresql+psycopg://fwh_app:${FWH_APP_PASSWORD:-}@db:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
@@ -52,6 +53,27 @@ services:
       interval: 2s
       timeout: 5s
       retries: 30
+
+  # One-shot (`make db-migrate`, run by `make dev`): create or check the roles, then migrate as
+  # fwh_owner. Only this service gets the superuser and owner credentials. It uses the image's
+  # installed Python and Alembic, with the current migrations and alembic.ini bind-mounted.
+  migrate:
+    profiles: [tools]
+    build:
+      context: .
+      dockerfile: infra/docker/api.Dockerfile
+    command: ["sh", "-c", "python -m api.db.roles && python -m alembic upgrade head"]
+    environment:
+      BOOTSTRAP_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      DATABASE_URL: postgresql+psycopg://fwh_owner:${FWH_OWNER_PASSWORD:-}@db:5432/${POSTGRES_DB}
+      FWH_OWNER_PASSWORD: ${FWH_OWNER_PASSWORD:-}
+      FWH_APP_PASSWORD: ${FWH_APP_PASSWORD:-}
+    volumes:
+      - ./api:/app/api
+      - ./alembic.ini:/app/alembic.ini:ro
+    depends_on:
+      db:
+        condition: service_healthy
 
   web:
     build:

@@ -1,6 +1,6 @@
 # Local development commands. See AGENTS.md "Commands".
 .DEFAULT_GOAL := help
-.PHONY: help dev down logs clean test test-python test-web lint lint-python lint-web build-web migrations-check
+.PHONY: help dev down logs clean test test-python test-web lint lint-python lint-web build-web db-migrate migrations-check
 
 COMPOSE := docker compose
 
@@ -13,6 +13,7 @@ help: ## list the targets
 
 dev: .env ## start Postgres, Redis, the API and the web app; returns once all are healthy
 	$(COMPOSE) up --build --renew-anon-volumes --wait --detach
+	@$(MAKE) --no-print-directory db-migrate
 	@echo "API  http://$$($(COMPOSE) port api 8000)/health"
 	@echo "Web  http://$$($(COMPOSE) port web 5173)/"
 
@@ -46,30 +47,14 @@ lint-web: ## eslint and tsc
 build-web: ## full Vite and Tailwind production build to web/dist/
 	cd web && pnpm build
 
-# Upgrade to head, then downgrade to base. This destroys data, so it runs only against a disposable
-# database. MIGRATIONS_DATABASE_URL must be exactly postgresql://user:password@host[:port]/<name>_test:
-# a query string or fragment is refused, because libpq lets ?dbname= (or ?service=) override the
-# path. It never uses DATABASE_URL or the development database, and never prints the URL or any
-# part of it (it holds the password).
-# For #37:
-#   - Add alembic and a Postgres driver to api/pyproject.toml; env.py reads DATABASE_URL.
-#   - Before the downgrade, check SELECT current_database() ends in _test (belt and braces).
-#   - Run the schema and RLS tests (ADR-0009 guard, cross-tenant tests) against the migrated
-#     database between the upgrade and the downgrade, so the downgrade runs only after they pass.
-migrations-check: ## alembic upgrade head, then downgrade base, on a disposable *_test database
-	@fail() { echo "migrations-check: $$1" >&2; exit 1; }; \
-	usage="MIGRATIONS_DATABASE_URL must be postgresql://user:password@host[:port]/<name>_test, with no query string or fragment"; \
-	url="$${MIGRATIONS_DATABASE_URL:-}"; \
-	[ -n "$$url" ] || fail "MIGRATIONS_DATABASE_URL is not set. $$usage."; \
-	case "$$url" in postgresql://*|postgres://*|postgresql+*://*) ;; *) fail "$$usage.";; esac; \
-	case "$$url" in *'?'*|*'#'*) fail "$$usage.";; esac; \
-	hostpath="$${url##*@}"; \
-	case "$$hostpath" in */*) ;; *) fail "$$usage.";; esac; \
-	db="$${hostpath#*/}"; \
-	case "$$db" in ""|*/*) fail "$$usage.";; *_test) ;; *) fail "$$usage.";; esac; \
-	if [ ! -d api/migrations ]; then \
-	  prefix=""; [ -z "$${GITHUB_ACTIONS:-}" ] || prefix="::notice::"; \
-	  echo "$${prefix}No Alembic environment yet (#37); nothing to check."; exit 0; \
-	fi; \
-	DATABASE_URL="$$url" uv run alembic upgrade head && \
-	DATABASE_URL="$$url" uv run alembic downgrade base
+db-migrate: .env ## create or check the database roles, then migrate the dev database (fwh_owner)
+	$(COMPOSE) run --rm --build migrate
+
+# Destroys data, so it runs only on a disposable database: MIGRATIONS_DATABASE_URL is the superuser
+# URL of an empty database whose name ends in _test, with no query string. Steps (api/db/check.py): create
+# or check the roles (never altered), upgrade head as fwh_owner, run the db-marked tests as fwh_app
+# (at least one must pass, none may skip), downgrade base, check nothing is left, then the
+# checker-marked tests as the superuser. Fails if there
+# are no migrations. Never prints a URL or a password.
+migrations-check: ## migrate, test as fwh_app, then downgrade a disposable *_test database
+	uv run python -m api.db.check

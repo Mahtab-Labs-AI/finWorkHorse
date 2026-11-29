@@ -65,18 +65,21 @@ pnpm build                 # type check, then production build to web/dist/
 The `Makefile` wraps these. `make dev` needs only Docker; `make test` and `make lint` run on the host, so they need uv and Node with `corepack enable` (for pnpm):
 
 ```
-make dev               # docker compose: Postgres 16, Redis, API and web; returns once all are healthy
+make dev               # docker compose: Postgres 16, Redis, API and web, then make db-migrate
+make db-migrate        # create or check the roles, then migrate the dev database as fwh_owner
 make down              # stop the stack (make clean also deletes the local database volume)
 make logs              # follow the logs of every service
 make test              # test-python (pytest), then test-web (vitest)
 make lint              # lint-python (ruff check, ruff format --check, mypy), then lint-web (eslint, tsc)
 make build-web         # full Vite and Tailwind production build
-make migrations-check  # alembic upgrade head, then downgrade base, on a disposable *_test database
+make migrations-check  # upgrade head, db tests as fwh_app, downgrade base, on a disposable *_test database
 ```
 
-`make migrations-check` destroys data, so it refuses to run unless `MIGRATIONS_DATABASE_URL` is exactly `postgresql://user:password@host[:port]/<name>_test`, with no query string. It never uses `DATABASE_URL` or the development database. To run it locally, create a throwaway database first (`docker compose exec db createdb -U finworkhorse finworkhorse_test`). Until #37 adds `api/migrations/`, it only checks the URL. #37 adds alembic and a driver, and the schema and RLS tests: they run against the migrated database after the upgrade and before the downgrade.
+**Database ([ADR-0011](docs/adr/0011-database-access-and-migrations.md)).** Migrations live in `api/migrations/` (numbered `0001_…`) and run as `fwh_owner`. The API and workers connect as `fwh_app`, which has no superuser, `BYPASSRLS` or role membership and owns nothing, so row-level security always applies. Every tenant table goes through `api/db/rls.py`, and each transaction is scoped with `api.db.session.set_current_user`. The roles are created when missing, never altered: they keep the passwords (`FWH_OWNER_PASSWORD`, `FWH_APP_PASSWORD` in `.env`) they were created with, so change one with `ALTER ROLE … PASSWORD` as the superuser. An `.env` from before #37 needs those two lines from `.env.example`.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`, as four jobs that call these targets: `python` (`uv sync --locked`, `lint-python`, `test-python`), `web` (`pnpm install --frozen-lockfile`, `lint-web`, `test-web`, `build-web`), `compose-smoke` (`make dev`, `/health`, and the web page rendered in headless Chrome) and `migrations`. To cover the same ground locally, run `uv sync --locked`, `make lint test build-web` and `make dev`. The maintainer must configure these four job names as required checks in branch protection.
+Tests that need the database are marked `db` and run as `fwh_app`. Tests of the checker and the role bootstrap are marked `checker` and run as the superuser. `make test` skips both markers, and `make migrations-check` runs them. `make migrations-check` destroys data, so `MIGRATIONS_DATABASE_URL` must be the superuser URL of a database whose name ends in `_test`, with no query string. To run it locally, create a throwaway database first (`docker compose exec db createdb -U finworkhorse finworkhorse_test`) and set the two `FWH_*` passwords. The database must start empty; after a failed run, drop and recreate it. It fails if there are no migrations, if any db test fails or is skipped, if none pass, or if the downgrade leaves anything behind.
+
+CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`, as four jobs that call these targets: `python` (`uv sync --locked`, `lint-python`, `test-python`), `web` (`pnpm install --frozen-lockfile`, `lint-web`, `test-web`, `build-web`), `compose-smoke` (`make dev`, `/health`, and the web page rendered in headless Chrome) and `migrations`. To cover the same ground locally, run `uv sync --locked`, `make lint test build-web` and `make dev`. Branch protection on `main` requires all four.
 
 `make dev` copies `.env.example` to `.env` on first run (placeholder values only; `.env` is git-ignored). The stack listens on 127.0.0.1 only: API on 8000 (`/health`), web on 5173, Postgres on 5432 and Redis on 6379; change a port in `.env` if it's taken. Source folders are bind-mounted, so the API and web reload on save. Images are in `infra/docker/`. `make golden` arrives with the first golden-file test.
 

@@ -4,8 +4,11 @@ version = "0.0.0"
 description = "FastAPI app: routers, services, models, migrations, importers, connectors."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.165.0",
     "finworkhorse-analytics",
+    "psycopg[binary]>=3.3.9",
+    "sqlalchemy>=2.1.9",
     "uvicorn>=0.55.0",
 ]
 
