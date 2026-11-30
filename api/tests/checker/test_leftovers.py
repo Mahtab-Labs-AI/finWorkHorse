@@ -10,29 +10,41 @@ from api.db.check import check_clean, run_bootstrap
 
 pytestmark = pytest.mark.checker
 
-# (name, create, drop): each is an object a careless downgrade could leave behind in public.
+FUNCTION = "CREATE FUNCTION public.review_fn() RETURNS int LANGUAGE sql AS 'SELECT 1'"
+DEFAULT_PRIVILEGES = "ALTER DEFAULT PRIVILEGES FOR ROLE fwh_owner {} EXECUTE ON FUNCTIONS {} PUBLIC"
+
+# (name in the error, create, drop): each is something a careless downgrade could leave behind.
 OBJECTS = [
-    ("review_composite", "CREATE TYPE public.review_composite AS (field integer)", "TYPE"),
-    ("review_enum", "CREATE TYPE public.review_enum AS ENUM ('a')", "TYPE"),
-    ("review_view", "CREATE VIEW public.review_view AS SELECT 1 AS one", "VIEW"),
-    ("review_seq", "CREATE SEQUENCE public.review_seq", "SEQUENCE"),
     (
-        "review_fn",
-        "CREATE FUNCTION public.review_fn() RETURNS int LANGUAGE sql AS 'SELECT 1'",
-        "FUNCTION",
+        "review_composite",
+        "CREATE TYPE public.review_composite AS (field integer)",
+        "DROP TYPE public.review_composite",
+    ),
+    ("review_enum", "CREATE TYPE public.review_enum AS ENUM ('a')", "DROP TYPE public.review_enum"),
+    (
+        "review_view",
+        "CREATE VIEW public.review_view AS SELECT 1 AS one",
+        "DROP VIEW public.review_view",
+    ),
+    ("review_seq", "CREATE SEQUENCE public.review_seq", "DROP SEQUENCE public.review_seq"),
+    ("review_fn", FUNCTION, "DROP FUNCTION public.review_fn()"),
+    (
+        "default privileges of fwh_owner",
+        DEFAULT_PRIVILEGES.format("REVOKE", "FROM"),
+        DEFAULT_PRIVILEGES.format("GRANT", "TO"),
     ),
 ]
 
 
 @pytest.fixture(params=OBJECTS, ids=[name for name, _, _ in OBJECTS])
 def leftover(request: pytest.FixtureRequest, superuser_conninfo: str) -> Iterator[str]:
-    name, create, kind = request.param
+    name, create, drop = request.param
     with psycopg.connect(superuser_conninfo, autocommit=True) as conn:
         conn.execute(create)
         try:
             yield name
         finally:
-            conn.execute(f"DROP {kind} public.{name}")
+            conn.execute(drop)
 
 
 def test_initial_check_refuses_a_leftover(

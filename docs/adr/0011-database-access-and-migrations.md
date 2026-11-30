@@ -19,11 +19,12 @@ ADR-0002 fixes PostgreSQL 16, SQLAlchemy 2 and Alembic. ADR-0009 fixes the schem
 4. **Who connects as what.** Migrations run as `fwh_owner`, which owns the tables. The API and workers run as `fwh_app`, which owns nothing. Forced RLS applies even to the owner.
 5. **Tenant scope.** `api/db/rls.py` is the one helper. It enables and forces RLS, creates the `tenant_isolation` policy on `NULLIF(current_setting('app.user_id', true), '')::uuid`, and grants DML to `fwh_app`. `NULLIF` matters because a pooled connection reads the setting as `''` after a `SET LOCAL` transaction ends. Without it, `''::uuid` would raise an error instead of matching no rows. Each transaction sets the user with `api.db.session.set_current_user`, which is `set_config('app.user_id', …, true)`, the bindable form of `SET LOCAL`.
 6. **Database tests and `make migrations-check`.** Tests that need a database are marked `db`. The default pytest run leaves them out. `api/db/check.py`:
-   - takes only a superuser URL for a database whose name ends in `_test`, with no query string, and requires that database to be empty, because after a failed run `upgrade head` would otherwise test nothing;
+   - takes only a superuser URL for a database whose name ends in `_test`, with no query string, and requires that database to be empty, because after a failed run the upgrades would otherwise start from a migrated schema and test nothing;
    - bootstraps the roles, confirming that a second pass changes no password;
-   - upgrades to head as `fwh_owner`;
+   - upgrades one revision at a time as `fwh_owner`, taking a catalog snapshot before each migration runs (ADR-0012);
    - runs the `db` tests as `fwh_app`, requiring at least one pass and no skips, failures or errors, read from the JUnit report;
-   - downgrades to base and checks that `public` holds nothing but an empty `alembic_version`: no relation, standalone composite type or other type, function or extension;
+   - downgrades one revision at a time, requiring the catalog after each downgrade to equal that migration's snapshot (ADR-0012). The snapshot covers relations (with `reloptions`), columns and their defaults, constraints, indexes, policies, functions, triggers, standalone types and enum labels, the `public` schema, effective ACLs and default privileges. It does not cover comments or sequence parameters;
+   - checks that `public` holds nothing but an empty `alembic_version`: no relation, standalone composite type or other type, function, extension or default privilege;
    - runs the `checker`-marked tests of the checker and the bootstrap as the superuser, then checks that the database is empty again.
 
    It fails if there are no migrations. It never prints a URL or a password, and each child process gets only the one database URL it needs. `env.py` refuses to run as anyone but `fwh_owner`.
