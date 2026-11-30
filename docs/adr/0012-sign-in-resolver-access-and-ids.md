@@ -15,32 +15,35 @@ ADR-0007 resolves a sign-in with `auth_resolve_user(issuer, subject, email)`: a 
 ## Decision
 
 1. **Resolver access: owner-only policies, no new role and no `BYPASSRLS`.**
-   - **The policies.** `users` and `user_identities` each get three permissive policies `TO fwh_owner`:
-     - `auth_resolver_select`: `FOR SELECT USING (true)`;
-     - `auth_resolver_insert`: `FOR INSERT WITH CHECK (true)`;
-     - `auth_resolver_update`: `FOR UPDATE USING (true) WITH CHECK (true)`.
+   - **The policies.** Each one is permissive and `TO fwh_owner`, granting only what the resolver writes:
+     - `auth_resolver_select` (`FOR SELECT USING (true)`) on `users` and `user_identities`;
+     - `auth_resolver_insert` (`FOR INSERT WITH CHECK (true)`) on `users` and `user_identities`;
+     - `auth_resolver_update` (`FOR UPDATE USING (true) WITH CHECK (true)`) on `user_identities` only. The resolver never updates `users`.
    - **Why it works.** Inside the `SECURITY DEFINER` function, `current_user` is `fwh_owner`, so these policies apply. When `fwh_app` queries directly, only `tenant_isolation` does.
    - **Why it's safe.** `fwh_owner` already owns the tables and could turn RLS off, so this gives it nothing new. `fwh_app` belongs to no role.
    - **The guard test** allowlists every policy by table, name, command, permissive flag and roles. It allowlists `public.auth_resolve_user(text, text, text)` as the only `SECURITY DEFINER` function.
 2. **`auth_resolve_user(issuer text, subject text, email text) RETURNS uuid`** is `LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''`, with every user object schema-qualified. Its steps:
    1. **Validate.** It raises if:
       - `issuer` is null or doesn't match `^https://\S+$`;
-      - `subject` is null or empty;
-      - `email` is null or empty.
+      - `subject` is null or blank (`btrim(subject) = ''`);
+      - `email` is null or blank;
+      - the transaction isn't `READ COMMITTED`. The lock below makes a waiting session see the identity the first one committed only under that isolation level. A REPEATABLE READ or SERIALIZABLE snapshot is taken before the wait.
 
       Messages name the rule, never the value.
-   2. **Lock.** `pg_advisory_xact_lock(hashtextextended(jsonb_build_array(issuer, subject)::text, 0))` serializes concurrent first sign-ins for the same identity. A hash collision only makes them wait.
+   2. **Lock.** `pg_advisory_xact_lock(<resolver class id>, hashtext(jsonb_build_array(issuer, subject)::text))` serializes concurrent first sign-ins for the same identity. It uses the two-integer form with a fixed class ID for the resolver. **Lock-key convention:** every advisory-lock user takes its own constant class ID, listed in `docs/data-model.md`, so another job's lock can never block sign-in. A hash collision within the resolver's class only makes two sign-ins wait.
    3. **Existing identity.** It refreshes the identity's `email`, sets `email_verified = true` and `last_login_at = now()`, and returns `user_id`.
-   4. **New identity.** It creates the user and the identity, and returns the new `users.id`.
+   4. **New identity.** It inserts the user with `email`, then the identity with `email`, `email_verified = true` and `last_login_at = now()`, and returns the new `users.id`.
 
-   **Email.** `users.email` is set when the user is created, and only filled in later if it is null. It is never overwritten, so it can't flip between providers once identities can be linked. `email_verified` is `true` because ADR-0007 refuses unverified email before the call.
+   **Email.** `users.email` (NOT NULL since 0001) is set once, when the user is created, and the resolver never changes it. That way it can't flip between providers once identities can be linked. The identity's own `email` is refreshed at each sign-in. `email_verified` is `true` because ADR-0007 refuses unverified email before the call.
 3. **`fwh_app`'s grants on these two tables are narrowed.**
    - **`users`:** `SELECT` and `UPDATE (settings)`.
    - **`user_identities`:** `SELECT`.
    - **`auth_resolve_user`:** `EXECUTE`, with PUBLIC's revoked.
 
    Only the resolver writes identities, which closes the takeover and the existence leak. `api/db/rls.py`'s `enable_tenant_rls` takes the grants as an argument, and the default stays full DML for ordinary tenant tables.
-4. **Canonical issuer.** `user_identities` gets `CHECK (issuer ~ '^https://\S+$')`. The auth layer (#31) turns Google's bare form into `https://accounts.google.com` before calling the resolver. The database refuses every other non-https form.
+4. **Canonical issuer.**
+   - **The API is responsible.** Before calling the resolver, the auth layer (#31) compares `iss` exactly against the issuer configured for that provider, and passes the configured string. Google's bare `accounts.google.com` maps to `https://accounts.google.com`. Any other value, including a trailing-slash or host-case variant, is refused there, so one provider always stores one spelling.
+   - **The database is a backstop.** `user_identities` gets `CHECK (issuer ~ '^https://\S+$')`. Migration 0004 refuses to start, with a clear message and no changes, if an existing row doesn't match. It never fails halfway with a raw constraint error.
 5. **IDs are UUIDv7 from a database default.**
    - **The function.** `public.uuidv7()` (`LANGUAGE sql VOLATILE PARALLEL SAFE SET search_path = ''`) builds them as follows:
      - **Bytes 0–5:** the time from `clock_timestamp()` in milliseconds, big-endian, so it advances within a transaction.
@@ -55,8 +58,8 @@ ADR-0007 resolves a sign-in with `auth_resolve_user(issuer, subject, email)`: a 
    - **Explicit grants.** Each function revokes PUBLIC explicitly and grants `fwh_app` only what it needs. Column defaults run with the inserting role's privileges, so `fwh_app` gets `EXECUTE` on `uuidv7()`.
    - **Migration 0003's start check.** It refuses to start, and changes nothing, if `fwh_owner` already has custom function default privileges, globally or per schema.
    - **Migration 0003's downgrade** first checks that the state is exactly the one 0003 set, then restores PUBLIC. That way it never weakens a database whose privileges were changed before.
-7. **`make migrations-check` proves each downgrade exactly.**
-   - **The step-down sequence.** It reads the head's parent revision from Alembic, upgrades to it and snapshots the catalog. Then it upgrades to head, runs the tests, downgrades back to the parent, snapshots again, and requires both snapshots to be equal.
+7. **`make migrations-check` proves every downgrade exactly.**
+   - **The step-down sequence.** It upgrades one revision at a time from base and snapshots the catalog before each migration is applied. After the tests, it downgrades one revision at a time and requires the catalog after each downgrade to equal the snapshot taken before that migration ran. So a later change that breaks an older migration's downgrade is still caught.
    - **What the snapshot holds:** relation, column and function ACLs, column defaults, constraints, indexes, and policies with their command, permissive flag, roles and expressions. It also holds function definitions, owners and settings, and `pg_default_acl` with its schema. Rows are keyed by stable names, never OIDs.
    - **Leftovers.** `pg_default_acl` is added to the leftover check.
    - **The `owner` pass.** A new `owner` test pass runs as `fwh_owner`. Its URL is built inside the checker and never appears in `.env.example`, compose or CI configuration, so the app can never start as `fwh_owner`.
@@ -68,7 +71,9 @@ The resolver doesn't authenticate its arguments. Any `fwh_app` session can call 
 The resolver also creates a user for any identity it's given, so **invite-only is not enforced in the database**. The boundary is the API's verified-token check, and #31 must test that these happen before the resolver is called:
 1. ID-token validation: signature, `iss`, `aud`, `exp`, `nonce`, and `email_verified`;
 2. the admission allowlist;
-3. Google issuer canonicalization.
+3. `iss` matched exactly against the configured issuer, with Google's bare form mapped to `https://accounts.google.com`.
+
+The API also calls the resolver in a `READ COMMITTED` transaction, which is PostgreSQL's default. The resolver refuses any other isolation level.
 
 ## Delivery
 
