@@ -32,8 +32,8 @@ ADR-0002 fixes PostgreSQL 16, SQLAlchemy 2 and Alembic. ADR-0009 fixes the schem
 
 - A role keeps the password it was created with. Changing it means running `ALTER ROLE` by hand, and the bootstrap then needs the new value to sign in. A test run on a shared cluster can't reset the development credentials.
 - Running `migrations-check` against a cluster whose roles have other passwords fails at sign-in with a clear message. CI uses its own Postgres service, so it always starts clean.
-- `SECURITY DEFINER` functions owned by `fwh_owner` are still subject to forced RLS. The cross-tenant lookup `auth_resolve_user` (ADR-0007) therefore needs its own reviewed access design before #37 part 2.
-- UUIDv7 for `id` (ADR-0009 rule 1) is still open. 0001 lets the application supply IDs. Part 2 decides, because `auth_resolve_user` creates users inside SQL.
+- `SECURITY DEFINER` functions owned by `fwh_owner` are still subject to forced RLS. ADR-0012 gives `auth_resolve_user` (ADR-0007) its access through owner-only policies on the two identity tables.
+- IDs are UUIDv7 from a database default (ADR-0012). That ADR also adds the step-down catalog check and the `owner` test pass to `make migrations-check`.
 
 ## Alternatives considered
 
