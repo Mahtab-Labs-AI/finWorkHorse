@@ -44,7 +44,7 @@ Sign-in steps:
 3. Resolve the user with `auth_resolve_user(issuer, subject, email)`, a `SECURITY DEFINER` function owned by `fwh_owner`. It is the only cross-tenant lookup, because the user is not known yet. It pins `search_path`, returns only a `uuid`, and creates the `users` and `user_identities` rows on first sign-in.
 4. Store only `user_id` in the session. Each request and job transaction runs `SET LOCAL app.user_id` (ADR-0009). `fwh_app` keeps no `BYPASSRLS`.
 
-The table and function ship in #37, one schema PR at a time: the table in migration 0002 (#37 part 1b) and the function in #37 part 2, after its access design is reviewed.
+The table and function ship in #37, one schema PR at a time: the table in migration 0002 (#37 part 1b) and the function in #37 part 2b, with the access design in ADR-0012.
 
 ### MCP authorization
 
