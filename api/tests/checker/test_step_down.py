@@ -84,6 +84,43 @@ def test_a_change_is_reported_by_name(conn: psycopg.Connection, change: str, rep
     assert any(line.startswith(reported) for line in changes), changes
 
 
+# (id, an object that already exists, a change to it, what catalog_changes must report)
+ALTERATIONS = [
+    (
+        "view definition",
+        "CREATE VIEW public.review_v AS SELECT 1 AS one",
+        "CREATE OR REPLACE VIEW public.review_v AS SELECT 2 AS one",
+        "relation review_v changed",
+    ),
+    (
+        "domain not null",
+        "CREATE DOMAIN public.review_d AS int",
+        "ALTER DOMAIN public.review_d SET NOT NULL",
+        "type review_d changed",
+    ),
+    (
+        "domain default",
+        "CREATE DOMAIN public.review_d AS int",
+        "ALTER DOMAIN public.review_d SET DEFAULT 42",
+        "type review_d changed",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("existing", "change", "reported"),
+    [a[1:] for a in ALTERATIONS],
+    ids=[a[0] for a in ALTERATIONS],
+)
+def test_a_change_to_an_existing_object_is_reported(
+    conn: psycopg.Connection, existing: str, change: str, reported: str
+) -> None:
+    conn.execute(existing)
+    before = catalog_snapshot(conn)
+    conn.execute(change)
+    assert catalog_changes(before, catalog_snapshot(conn)) == [reported]
+
+
 def test_privileges_granted_back_exactly_match(conn: psycopg.Connection) -> None:
     # A null ACL is the built-in default; revoking and granting back stores it explicitly, which
     # is the same privileges and must not count as a change (0003's downgrade does this).

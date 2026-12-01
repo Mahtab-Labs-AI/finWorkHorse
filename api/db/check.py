@@ -233,7 +233,8 @@ CATALOG = {
         f"""
         SELECT c.relname, c.relkind::text, pg_get_userbyid(c.relowner), c.relrowsecurity,
                c.relforcerowsecurity, array_to_string(c.reloptions, ' '),
-               {acl("c.relacl", RELATION_DEFAULT_ACL)}
+               {acl("c.relacl", RELATION_DEFAULT_ACL)},
+               CASE WHEN c.relkind IN ('v', 'm') THEN pg_get_viewdef(c.oid) END
         FROM pg_class c {PUBLIC_ONLY.format("c", "relnamespace")}
           AND c.relname NOT IN ('alembic_version', 'alembic_version_pkc')""",
     ),
@@ -293,12 +294,13 @@ CATALOG = {
         FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
         {PUBLIC_ONLY.format("c", "relnamespace")} AND NOT t.tgisinternal""",
     ),
-    # Standalone types; composite types are relations, and array types follow their element.
+    # Standalone types, with a domain's NOT NULL and DEFAULT; composite types are relations, and
+    # array types follow their element.
     "type": (
         1,
         f"""
         SELECT t.typname, t.typtype::text, pg_get_userbyid(t.typowner),
-               format_type(t.typbasetype, t.typtypmod),
+               format_type(t.typbasetype, t.typtypmod), t.typnotnull, t.typdefault,
                {acl("t.typacl", "acldefault('T', t.typowner)")},
                array_to_string(ARRAY(SELECT e.enumlabel FROM pg_enum e WHERE e.enumtypid = t.oid
                                      ORDER BY e.enumsortorder), ' ')
