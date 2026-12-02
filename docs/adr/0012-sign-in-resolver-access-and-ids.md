@@ -81,7 +81,7 @@ One schema PR is open at a time:
 
 | Part | Migration | Scope | Issue line |
 | --- | --- | --- | --- |
-| 2a | 0003 | Decisions 5 to 7 | `Refs #37` |
+| 2a | 0003 | Decisions 5 to 7, in two PRs: the step-down check first, then 0003 with the `owner` pass | `Refs #37` |
 | 2b | 0004 | Decisions 1 to 4 | `Refs #37` |
 | 2c | 0005 | `currencies` and the account tables | `Closes #37` |
 
