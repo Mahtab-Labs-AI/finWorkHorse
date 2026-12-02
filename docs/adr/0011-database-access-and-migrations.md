@@ -23,11 +23,12 @@ ADR-0002 fixes PostgreSQL 16, SQLAlchemy 2 and Alembic. ADR-0009 fixes the schem
    - bootstraps the roles, confirming that a second pass changes no password;
    - upgrades one revision at a time as `fwh_owner`, taking a catalog snapshot before each migration runs (ADR-0012);
    - runs the `db` tests as `fwh_app`, requiring at least one pass and no skips, failures or errors, read from the JUnit report;
+   - runs the `owner` tests as `fwh_owner` the same way. That URL is built inside the checker and is never in `.env.example`, compose or CI configuration (ADR-0012);
    - downgrades one revision at a time, requiring the catalog after each downgrade to equal that migration's snapshot (ADR-0012). The snapshot covers relations (with `reloptions` and view definitions), columns and their defaults, constraints, indexes, policies, functions, triggers, standalone types (with a domain's NOT NULL and DEFAULT) and enum labels, the `public` schema, effective ACLs and default privileges. It does not cover comments or sequence parameters;
    - checks that `public` holds nothing but an empty `alembic_version`: no relation, standalone composite type or other type, function, extension or default privilege;
-   - runs the `checker`-marked tests of the checker and the bootstrap as the superuser, then checks that the database is empty again.
+   - runs the `checker`-marked tests of the checker and the bootstrap as the superuser (with the owner URL too, for the tests that run `alembic` as `fwh_owner`; the superuser URL already gives that pass more than the owner URL does), then checks that the database is empty again.
 
-   It fails if there are no migrations. It never prints a URL or a password, and each child process gets only the one database URL it needs. `env.py` refuses to run as anyone but `fwh_owner`.
+   It fails if there are no migrations. It never prints a URL or a password, and each child process gets only the database URLs it needs. `env.py` refuses to run as anyone but `fwh_owner`.
 
 ## Consequences
 
