@@ -34,10 +34,11 @@ files = ["api", "analytics", "workers"]
 [tool.pytest.ini_options]
 # tests/ holds cross-package and end-to-end tests (ADR-0006); pytest skips it while it doesn't exist.
 testpaths = ["api", "analytics", "workers", "tests"]
-# Database tests (markers db and checker) run only inside make migrations-check.
-addopts = "--import-mode=importlib -ra --strict-markers -m 'not db and not checker'"
+# Database tests (markers db, owner and checker) run only inside make migrations-check.
+addopts = "--import-mode=importlib -ra --strict-markers -m 'not db and not checker and not owner'"
 markers = [
     "db: needs a migrated PostgreSQL test database; run by make migrations-check",
+    "owner: needs fwh_owner on the migrated test database; run by make migrations-check",
     "checker: needs the superuser on an empty *_test database; run by make migrations-check",
 ]
 

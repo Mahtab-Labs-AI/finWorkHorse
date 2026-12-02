@@ -3,9 +3,9 @@
 MIGRATIONS_DATABASE_URL is the superuser URL of a disposable database whose name ends in _test;
 FWH_OWNER_PASSWORD and FWH_APP_PASSWORD are the role passwords. Steps: guard the URL, bootstrap the
 roles (create if missing, never alter), upgrade one revision at a time as fwh_owner with a catalog
-snapshot before each, run the db tests as fwh_app (at least one must pass, none may skip),
-downgrade one revision at a time requiring each catalog to match its snapshot (ADR-0012), check
-nothing is left, then run the checker tests as the superuser.
+snapshot before each, run the db tests as fwh_app and the owner tests as fwh_owner (at least one
+must pass, none may skip), downgrade one revision at a time requiring each catalog to match its
+snapshot (ADR-0012), check nothing is left, then run the checker tests as the superuser.
 Nothing here prints a URL or a password.
 """
 
@@ -40,13 +40,15 @@ USAGE = (
     "(the superuser of a disposable database), with no query string"
 )
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
-# Never passed to a child process: each child gets only the one URL it needs.
+# Never passed to a child process: each child gets only the URLs it needs. The checker pass also
+# gets the owner URL for its alembic test; it already holds the superuser URL, so that adds nothing.
 CREDENTIAL_VARS = {
     "MIGRATIONS_DATABASE_URL",
     "BOOTSTRAP_DATABASE_URL",
     "DATABASE_URL",
     "TEST_APP_DATABASE_URL",
     "TEST_SUPERUSER_DATABASE_URL",
+    "TEST_OWNER_DATABASE_URL",
     "FWH_OWNER_PASSWORD",
     "FWH_APP_PASSWORD",
 }
@@ -373,11 +375,16 @@ def main() -> None:
         baselines[revision] = snapshot(superuser)
         alembic(owner, "upgrade", revision)
     run_tests("db", {"TEST_APP_DATABASE_URL": app})  # the db tests only ever see fwh_app
+    # The owner URL is built here and never in .env.example, compose or CI configuration.
+    run_tests("owner", {"TEST_OWNER_DATABASE_URL": owner})
     for revision, parent in reversed(steps):
         step_down(owner, superuser, revision, parent, baselines[revision])
     check_clean(superuser)
-    # Tests of this checker and the bootstrap, as the superuser, on the now empty database.
-    run_tests("checker", {"TEST_SUPERUSER_DATABASE_URL": superuser})
+    # Tests of this checker and the bootstrap, as the superuser, on the now empty database. The
+    # owner URL is passed only for the test that runs alembic as fwh_owner.
+    run_tests(
+        "checker", {"TEST_SUPERUSER_DATABASE_URL": superuser, "TEST_OWNER_DATABASE_URL": owner}
+    )
     check_clean(superuser, "checker tests")
     print("migrations-check: passed")
 
