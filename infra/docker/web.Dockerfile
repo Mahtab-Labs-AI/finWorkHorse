@@ -16,4 +16,5 @@ RUN pnpm install --frozen-lockfile
 COPY --chown=node:node web ./
 
 EXPOSE 5173
-CMD ["pnpm", "dev"]
+# All interfaces, so the published port reaches it. On the host, Vite listens on 127.0.0.1 only.
+CMD ["pnpm", "dev", "--host"]
