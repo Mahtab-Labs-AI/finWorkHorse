@@ -116,6 +116,10 @@ def bootstrap(conn: psycopg.Connection, passwords: Mapping[str, str]) -> list[st
             sql.Identifier(conn.info.dbname), owner, app
         )
     )
+    # For the schema that migrations install extensions in (0007).
+    conn.execute(
+        sql.SQL("GRANT CREATE ON DATABASE {} TO {}").format(sql.Identifier(conn.info.dbname), owner)
+    )
     conn.execute(sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(owner))
     conn.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(app))
     return created
