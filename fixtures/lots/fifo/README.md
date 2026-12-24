@@ -2,6 +2,7 @@
 
 Hand-computed, synthetic cases for the lot engine (#59), specified in
 [ADR-0010](../../../docs/adr/0010-decimal-float-boundary.md) under "FIFO golden files for #59".
+F11 and F12 were added after review and aren't in the ADR table yet.
 Run them with `make golden`. A golden file changes only with a reason in its case README and the PR.
 
 - Every number is a string at storage scale: money 6 places, prices and quantities 8.
