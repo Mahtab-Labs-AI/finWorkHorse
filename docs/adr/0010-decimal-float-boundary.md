@@ -1,7 +1,7 @@
 # ADR-0010: Decimal and float boundary, numeric precision and FIFO golden files
 
 - Status: accepted
-- Date: 2026-11-28 (revised the same day after panel review; 2026-12-24: oversell proceeds rule, F11 and F12)
+- Date: 2026-11-28 (revised the same day after panel review; 2026-12-24: oversell proceeds rule, F11 to F13)
 
 ## Context
 
@@ -140,6 +140,7 @@ Lots are keyed by `open_txn_id` from `transactions.csv`, not by a database id. E
 | F10 | F04 with fees on both sides | Fee allocation across lots. Rounding each lot on its own gives the same numbers, so F11 proves the remainder rule |
 | F11 | Two sells, each spanning three lots | The last lot matched takes the proceeds remainder, even when it stays open; rounding is half-even |
 | F12 | Two symbols in one account | A sell matches only lots of its own symbol |
+| F13 | Sell more shares than held, across two lots | Matched share split from the full net proceeds; the last lot matched takes the remainder |
 
 **F04:** buy 100 at 10.00 on 2025-01-02 (cost 1000.00); buy 50 at 12.00 on 2025-03-03 (cost 600.00); sell 120 at 15.00 on 2026-02-02 (net 1800.00).
 
@@ -157,7 +158,7 @@ Lots are keyed by `open_txn_id` from `transactions.csv`, not by a database id. E
 
 **F11, proceeds only:** 2000.00 over 10 + 10 + 10 shares is 666.666667, 666.666667 and 666.666666 (remainder). 2000.01 over 10 + 1 + 21 shares is 625.003125, 62.500312 (62.5003125 rounded half-even) and 1312.506563 (remainder).
 
-**Oversell across several lots:** no golden case covers this yet; add one before the #59 engine code. Selling 3 shares for 100.00 while holding two 1-share lots books a matched share of 66.666667: 33.333333, then 33.333334 (remainder). The third share is flagged. Splitting the rounded 66.666667 instead gives 33.333334 and 33.333333, and rounding each lot on its own loses 0.000001; both are wrong. `allocate()` in `analytics/money.py` doesn't cover this case with one call: its remainder goes to the piece that completes `whole`, and an oversell never completes the sold quantity.
+**F13, proceeds only (oversell across several lots):** selling 3 shares for 100.00 while holding two 1-share lots books a matched share of 66.666667: 33.333333, then 33.333334 (remainder). The third share is flagged. Splitting the rounded 66.666667 instead gives 33.333334 and 33.333333, and rounding each lot on its own loses 0.000001; both are wrong. `allocate()` in `analytics/money.py` doesn't cover this case with one call: its remainder goes to the piece that completes `whole`, and an oversell never completes the sold quantity.
 
 Out of scope for #59: other lot methods, splits (FR-06), options lots (FR-22), transfers in, wash sales.
 
@@ -179,7 +180,7 @@ Out of scope for #59: other lot methods, splits (FR-06), options lots (FR-22), t
 
 ## Open items from the Schwab export
 
-The same Schwab export contains row types that the FIFO cases F01–F12 do not cover. Each needs a rule and a synthetic golden case before gate M1:
+The same Schwab export contains row types that the FIFO cases F01–F13 do not cover. Each needs a rule and a synthetic golden case before gate M1:
 
 | Row type | Effect on lots and returns | Where it belongs |
 | --- | --- | --- |

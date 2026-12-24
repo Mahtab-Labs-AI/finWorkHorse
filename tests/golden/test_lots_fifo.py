@@ -1,4 +1,4 @@
-"""FIFO golden files F01-F12 (ADR-0010). Conventions: fixtures/lots/fifo/README.md.
+"""FIFO golden files F01-F13 (ADR-0010). Conventions: fixtures/lots/fifo/README.md.
 
 #59 connects the lot engine in run_engine and removes the xfail mark on test_fifo_golden.
 `make test` reports the cases as expected failures; `make golden` shows them as real failures.
@@ -14,7 +14,7 @@ import pytest
 type Row = dict[str, str]
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "lots" / "fifo"
-CASES = [f"F{n:02d}" for n in range(1, 13)]
+CASES = [f"F{n:02d}" for n in range(1, 14)]
 
 TRANSACTION_COLUMNS = "txn_id,seq,trade_date,type,symbol,qty,price,amount,fees,currency"
 EXPECTED_COLUMNS = {
