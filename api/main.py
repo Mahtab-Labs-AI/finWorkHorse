@@ -2,7 +2,9 @@
 
 from fastapi import FastAPI
 
-app = FastAPI(title="finWorkHorse API")
+from api.auth.config import lifespan
+
+app = FastAPI(title="finWorkHorse API", lifespan=lifespan)
 
 
 @app.get("/health")
