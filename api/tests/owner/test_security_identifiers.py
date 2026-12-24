@@ -114,6 +114,10 @@ def test_rows_that_do_not_overlap_are_accepted(
     add(conn, security_id, **values | second)
 
 
+def test_a_ticker_keeps_its_case(owner: Connection, security_id: UUID) -> None:
+    add(owner, security_id, id_type="TICKER", value="TESTpA")  # A preferred share, as some write it
+
+
 def test_one_occ_symbol_cannot_name_two_securities(owner: Connection, security_id: UUID) -> None:
     add(owner, security_id, id_type="OCC", value="TEST  270115C00110500")
     with pytest.raises(DBAPIError, match="exclusion constraint"):
@@ -204,11 +208,18 @@ def test_the_type_decides_whether_a_row_is_public(
         ({"source": "other"}, "source"),
         ({"value": ""}, "value_trimmed"),
         ({"value": " TEST"}, "value_trimmed"),
-        ({"exchange": " "}, "exchange_not_blank"),
+        ({"value": "TEST\n"}, "value_trimmed"),
+        # Another spelling would get past the overlap check, here and for exchange and broker.
+        ({"id_type": "FIGI", "value": "test"}, "value_upper"),
+        ({"id_type": "OCC", "value": "test"}, "value_upper"),
+        ({"id_type": "CUSIP", "value": "test"}, "value_upper"),
+        ({"id_type": "ISIN", "value": "test"}, "value_upper"),
+        ({"id_type": "SEDOL", "value": "test"}, "value_upper"),
+        ({"exchange": " "}, "exchange_code"),
+        ({"exchange": "xnys"}, "exchange_code"),
         ({"broker": "schwab"}, "broker_only_on_broker_symbols"),
         ({"id_type": "CUSIP", "broker": "schwab"}, "broker_only_on_broker_symbols"),
         ({"id_type": "BROKER_SYMBOL", "broker": None}, "broker_only_on_broker_symbols"),
-        # Another spelling would get past the overlap check.
         ({"id_type": "BROKER_SYMBOL", "broker": "Schwab"}, "broker_code"),
         ({"id_type": "BROKER_SYMBOL", "broker": ""}, "broker_code"),
         ({"id_type": "OCC", "exchange": "XNYS"}, "exchange_only_on_symbols"),

@@ -9,7 +9,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-from api.db.columns import created_at, id_column, not_blank, one_of
+from api.db.columns import created_at, id_column, one_of
 from api.db.rls import enable_shared_tenant_rls
 
 revision: str = "0007"
@@ -49,8 +49,13 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "(id_type IN ('TICKER', 'FIGI', 'OCC')) = (user_id IS NULL)", name="scope"
         ),
-        sa.CheckConstraint("value <> '' AND value = btrim(value)", name="value_trimmed"),
-        not_blank("exchange"),
+        sa.CheckConstraint(r"value ~ '^\S(.*\S)?$'", name="value_trimmed"),
+        # The overlap check compares text exactly, so value, exchange and broker each need one
+        # spelling. Some tickers and broker symbols do use lower case, as in ABCpA.
+        sa.CheckConstraint(
+            "id_type IN ('TICKER', 'BROKER_SYMBOL') OR value = upper(value)", name="value_upper"
+        ),
+        sa.CheckConstraint("exchange ~ '^[A-Z0-9]+$'", name="exchange_code"),
         # exchange is part of the overlap key, so on any other type it would let one identifier
         # name two securities.
         sa.CheckConstraint(
@@ -62,7 +67,6 @@ def upgrade() -> None:
             "(id_type = 'BROKER_SYMBOL') = (broker IS NOT NULL)",
             name="broker_only_on_broker_symbols",
         ),
-        # One spelling per broker: "Schwab" beside "schwab" would get past the overlap check.
         sa.CheckConstraint("broker ~ '^[a-z][a-z0-9_]*$'", name="broker_code"),
         # Equal dates make an empty range, which overlaps nothing.
         sa.CheckConstraint("valid_from < valid_to", name="dates"),
