@@ -36,12 +36,13 @@ test-web: ## vitest
 
 # Runs in Playwright's image, so every machine has the same browser and fonts. The image tag comes from
 # web/package.json. Runs as the calling user, so new images are not owned by root. No network.
+# Runs the image by ID: another worktree's build can move the tag in between.
 PLAYWRIGHT_VERSION = $(shell sed -n 's/.*"@playwright\/test": "\(.*\)".*/\1/p' web/package.json)
 VISUAL = mkdir -p web/visual/results && \
-	docker build --quiet --platform linux/amd64 --build-arg PLAYWRIGHT_VERSION=$(PLAYWRIGHT_VERSION) \
-		--file infra/docker/visual.Dockerfile --tag finworkhorse-visual . && \
+	image="$$(docker build --quiet --platform linux/amd64 --build-arg PLAYWRIGHT_VERSION=$(PLAYWRIGHT_VERSION) \
+		--file infra/docker/visual.Dockerfile --tag finworkhorse-visual .)" && \
 	docker run --rm --init --ipc=host --network none --platform linux/amd64 --user "$$(id -u):$$(id -g)" \
-		--volume "$(CURDIR)/web/visual:/app/web/visual" finworkhorse-visual
+		--volume "$(CURDIR)/web/visual:/app/web/visual" "$$image"
 
 test-visual: ## compare screenshots of the web app with web/visual/screens/ (needs only Docker)
 	$(VISUAL)
