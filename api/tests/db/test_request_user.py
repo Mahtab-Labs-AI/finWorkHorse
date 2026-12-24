@@ -151,3 +151,18 @@ def test_database_errors_do_not_contain_parameters(database: Engine) -> None:
 def test_a_statement_cannot_run_forever(database: Engine) -> None:
     with database.connect() as conn:
         assert conn.execute(text("SHOW statement_timeout")).scalar_one() == "15s"
+
+
+def test_a_dropped_network_is_noticed_on_an_open_connection(database: Engine) -> None:
+    # statement_timeout is the server's, so it can't help when the server is unreachable.
+    with database.connect() as conn:
+        driver = conn.connection.driver_connection
+        assert driver is not None
+        parameters = driver.info.get_parameters()
+    wanted = {"tcp_user_timeout", "keepalives_idle", "keepalives_interval", "keepalives_count"}
+    assert {name: parameters.get(name) for name in wanted} == {
+        "tcp_user_timeout": "15000",
+        "keepalives_idle": "5",
+        "keepalives_interval": "5",
+        "keepalives_count": "2",
+    }

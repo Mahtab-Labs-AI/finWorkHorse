@@ -32,6 +32,12 @@ def app_database() -> Engine:
         connect_args={
             "connect_timeout": CONNECT_TIMEOUT_SECONDS,
             "options": f"-c statement_timeout={STATEMENT_TIMEOUT_SECONDS}s",
+            # statement_timeout is the server's. These notice, within about 15 seconds, that an open
+            # connection's network is gone; Linux alone would keep trying for many minutes.
+            "tcp_user_timeout": 15_000,  # Milliseconds
+            "keepalives_idle": 5,
+            "keepalives_interval": 5,
+            "keepalives_count": 2,
         },
     )
     event.listen(engine, "connect", _require_app_role)
