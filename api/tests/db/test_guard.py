@@ -58,3 +58,54 @@ def test_no_float_or_money_columns(app_engine: Engine) -> None:
             .all()
         )
     assert rows == []
+
+
+def test_every_id_defaults_to_uuidv7(app_engine: Engine) -> None:
+    # ADR-0009 rule 1 and ADR-0012: the database generates every id, and the application may still
+    # supply one.
+    with app_engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                SELECT c.relname, pg_get_expr(d.adbin, d.adrelid)
+                FROM pg_attribute a
+                JOIN pg_class c ON c.oid = a.attrelid
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+                  AND a.attname = 'id' AND NOT a.attisdropped
+            """)
+        ).all()
+    defaults: dict[str, str | None] = {table: default for table, default in rows}
+    assert set(defaults) >= {"users", "user_identities"}
+    assert {t: d for t, d in defaults.items() if d not in ("uuidv7()", "public.uuidv7()")} == {}
+
+
+def test_no_function_is_executable_by_public(app_engine: Engine) -> None:
+    # A null proacl is PostgreSQL's built-in default, which includes EXECUTE for PUBLIC.
+    with app_engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text("""
+                SELECT p.oid::regprocedure::text FROM pg_proc p
+                JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'public'
+                  AND (p.proacl IS NULL
+                       OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))
+            """)
+            )
+            .scalars()
+            .all()
+        )
+    assert rows == []
+
+
+def test_every_function_pins_an_empty_search_path(app_engine: Engine) -> None:
+    with app_engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                SELECT p.oid::regprocedure::text, p.proconfig FROM pg_proc p
+                JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'
+            """)
+        ).all()
+    assert rows, "uuidv7() should exist"
+    assert [name for name, config in rows if 'search_path=""' not in (config or [])] == []

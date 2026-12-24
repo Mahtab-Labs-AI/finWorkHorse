@@ -82,7 +82,9 @@ Every other table has `id` as its primary key. Parent tenant tables (accounts, a
 
 Two roles, set up by `api/db/roles.py` and never by a migration ([ADR-0011](adr/0011-database-access-and-migrations.md)). `fwh_owner` owns the tables and runs migrations. `fwh_app` is what the API and workers use. It has no superuser, `BYPASSRLS`, `CREATEROLE`, `CREATEDB` or `REPLICATION` attribute, belongs to no role and owns nothing. Every table with `user_id` (and `users`, on `id`) has row-level security enabled and forced, with one `tenant_isolation` policy on `NULLIF(current_setting('app.user_id', true), '')::uuid`. So a transaction that hasn't set the user sees no rows.
 
-The guard test (`api/tests/db/test_guard.py`, ADR-0009 rule 12) fails if a table outside the Shared list lacks `user_id`, if a tenant table lacks forced row-level security, or if any column is `real`, `double precision` or `money`. The Shared list in the test is currently `alembic_version`. Market data tables join it as they're created.
+**IDs and functions (ADR-0012, migration 0003).** Every `id` defaults to `public.uuidv7()`: time-ordered UUIDv7, and the application may still supply one. No function in schema `public` is executable by PUBLIC. A global default-privilege revoke covers every new function `fwh_owner` creates, and each function grants `fwh_app` only what it needs. `fwh_app` has `EXECUTE` on `uuidv7()`, because column defaults run with the inserting role's privileges. Every function in `public` pins `search_path` to `''`.
+
+The guard test (`api/tests/db/test_guard.py`, ADR-0009 rule 12) fails if a table outside the Shared list lacks `user_id`, if a tenant table lacks forced row-level security, or if any column is `real`, `double precision` or `money`. It also fails if an `id` doesn't default to `uuidv7()`, if PUBLIC can execute a function in `public`, or if a function doesn't pin `search_path`. The Shared list in the test is currently `alembic_version`. Market data tables join it as they're created.
 
 Benchmarks read `prices_daily.adj_close` so every comparison is total return.
 
