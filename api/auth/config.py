@@ -54,6 +54,8 @@ def _provider(env: Mapping[str, str], name: str) -> Provider:
 
 def load_settings(env: Mapping[str, str]) -> AuthSettings:
     names = [name.strip() for name in env.get("AUTH_PROVIDERS", "").split(",") if name.strip()]
+    if len(set(names)) != len(names):
+        raise AuthConfigError("AUTH_PROVIDERS lists a provider twice")
     settings = AuthSettings(
         tuple(_provider(env, name) for name in names), _flag(env, "AUTH_REQUIRE_MFA")
     )

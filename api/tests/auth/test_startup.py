@@ -57,6 +57,7 @@ def test_starts_with_a_safe_configuration(
         ("AUTH_GOOGLE_CLIENT_ID", " "),
         ("AUTH_GOOGLE_ISSUER", "http://accounts.google.com"),
         ("AUTH_PROVIDERS", "google,bad-name"),
+        ("AUTH_PROVIDERS", "google,auth0,google"),
     ],
 )
 def test_bad_setting_is_named_without_its_value(
