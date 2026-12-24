@@ -63,7 +63,7 @@ FX tables arrive in v2 (USD-only MVP), but the type is fixed now so v2 needs no 
 
 | Stage | Rule |
 | --- | --- |
-| Per transaction | The broker's `amount` and `fees` are the source of truth, stored as given; never rebuilt from qty x price. Buy fees are part of the lot's `cost_total`; a sell's proceeds are the broker's net amount after fees |
+| Per transaction | The broker's `amount` and `fees` are the source of truth, stored as given; never rebuilt from qty x price. Buy fees are part of the lot's `cost_total`; a sell's proceeds are the broker's net amount after fees. A bond's accrued interest is in neither ([ADR-0013](0013-bond-transactions.md)) |
 | Storage | `ROUND_HALF_EVEN` when quantizing: money 6 places, prices and quantities 8, FX rates 12, ratios 10. Intermediate math keeps full precision |
 | Lot cost on a close | A partial close takes `cost_total x q / qty_open`. The close that empties the lot takes `cost_total` minus the sum of earlier closure costs. Splitting from the original cost, not the remaining cost, keeps every result independent of the order of earlier partial sells |
 | Proceeds across lots | A sell's net proceeds are split by quantity across the lots it closes; the last lot matched takes the remainder |
