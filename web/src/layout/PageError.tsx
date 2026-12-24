@@ -9,10 +9,12 @@ export function PageError() {
   const router = useRouter();
   const retried = useRef(false);
 
-  // A retry removes the focused button. Once its replacement is on screen, keep keyboard users there.
+  // A retry removes the focused button. Once its replacement is on screen, keep keyboard users there,
+  // unless they moved on while it loaded.
   useEffect(
     () => () => {
-      if (retried.current) document.getElementById("page")?.focus();
+      const focusLost = document.activeElement === document.body;
+      if (retried.current && focusLost) document.getElementById("page")?.focus();
     },
     [],
   );

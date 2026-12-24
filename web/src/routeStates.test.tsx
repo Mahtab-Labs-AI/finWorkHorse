@@ -1,7 +1,8 @@
 import { createRoute } from "@tanstack/react-router";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Page } from "./layout/Page";
 import { rootRoute } from "./routes";
 import { renderAt } from "./test/renderAt";
 
@@ -34,6 +35,18 @@ const pages = [
     loader: () => new Promise<void>(() => undefined),
   }),
 ];
+
+/** A page that reloads its data when the date range changes, using whatever `load` is at the time. */
+const pageWithData = (data: { load: () => Promise<void> }) =>
+  createRoute({
+    getParentRoute,
+    path: "/risk",
+    pendingMs: 0,
+    pendingMinMs: 0,
+    loaderDeps: ({ search }) => ({ range: search.range }),
+    loader: () => data.load(),
+    component: () => <Page title="Risk">Risk works</Page>,
+  });
 
 const expectNoDetails = () => {
   expect(document.body).not.toHaveTextContent("abc123");
@@ -109,5 +122,45 @@ describe("page states", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Loading page…");
     expect(document.title).toBe("Loading · finWorkHorse");
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+  });
+
+  it("restores the page's title after its data reloads", async () => {
+    const data = { load: () => Promise.resolve() };
+    const router = await renderAt("/risk", [pageWithData(data)]);
+    expect(document.title).toBe("Risk · finWorkHorse");
+
+    let finish = () => {};
+    data.load = () => new Promise((resolve) => (finish = resolve));
+    act(() => void router.navigate({ to: "/risk", search: { range: "3m" } }));
+    await screen.findByRole("status");
+    expect(document.title).toBe("Loading · finWorkHorse");
+
+    finish();
+    await waitFor(() => {
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(document.title).toBe("Risk · finWorkHorse");
+    });
+  });
+
+  it("leaves focus alone after a slow retry if the user has moved on", async () => {
+    const data = { load: (): Promise<void> => Promise.reject(new Error(SECRET)) };
+    await renderAt("/risk", [pageWithData(data)]);
+    const button = await screen.findByRole("button", { name: "Try again" });
+
+    let finish = () => {};
+    data.load = () => new Promise((resolve) => (finish = resolve));
+    fireEvent.click(button);
+    await screen.findByRole("status");
+    const link = screen.getByRole("link", { name: "Overview" });
+    link.focus();
+
+    finish();
+    await waitFor(() => {
+      expect(button).not.toBeInTheDocument();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+    // Let the crashed page's clean-up run before looking at focus.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(link).toHaveFocus();
   });
 });
