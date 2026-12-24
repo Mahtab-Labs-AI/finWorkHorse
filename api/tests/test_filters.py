@@ -34,6 +34,19 @@ def test_node_and_nodes_together_are_refused() -> None:
 @pytest.mark.parametrize(
     "query",
     [
+        "allocation/history?interval=yearly",
+        "lots?limit=0",
+        "transactions?limit=501",
+        "transactions?cursor=a&cursor=b",
+    ],
+)
+def test_bad_list_and_interval_parameters_are_refused(query: str) -> None:
+    assert TestClient(app).get(f"/api/v1/{query}").status_code == 422
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
         "summary?from=2024-01-01&to=2025-01-01",
         f"summary?accounts={ID}&accounts={OTHER_ID}",
         "summary?group_path=asset_class&group_path=sector",

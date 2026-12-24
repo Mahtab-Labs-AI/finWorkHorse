@@ -5,7 +5,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 
 from api.auth.config import lifespan
+from api.schemas.activity import LotPage, PageFilters, TransactionPage
 from api.schemas.common import NotImplementedYet, PortfolioFilters, refuse_repeated_filters
+from api.schemas.holdings import AllocationFilters, AllocationHistory, HoldingsTree
 from api.schemas.performance import PerformanceSeries, PerformanceSummary, SeriesFilters
 
 app = FastAPI(title="finWorkHorse API", lifespan=lifespan)
@@ -38,6 +40,30 @@ def performance_summary(filters: Annotated[PortfolioFilters, Query()]) -> Perfor
 @v1.get("/performance/series")
 def performance_series(filters: Annotated[SeriesFilters, Query()]) -> PerformanceSeries:
     """Value, contributions, TWR index and drawdown per day for the selected nodes."""
+    raise _not_implemented()
+
+
+@v1.get("/holdings/tree")
+def holdings_tree(filters: Annotated[PortfolioFilters, Query()]) -> HoldingsTree:
+    """One level of the grouping tree: the selected node and its children."""
+    raise _not_implemented()
+
+
+@v1.get("/allocation/history")
+def allocation_history(filters: Annotated[AllocationFilters, Query()]) -> AllocationHistory:
+    """Value and weight of each child of the selected node over time."""
+    raise _not_implemented()
+
+
+@v1.get("/lots")
+def lots(filters: Annotated[PageFilters, Query()]) -> LotPage:
+    """Lots held at any time in the period, valued at its end."""
+    raise _not_implemented()
+
+
+@v1.get("/transactions")
+def transactions(filters: Annotated[PageFilters, Query()]) -> TransactionPage:
+    """Transactions traded in the period, newest first."""
     raise _not_implemented()
 
 

@@ -17,11 +17,18 @@ from api.schemas.decimals import MoneyStr
 STUBS = {
     "/api/v1/performance/summary": "PerformanceSummary",
     "/api/v1/performance/series": "PerformanceSeries",
+    "/api/v1/holdings/tree": "HoldingsTree",
+    "/api/v1/allocation/history": "AllocationHistory",
+    "/api/v1/lots": "LotPage",
+    "/api/v1/transactions": "TransactionPage",
 }
 # The only fields that may be an integer or plain text. Anything else must be a decimal string, a
 # date, an id or a fixed set of values, so a money or ratio field can't slip in under a new name.
-INTEGERS = {"missing_mark_count", "stale_mark_count"}
-TEXT = {"currency", "data_sources", "detail", "field", "group_path", "id", "label", "node", "nodes"}
+INTEGERS = {"limit", "missing_mark_count", "stale_mark_count"}
+TEXT = {
+    *("currency", "data_sources", "detail", "field", "group_path", "id", "label", "node", "nodes"),
+    *("cursor", "dimension", "name", "next_cursor", "occ_symbol", "ticker", "underlying_ticker"),
+}
 FASTAPI_SCHEMAS = {"HTTPValidationError", "ValidationError"}
 
 
@@ -46,7 +53,7 @@ def _bad(node: dict[str, Any], name: str, path: str) -> Iterator[str]:
     if kind == "string":
         allowed = typed or name in TEXT
     else:
-        allowed = kind == "null" or (kind == "integer" and name in INTEGERS)
+        allowed = kind in {"null", "boolean"} or (kind == "integer" and name in INTEGERS)
     if not allowed:
         yield f"{path}: {kind}"
 
