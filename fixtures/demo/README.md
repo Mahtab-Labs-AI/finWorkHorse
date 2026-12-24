@@ -17,6 +17,27 @@ made up, and the digit in each ticker keeps it from matching a real US one. Not 
 `fixtures/lots/fifo/`. `lot` names the lot a row opens or closes, and a sale always closes all of it.
 Prices are not adjusted for the split. An empty price means the last one is carried and marked stale.
 
+## Mock server
+
+`make mock` starts the web app on this data, on the usual ports; `make dev` switches back. Without
+Docker, run `uv run uvicorn fixtures.demo.server:app --port 8001`, then in `web/`:
+`API_URL=http://localhost:8001 VITE_DEMO_TODAY=2026-11-30 pnpm dev`.
+
+- **"Today" is 2026-11-30.** Count date ranges back from `VITE_DEMO_TODAY` when it is set, in
+  development builds only. Counted from the real date, YTD and 1Y soon leave the demo's period.
+- It refuses what the real API refuses (422), and answers 501 naming the filter when the demo has no
+  data for it. So 1M and 3M work only for transactions, `node` only on the holdings tree, and
+  `interval` only as monthly.
+- For Max, the summary and series start on 2026-01-01, although trades start in June 2025.
+- No route lists accounts yet (#49):
+
+| Account | Id |
+| --- | --- |
+| Demo Taxable | `7bf8d367-60f6-5ea7-87e8-67134e909c6b` |
+| Demo Roth IRA | `8d246a33-4a0a-5576-8f42-2f8b1842421e` |
+
+## Notes on the data
+
 **Gaps on purpose:** the 100 put has no price on 2026-11-30, and Roth lot R4 has no cost basis.
 
 **Worked out by hand**
