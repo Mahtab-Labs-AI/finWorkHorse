@@ -34,9 +34,6 @@ describe("navigation", () => {
       expect(screen.getByRole("main")).toHaveFocus();
     });
     expect(currentItems()).toEqual(["Risk"]);
-    // On a narrow screen the menu scrolls sideways, so the current item must be brought into view.
-    const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1);
-    expect(scrolled).toBe(menu().getByRole("link", { name: "Risk" }));
     expect(document.title).toBe("Risk · finWorkHorse");
   });
 
@@ -47,6 +44,13 @@ describe("navigation", () => {
     expect(currentItems()).toEqual([]);
     fireEvent.click(screen.getByRole("link", { name: "Go to Overview" }));
     expect(await screen.findByRole("heading", { level: 2, name: "Overview" })).toBeInTheDocument();
+  });
+
+  it("scrolls only the menu to show the current item on a narrow screen", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockReturnValue(600);
+    await renderAt("/settings");
+    expect(screen.getByRole("navigation").scrollLeft).toBe(600);
+    vi.restoreAllMocks();
   });
 
   it("offers a skip link to the page area", async () => {

@@ -37,7 +37,8 @@ const areaRoutes = AREAS.map(({ path, label }) =>
 );
 
 export function createAppRouter(history?: RouterHistory) {
-  return createRouter({ routeTree: rootRoute.addChildren(areaRoutes), history });
+  const routeTree = rootRoute.addChildren(areaRoutes);
+  return createRouter({ routeTree, history, scrollRestoration: true });
 }
 
 declare module "@tanstack/react-router" {

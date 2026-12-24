@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderAt } from "../test/renderAt";
 
@@ -47,6 +47,21 @@ describe("DateRangePicker", () => {
     async (search) => {
       await renderAt(`/${search}`);
       expect(radio("1Y")).toBeChecked();
+    },
+  );
+
+  it.each(["/nowhere", "/holdings/xyz", "/risk/"])(
+    "stays on the page at %s, without moving focus or scrolling",
+    async (address) => {
+      const router = await renderAt(address);
+      const heading = screen.getByRole("heading", { level: 2 }).textContent;
+      vi.mocked(window.scrollTo).mockClear();
+      fireEvent.click(radio("Max"));
+      await expectChosen("Max");
+      expect(router.state.location.href).toBe(`${address.replace(/\/$/, "")}?range=max`);
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(heading ?? "");
+      expect(screen.getByRole("main")).not.toHaveFocus();
+      expect(window.scrollTo).not.toHaveBeenCalled();
     },
   );
 

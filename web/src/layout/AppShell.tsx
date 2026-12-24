@@ -6,19 +6,20 @@ import { AREAS } from "./areas";
 import { DateRangePicker } from "./DateRangePicker";
 
 export function AppShell() {
-  const pathname = useLocation({ select: (location) => location.pathname });
+  // Without a trailing slash, so /risk/ and /risk count as the same page.
+  const pathname = useLocation({ select: (location) => location.pathname.replace(/\/+$/, "") });
   const shownPath = useRef(pathname);
   const main = useRef<HTMLElement>(null);
   const nav = useRef<HTMLElement>(null);
 
-  // Show the current item when the menu scrolls sideways. Then move keyboard and screen-reader users
+  // Show the current item when the menu scrolls sideways, without moving the window. Then move keyboard and screen-reader users
   // to the new page, but not on first load or a filter change.
   useEffect(() => {
-    const current = nav.current?.querySelector("[aria-current=page]");
-    current?.scrollIntoView({ block: "nearest", inline: "center" });
+    const current = nav.current?.querySelector<HTMLElement>("[aria-current=page]");
+    if (nav.current && current) nav.current.scrollLeft = current.offsetLeft;
     if (shownPath.current === pathname) return;
     shownPath.current = pathname;
-    main.current?.focus();
+    main.current?.focus({ preventScroll: true });
   }, [pathname]);
 
   return (
@@ -35,7 +36,7 @@ export function AppShell() {
         <nav
           ref={nav}
           aria-label="Main"
-          className="flex overflow-x-auto border-b border-line p-2 md:w-48 md:flex-col md:border-r md:border-b-0"
+          className="relative flex overflow-x-auto border-b border-line p-2 md:w-48 md:flex-col md:border-r md:border-b-0"
         >
           {AREAS.map(({ path, label }) => (
             <Link
