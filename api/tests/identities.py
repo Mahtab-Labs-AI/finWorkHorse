@@ -22,17 +22,21 @@ def unique_claims() -> tuple[str, str]:
     return f"https://issuer-{uuid4()}.example.test", str(uuid4())
 
 
-def create_person(conn: Connection) -> Person:
-    """Create a user with one identity; the transaction stays scoped to that user."""
-    issuer, subject = unique_claims()
-    person = Person(uuid4(), uuid4(), issuer, subject, f"{uuid4()}@example.test")
-    set_current_user(conn, person.user_id)
-    conn.execute(text("INSERT INTO users (id, email) VALUES (:user_id, :email)"), person.__dict__)
-    conn.execute(
-        text(
-            "INSERT INTO user_identities (id, user_id, issuer, subject, email, email_verified)"
-            " VALUES (:identity_id, :user_id, :issuer, :subject, :email, true)"
-        ),
-        person.__dict__,
+def resolve(conn: Connection, issuer: str | None, subject: str | None, email: str | None) -> UUID:
+    row = conn.execute(
+        text("SELECT public.auth_resolve_user(:issuer, :subject, :email)"),
+        {"issuer": issuer, "subject": subject, "email": email},
     )
-    return person
+    return UUID(str(row.scalar_one()))
+
+
+def create_person(conn: Connection) -> Person:
+    """Sign a new user in; the transaction stays scoped to that user."""
+    issuer, subject = unique_claims()
+    email = f"{uuid4()}@example.test"
+    user_id = resolve(conn, issuer, subject, email)
+    set_current_user(conn, user_id)
+    identity_id = conn.execute(
+        text("SELECT id FROM user_identities WHERE user_id = :user_id"), {"user_id": user_id}
+    ).scalar_one()
+    return Person(user_id, identity_id, issuer, subject, email)
