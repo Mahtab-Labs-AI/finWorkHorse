@@ -54,6 +54,9 @@ def test_a_cannot_write_identities_for_b(
         set_current_user(conn, a.user_id)
         if error is None:
             assert conn.execute(text(statement), params).rowcount == 0
+            set_current_user(conn, b.user_id)
+            row = conn.execute(text("SELECT id, email FROM user_identities")).one()
+            assert tuple(row) == (b.identity_id, b.email)
         else:
             with pytest.raises(DBAPIError, match=error):
                 conn.execute(text(statement), params)

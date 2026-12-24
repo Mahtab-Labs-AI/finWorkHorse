@@ -136,8 +136,9 @@ def test_only_allowlisted_policies_exist(app_engine: Engine) -> None:
         rows = conn.execute(
             text("""
                 SELECT c.relname, p.polname, p.polcmd::text, p.polpermissive,
-                       (SELECT string_agg(CASE r WHEN 0 THEN 'public' ELSE pg_get_userbyid(r) END,
-                                          ' ' ORDER BY r) FROM unnest(p.polroles) r),
+                       array_to_string(ARRAY(
+                           SELECT CASE r WHEN 0 THEN 'public' ELSE pg_get_userbyid(r) END
+                           FROM unnest(p.polroles) r ORDER BY 1), ' '),
                        pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid)
                 FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
             """)
@@ -171,7 +172,8 @@ def test_only_the_expected_grants_exist(app_engine: Engine) -> None:
                                   AND relkind IN ('r', 'p', 'v', 'm', 'f', 'S')),
                 acl AS (SELECT relname, '' AS col, relacl AS acl FROM relation UNION ALL
                         SELECT relname, ' (' || attname || ')', attacl
-                        FROM relation JOIN pg_attribute ON attrelid = relation.oid)
+                        FROM relation JOIN pg_attribute ON attrelid = relation.oid
+                        WHERE NOT attisdropped)
                 SELECT relname, CASE grantee WHEN 0 THEN 'PUBLIC ' ELSE '' END || privilege_type
                        || col || CASE WHEN is_grantable THEN ' WITH GRANT OPTION' ELSE '' END
                 FROM acl, aclexplode(acl) WHERE grantee IN (0, 'fwh_app'::regrole)
