@@ -8,6 +8,9 @@ from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+Currency = Annotated[str, Field(pattern="^[A-Z]{3}$")]
+# How good the price behind a value is; stale and missing need a visible flag (FR-22, FR-45).
+MarkQuality = Literal["last_trade", "close", "mid", "broker_mark", "stale", "missing"]
 # Provisional: clients must tolerate codes they don't know.
 FlagCode = Literal[
     "basis_unknown",
@@ -77,12 +80,19 @@ class DataFlag(BaseModel):
     field: str | None = Field(description="The affected field; null means the whole response.")
 
 
+class MarkCounts(BaseModel):
+    """How much of a value rests on bad prices, reported next to the value itself."""
+
+    missing_mark_count: int = Field(description="Holdings without a price, left out of the value.")
+    stale_mark_count: int = Field(description="Holdings valued at an old price.")
+
+
 class PortfolioResponse(BaseModel):
     """The envelope of every portfolio response."""
 
     as_of: date | None = Field(description="Last price date; null when there are no prices yet.")
     data_sources: list[str]
-    currency: Annotated[str, Field(pattern="^[A-Z]{3}$")]
+    currency: Currency
     flags: list[DataFlag]
 
 
