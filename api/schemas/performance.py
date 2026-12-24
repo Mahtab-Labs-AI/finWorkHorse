@@ -1,0 +1,86 @@
+"""Responses of /performance/summary and /performance/series.
+
+Every ratio is a signed decimal fraction: 0.05 is 5%.
+"""
+
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from api.schemas.common import PortfolioFilters, PortfolioResponse
+from api.schemas.decimals import MoneyStr, RatioStr
+
+
+class PerformanceSummary(PortfolioResponse):
+    """The headline tiles for one node and period."""
+
+    period_start: date | None = Field(description="First day actually used.")
+    period_end: date | None = Field(description="Last day actually used.")
+    market_value: MoneyStr | None
+    value_change: MoneyStr | None = Field(
+        description="Market value at the end minus the start, including deposits and withdrawals."
+    )
+    day_change: MoneyStr | None = Field(
+        description="Change on `day_change_date`, excluding deposits and withdrawals."
+    )
+    day_return: RatioStr | None = Field(description="Flow-adjusted return on `day_change_date`.")
+    day_change_date: date | None = Field(description="The trading day the day change is for.")
+    twr: RatioStr | None = Field(
+        description="Time-weighted return over the period; cumulative, not annualized."
+    )
+    xirr_annualized: RatioStr | None = Field(
+        description="Money-weighted return; null with a flag when it can't be solved."
+    )
+    total_return_amount: MoneyStr | None = Field(
+        description="`unrealized_change` + `realized_pnl` + `income`."
+    )
+    unrealized_change: MoneyStr | None = Field(
+        description="Change in unrealized P&L over the period, not the P&L since purchase."
+    )
+    realized_pnl: MoneyStr | None = Field(description="From lots closed in the period.")
+    income: MoneyStr | None = Field(description="Dividends and interest in the period.")
+    missing_mark_count: int = Field(description="Holdings without a price, left out of the value.")
+    stale_mark_count: int = Field(description="Holdings valued at an old price.")
+
+
+class SeriesFilters(PortfolioFilters):
+    """The filter block, plus the groups to compare (FR-11)."""
+
+    nodes: list[str] = Field(
+        default=[], max_length=8, description="Nodes to compare; empty means `node`."
+    )
+
+
+class SeriesPoint(BaseModel):
+    """One day of a series."""
+
+    date: date
+    value: MoneyStr | None = Field(description="Market value; null for a benchmark.")
+    cumulative_net_contributions: MoneyStr | None = Field(
+        description="Deposits minus withdrawals since the start, excluding the starting value;"
+        " null for a benchmark."
+    )
+    twr_index: RatioStr | None = Field(
+        description="Growth from time-weighted return; 100 at the close before the period."
+    )
+    drawdown: RatioStr | None = Field(
+        description="Zero or negative: distance from the highest index so far in the period."
+    )
+
+
+class Series(BaseModel):
+    """One line on the chart."""
+
+    kind: Literal["node", "benchmark"]
+    id: str
+    label: str
+    points: list[SeriesPoint]
+
+
+class PerformanceSeries(PortfolioResponse):
+    """Daily series for the selected nodes and the benchmark."""
+
+    period_start: date | None
+    period_end: date | None
+    series: list[Series]
