@@ -6,7 +6,7 @@
 
 import csv
 import re
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 
 import pytest
@@ -135,5 +135,6 @@ def test_fixture_is_consistent(case: str) -> None:
         unmatched = [row for (txn_id,), row in flags.items() if txn_id == sell_id]
         sold = Decimal(trades[sell_id]["qty"])
         assert total(matched, "qty") + total(unmatched, "qty_unmatched") == sold
-        if not unmatched:
-            assert total(matched, "proceeds") == Decimal(trades[sell_id]["amount"])
+        # An oversell books only the matched share of the net amount.
+        booked = Decimal(trades[sell_id]["amount"]) * total(matched, "qty") / sold
+        assert total(matched, "proceeds") == booked.quantize(Decimal("0.000001"), ROUND_HALF_EVEN)
