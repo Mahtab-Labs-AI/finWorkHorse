@@ -15,7 +15,7 @@ Schema conventions are in [ADR-0009](adr/0009-schema-conventions.md). In short: 
 | `currencies` | code, minor\_unit | Shared | ISO 4217 code and decimal places, for display and reconciliation (ADR-0010 section 2). Read-only to the app. USD only until v2. Migration 0005 |
 | `accounts` | id, user\_id, name, broker, type (`taxable`, `ira`, `roth`, `401k`, `hsa`), lot\_method (`FIFO`, `LIFO`, `HIFO`, `SPECIFIC_ID`, `AVERAGE_COST`), currency, archived\_at, created\_at | Tenant | lot\_method drives the lot engine and defaults to `FIFO`. `401k` includes PCRA. archived\_at is null while the account is active. Migration 0005 |
 | `account_groups`, `account_group_members` | id, user\_id, name, created\_at; user\_id, group\_id, account\_id | Tenant | e.g. "Retirement" = IRA + 401(k). Deleting a group or an account deletes only its membership rows. Migration 0005 |
-| `securities` | id, ticker, figi, name, asset\_type (stock, ETF, fund, option, bond, cash, crypto), exchange, currency, sic\_code, identifier\_status, multiplier (default 1), occ\_symbol, underlying\_id, strike, expiry, option\_right (C, P) | Shared | One row per instrument, kept across ticker changes. CUSIP and ISIN are not stored here; they live in tenant rows of `security_identifiers` (see Security identifiers). Check: asset\_type = option requires occ\_symbol, underlying\_id, strike, expiry and option\_right; standard options have multiplier 100, and an adjusted contract after a corporate action is its own security row |
+| `securities` | id, ticker, figi, name, asset\_type (`stock`, `etf`, `fund`, `option`, `bond`, `cash`, `crypto`, `index`), exchange, currency, sic\_code, multiplier (required; checked to be 1 except for options), occ\_symbol, underlying\_id, strike, expiry, option\_right (`C`, `P`), created\_at | Shared | One row per instrument, kept across ticker changes. An `index`, such as SPX, is only the underlying of an option or a benchmark, never a holding. CUSIP and ISIN are not stored here; they live in tenant rows of `security_identifiers` (see Security identifiers). Check: an option has occ\_symbol, underlying\_id, strike, expiry and option\_right, and nothing else has any of them; standard options have multiplier 100, and an adjusted contract after a corporate action is its own security row. Read-only to the app. Migration 0006 |
 | `taxonomy_schemes` | id, user\_id (null = system), name | Shared + tenant | System: Asset class, Sector/Industry, Region. Users add their own |
 | `taxonomy_nodes` | id, scheme\_id, user\_id (null = system), parent\_id, name, path (ltree), level | Shared + tenant | Any depth: Equity → US → Large cap |
 | `security_classifications` | security\_id, node\_id, weight, source (user, massive, yahoo), user\_id | Shared + tenant | Weights allow a fund split across nodes (look-through later); user rows override |
@@ -79,9 +79,30 @@ Schema conventions are in [ADR-0009](adr/0009-schema-conventions.md). In short: 
 
 `currencies` is keyed by `code`. Every other table has `id` as its primary key. Parent tenant tables (accounts, account\_groups, tags, transactions, lots, trades, option\_strategies) also have `UNIQUE (id, user_id)` as the target of these foreign keys.
 
+### Bonds
+
+A bond follows the same formula as everything else, dollars = quantity × price × multiplier:
+
+| Field | Stored as | Example |
+| --- | --- | --- |
+| Quantity | Face value in dollars, not the number of bonds | 10,000 |
+| Price | Clean price (without accrued interest) as a fraction of face value; screens show it as quoted, 98.50 | 0.985 |
+| Multiplier | Always 1, checked by the database | 1 |
+
+So the example is worth 10,000 × 0.985 × 1 = $9,850.
+
+- **Accrued interest is its own money field,** never part of the price or the lot cost. It arrives with `transactions`.
+- **One tested function converts broker quotes.** A percent-of-par price is divided by 100 there and nowhere else, because a missed conversion is a 100x error. At eight decimals the rounding is at most half a cent per $1 million of face value.
+- **The importer checks every bond trade** against the cash amount, allowing for accrued interest and fees. A row that doesn't match waits for review and is never corrected silently.
+- **Until bonds are fully supported, the importer holds bond rows for review** and marks the account incomplete (FR-45). Full support needs sample files from Schwab, IBKR and Fidelity that show each broker's units.
+
+Accrued interest in valuation and returns, coupons and maturity are still to be decided in an ADR. Inflation-linked and mortgage-backed bonds don't fit this formula, because their principal changes.
+
 ### Roles and row-level security
 
 Two roles, set up by `api/db/roles.py` and never by a migration ([ADR-0011](adr/0011-database-access-and-migrations.md)). `fwh_owner` owns the tables and runs migrations. `fwh_app` is what the API and workers use. It has no superuser, `BYPASSRLS`, `CREATEROLE`, `CREATEDB` or `REPLICATION` attribute, belongs to no role and owns nothing. Every table with `user_id` (and `users`, on `id`) has row-level security enabled and forced, with one `tenant_isolation` policy on `NULLIF(current_setting('app.user_id', true), '')::uuid`. So a transaction that hasn't set the user sees no rows.
+
+**Requests.** An API handler that reads or writes tenant data takes `TenantConnection` from `api/db/request.py`: one transaction per request, scoped to the signed-in user. It commits before the response is sent, so a failed commit is never reported as a success, and any error rolls it back. A handler that expects a statement to fail wraps it in `conn.begin_nested()`; catching the error without that fails the request, because PostgreSQL has already discarded its writes. So does calling `conn.rollback()` or `conn.commit()`: the dependency ends the transaction. A request that waits 10 seconds for a free connection gets a 503, connecting gives up after 5 seconds, a statement after 15 and a wait for a lock after 3. A connection whose network has gone is dropped after about 15 seconds. Until sign-in exists (#31), it answers 401 to every request.
 
 **IDs and functions (ADR-0012, migration 0003).** Every `id` defaults to `public.uuidv7()`: time-ordered UUIDv7, and the application may still supply one. No function in schema `public` is executable by PUBLIC. A global default-privilege revoke covers every new function `fwh_owner` creates, and each function grants `fwh_app` only what it needs. `fwh_app` has `EXECUTE` on `uuidv7()`, because column defaults run with the inserting role's privileges. Every function in `public` pins `search_path` to `''`.
 
@@ -93,7 +114,7 @@ Two roles, set up by `api/db/roles.py` and never by a migration ([ADR-0011](adr/
 | --- | --- | --- |
 | 1 | `auth_resolve_user` | hash of (issuer, subject) |
 
-The guard test (`api/tests/db/test_guard.py`, ADR-0009 rule 12) fails if a table outside the Shared list lacks `user_id`, if a tenant table lacks forced row-level security, or if any column is `real`, `double precision` or `money`. It also fails if an `id` doesn't default to `uuidv7()`, if PUBLIC can execute a function in `public`, or if a function doesn't pin `search_path`. Finally, it fails on any unexpected policy or `SECURITY DEFINER` function, and on any unexpected grant to `fwh_app` or PUBLIC on a relation, column or function in `public`, or on the schema itself. It doesn't read default privileges, types or database-level grants. By default it expects one `tenant_isolation` policy and full DML for `fwh_app` on each tenant table. Everything else is listed in `EXTRA_POLICIES`, `SECURITY_DEFINERS`, `GRANTS` (tables, views and columns) or `OTHER_GRANTS` (functions and the schema). The Shared list in the test is currently `alembic_version` and `currencies`. Market data tables join it as they're created, with their `fwh_app` grant in `GRANTS`.
+The guard test (`api/tests/db/test_guard.py`, ADR-0009 rule 12) fails if a table outside the Shared list lacks `user_id`, if a tenant table lacks forced row-level security, or if any column is `real`, `double precision` or `money`. It also fails if an `id` doesn't default to `uuidv7()`, if PUBLIC can execute a function in `public`, or if a function doesn't pin `search_path`. Finally, it fails on any unexpected policy or `SECURITY DEFINER` function, and on any unexpected grant to `fwh_app` or PUBLIC on a relation, column or function in `public`, or on the schema itself. It doesn't read default privileges, types or database-level grants. By default it expects one `tenant_isolation` policy and full DML for `fwh_app` on each tenant table. Everything else is listed in `EXTRA_POLICIES`, `SECURITY_DEFINERS`, `GRANTS` (tables, views and columns) or `OTHER_GRANTS` (functions and the schema). The Shared list in the test is currently `alembic_version`, `currencies` and `securities`. Market data tables join it as they're created, with their `fwh_app` grant in `GRANTS`.
 
 Benchmarks read `prices_daily.adj_close` so every comparison is total return.
 
@@ -109,7 +130,7 @@ Benchmarks read `prices_daily.adj_close` so every comparison is total return.
 | ISIN | 12 characters | Tenant row in `security_identifiers`; validated with the ISIN check digit. For US and Canadian securities ISIN = country code + CUSIP + check digit, so either one fills in the other |
 | `figi` | 12 characters | Composite and share-class FIGI, resolved through OpenFIGI |
 | `ticker` | Text + exchange | Current symbol; history kept in `security_identifiers` |
-| `identifier_status` | complete / partial / ticker\_only | Drives a low-priority data-health item, "add CUSIP or ISIN", with a manual entry field |
+| Identifier status | complete / partial / ticker\_only | Not stored on `securities`, because CUSIP and ISIN are private to each user: worked out per user from the `security_identifiers` rows they can see (#56). Drives a low-priority data-health item, "add CUSIP or ISIN", with a manual entry field |
 
 **History table.** `security_identifiers` (id, security\_id, user\_id, id\_type, value, exchange, valid\_from, valid\_to, source, verified). `user_id` is null for public identifiers (TICKER, FIGI, OCC) and set for identifiers taken from a user's files (CUSIP, ISIN, IBKR\_CONID, BROKER\_SYMBOL). Two partial exclusion constraints (btree\_gist), one for public rows and one per user, stop two open rows with the same id\_type and value from overlapping in time; a null exchange is coalesced so it still collides. id\_type covers TICKER, CUSIP, ISIN, FIGI, SEDOL, OCC (option symbol), IBKR\_CONID and BROKER\_SYMBOL. A ticker change closes the old row and opens a new one on the same security, so lots and price history stay continuous (FR-47).
 
