@@ -83,6 +83,12 @@ jobs:
           body="$(curl -fsS http://127.0.0.1:8000/health)"
           echo "$body"
           test "$body" = '{"status":"ok"}'
+      # The stub's 501 shows the request reached the API. Building the endpoint changes this check.
+      - name: Web port forwards /api
+        run: |
+          status="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:5173/api/v1/lots)"
+          echo "$status"
+          test "$status" = 501
       # Static index.html has only an empty <div id="root">, so this passes only if React renders.
       - name: Web page renders in a browser
         run: |
@@ -93,6 +99,9 @@ jobs:
             echo "$dom" | head -c 4000
             exit 1
           fi
+      - run: make mock
+      - name: Mock server answers through the web port
+        run: curl -fsS http://127.0.0.1:5173/api/v1/lots | jq -e '.data_sources == ["demo"] and (.items | length > 0)'
       - if: failure()
         run: docker compose logs --no-color
       - if: always()

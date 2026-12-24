@@ -17,6 +17,12 @@ dev: .env ## start Postgres, Redis, the API and the web app; returns once all ar
 	@echo "API  http://$$($(COMPOSE) port api 8000)/health"
 	@echo "Web  http://$$($(COMPOSE) port web 5173)/"
 
+# --no-deps: the demo needs no database or Redis. `make dev` switches back to the real API.
+mock: .env ## start the web app on the demo portfolio instead of the real API
+	$(COMPOSE) -f docker-compose.yml -f docker-compose.mock.yml up \
+		--build --renew-anon-volumes --no-deps --wait --detach api web
+	@echo "Web, on demo data  http://$$($(COMPOSE) port web 5173)/"
+
 down: ## stop the stack (the database volume is kept)
 	$(COMPOSE) down
 
@@ -64,6 +70,9 @@ lint-python: ## ruff check, ruff format --check, mypy, import contracts
 
 lint-web: ## eslint and tsc
 	cd web && pnpm lint && pnpm typecheck
+
+openapi: ## write the API contract the web client is generated from
+	uv run python -m api.openapi
 
 build-web: ## full Vite and Tailwind production build to web/dist/
 	cd web && pnpm build

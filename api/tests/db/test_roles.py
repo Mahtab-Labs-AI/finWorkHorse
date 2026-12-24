@@ -49,6 +49,20 @@ def test_fwh_app_owns_nothing(app_engine: Engine) -> None:
     assert owned == 0
 
 
+def test_fwh_app_can_use_only_the_public_schema_and_create_none(app_engine: Engine) -> None:
+    # Extensions live in a schema of their own that the app never needs (ADR-0011).
+    with app_engine.connect() as conn:
+        usable = conn.execute(
+            text("""
+                SELECT nspname FROM pg_namespace WHERE has_schema_privilege(oid, 'USAGE')
+                AND nspname !~ '^pg_' AND nspname <> 'information_schema'
+            """)
+        ).scalars()
+        assert set(usable) == {"public"}
+        create = text("SELECT has_database_privilege(current_database(), 'CREATE')")
+        assert conn.execute(create).scalar_one() is False
+
+
 @pytest.mark.parametrize(
     "statement",
     [

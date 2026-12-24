@@ -17,7 +17,7 @@ AGENTS.md requires `user_id` and row-level security on every tenant table and a 
    Link and child tables are not exempt.
 3. **Row-level security.** Every table with `user_id` has row-level security enabled and forced, with one `tenant_isolation` policy on `current_setting('app.user_id', true)::uuid`, written as `NULLIF(current_setting('app.user_id', true), '')::uuid` so a pooled connection that has reset the setting to `''` matches no rows instead of raising (ADR-0011):
    - Tenant: `USING` and `WITH CHECK` on `user_id = setting`.
-   - Shared + tenant: `USING (user_id IS NULL OR user_id = setting)`, `WITH CHECK (user_id = setting)`; system rows are written only by the owner role.
+   - Shared + tenant: `tenant_isolation` as for a tenant table, plus `shared_read` (`FOR SELECT USING (user_id IS NULL)`) and `shared_write` (the same rows, only for `fwh_owner`). *Changed with migration 0007:* this was one policy, `USING (user_id IS NULL OR user_id = setting)`, but `DELETE` checks only `USING`, so any user could have deleted a public row, or taken it over with an `UPDATE`.
    - `users`: `id = setting`.
    The setting is applied with `SET LOCAL` inside each request or job transaction. An unset setting matches no rows. Two roles: `fwh_owner` owns tables and runs migrations; `fwh_app`, used by the API and workers, has no `BYPASSRLS`. Policies are created by one migration helper.
 4. **Cross-tenant integrity.** Every parent tenant table has `UNIQUE (id, user_id)`. Every child references `(parent_id, user_id)`, never `parent_id` alone, so a row cannot point at another user's parent.
@@ -33,7 +33,7 @@ AGENTS.md requires `user_id` and row-level security on every tenant table and a 
 ## Consequences
 
 - Every child insert must carry `user_id`, which the services already know.
-- Shared + tenant reads add an `OR` to the policy; indexes that lead with `user_id` keep them fast.
+- Shared + tenant reads combine two policies with `OR`; indexes that lead with `user_id` keep them fast.
 - A CUSIP known to one user is not visible to another until that user's own file carries it. This avoids redistributing licensed CUSIP data in the hosted service.
 - **Organization deployments (Later).** A company that deploys finWorkHorse under its own CUSIP Global Services license may want one shared asset table holding CUSIP and ISIN. That would add an organization-scoped, licensed identifier source next to the tenant rows, switched on by deployment configuration. It needs its own ADR and the licensing gate first, and is tracked as a Later backlog item.
 - Multi-currency in v2 needs FX tables and dropping the USD checks, not new columns.

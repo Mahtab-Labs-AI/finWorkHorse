@@ -1,4 +1,4 @@
-"""Fixtures for the database tests, which run only inside make migrations-check (marker db)."""
+"""fwh_app's engine, for the db and owner tests, which run only inside make migrations-check."""
 
 import os
 from collections.abc import Iterator

@@ -1,0 +1,2651 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "finWorkHorse API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "description": "Liveness only: the process is up. Database and Redis checks arrive when the API uses them.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performance/summary": {
+      "get": {
+        "summary": "Performance Summary",
+        "description": "Value, TWR, XIRR and the dollar return split for one node.",
+        "operationId": "performance_summary_api_v1_performance_summary_get",
+        "parameters": [
+          {
+            "name": "accounts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "description": "Account ids, one per parameter; empty means all accounts.",
+              "default": [],
+              "title": "Accounts"
+            },
+            "description": "Account ids, one per parameter; empty means all accounts."
+          },
+          {
+            "name": "account_group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Use instead of `accounts`.",
+              "title": "Account Group"
+            },
+            "description": "Use instead of `accounts`."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "group_path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Ordered dimensions, for example asset_class, sector, security.",
+              "default": [],
+              "title": "Group Path"
+            },
+            "description": "Ordered dimensions, for example asset_class, sector, security."
+          },
+          {
+            "name": "node",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Drill-down position; empty means the top.",
+              "title": "Node"
+            },
+            "description": "Drill-down position; empty means the top."
+          },
+          {
+            "name": "benchmark",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerformanceSummary"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotImplementedYet"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performance/series": {
+      "get": {
+        "summary": "Performance Series",
+        "description": "Value, contributions, TWR index and drawdown per day for the selected nodes.",
+        "operationId": "performance_series_api_v1_performance_series_get",
+        "parameters": [
+          {
+            "name": "accounts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "description": "Account ids, one per parameter; empty means all accounts.",
+              "default": [],
+              "title": "Accounts"
+            },
+            "description": "Account ids, one per parameter; empty means all accounts."
+          },
+          {
+            "name": "account_group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Use instead of `accounts`.",
+              "title": "Account Group"
+            },
+            "description": "Use instead of `accounts`."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "group_path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Ordered dimensions, for example asset_class, sector, security.",
+              "default": [],
+              "title": "Group Path"
+            },
+            "description": "Ordered dimensions, for example asset_class, sector, security."
+          },
+          {
+            "name": "node",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Drill-down position; empty means the top.",
+              "title": "Node"
+            },
+            "description": "Drill-down position; empty means the top."
+          },
+          {
+            "name": "benchmark",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark"
+            }
+          },
+          {
+            "name": "nodes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 8,
+              "description": "Nodes to compare. Use instead of `node`.",
+              "default": [],
+              "title": "Nodes"
+            },
+            "description": "Nodes to compare. Use instead of `node`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerformanceSeries"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotImplementedYet"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/holdings/tree": {
+      "get": {
+        "summary": "Holdings Tree",
+        "description": "One level of the grouping tree: the selected node and its children.",
+        "operationId": "holdings_tree_api_v1_holdings_tree_get",
+        "parameters": [
+          {
+            "name": "accounts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "description": "Account ids, one per parameter; empty means all accounts.",
+              "default": [],
+              "title": "Accounts"
+            },
+            "description": "Account ids, one per parameter; empty means all accounts."
+          },
+          {
+            "name": "account_group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Use instead of `accounts`.",
+              "title": "Account Group"
+            },
+            "description": "Use instead of `accounts`."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "group_path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Ordered dimensions, for example asset_class, sector, security.",
+              "default": [],
+              "title": "Group Path"
+            },
+            "description": "Ordered dimensions, for example asset_class, sector, security."
+          },
+          {
+            "name": "node",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Drill-down position; empty means the top.",
+              "title": "Node"
+            },
+            "description": "Drill-down position; empty means the top."
+          },
+          {
+            "name": "benchmark",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HoldingsTree"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotImplementedYet"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/allocation/history": {
+      "get": {
+        "summary": "Allocation History",
+        "description": "Value and weight of each child of the selected node over time.",
+        "operationId": "allocation_history_api_v1_allocation_history_get",
+        "parameters": [
+          {
+            "name": "accounts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "description": "Account ids, one per parameter; empty means all accounts.",
+              "default": [],
+              "title": "Accounts"
+            },
+            "description": "Account ids, one per parameter; empty means all accounts."
+          },
+          {
+            "name": "account_group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Use instead of `accounts`.",
+              "title": "Account Group"
+            },
+            "description": "Use instead of `accounts`."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "group_path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Ordered dimensions, for example asset_class, sector, security.",
+              "default": [],
+              "title": "Group Path"
+            },
+            "description": "Ordered dimensions, for example asset_class, sector, security."
+          },
+          {
+            "name": "node",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Drill-down position; empty means the top.",
+              "title": "Node"
+            },
+            "description": "Drill-down position; empty means the top."
+          },
+          {
+            "name": "benchmark",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark"
+            }
+          },
+          {
+            "name": "interval",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "daily",
+                "weekly",
+                "monthly"
+              ],
+              "type": "string",
+              "default": "monthly",
+              "title": "Interval"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllocationHistory"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotImplementedYet"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lots": {
+      "get": {
+        "summary": "Lots",
+        "description": "Lots held at any time in the period, valued at its end.",
+        "operationId": "lots_api_v1_lots_get",
+        "parameters": [
+          {
+            "name": "accounts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "description": "Account ids, one per parameter; empty means all accounts.",
+              "default": [],
+              "title": "Accounts"
+            },
+            "description": "Account ids, one per parameter; empty means all accounts."
+          },
+          {
+            "name": "account_group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Use instead of `accounts`.",
+              "title": "Account Group"
+            },
+            "description": "Use instead of `accounts`."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "group_path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Ordered dimensions, for example asset_class, sector, security.",
+              "default": [],
+              "title": "Group Path"
+            },
+            "description": "Ordered dimensions, for example asset_class, sector, security."
+          },
+          {
+            "name": "node",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Drill-down position; empty means the top.",
+              "title": "Node"
+            },
+            "description": "Drill-down position; empty means the top."
+          },
+          {
+            "name": "benchmark",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "`next_cursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LotPage"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotImplementedYet"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/transactions": {
+      "get": {
+        "summary": "Transactions",
+        "description": "Transactions traded in the period, newest first.",
+        "operationId": "transactions_api_v1_transactions_get",
+        "parameters": [
+          {
+            "name": "accounts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "description": "Account ids, one per parameter; empty means all accounts.",
+              "default": [],
+              "title": "Accounts"
+            },
+            "description": "Account ids, one per parameter; empty means all accounts."
+          },
+          {
+            "name": "account_group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Use instead of `accounts`.",
+              "title": "Account Group"
+            },
+            "description": "Use instead of `accounts`."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "group_path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Ordered dimensions, for example asset_class, sector, security.",
+              "default": [],
+              "title": "Group Path"
+            },
+            "description": "Ordered dimensions, for example asset_class, sector, security."
+          },
+          {
+            "name": "node",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Drill-down position; empty means the top.",
+              "title": "Node"
+            },
+            "description": "Drill-down position; empty means the top."
+          },
+          {
+            "name": "benchmark",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "`next_cursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionPage"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotImplementedYet"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AllocationHistory": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of",
+            "description": "Last price date; null when there are no prices yet."
+          },
+          "data_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Data Sources"
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/DataFlag"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "period_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Start",
+            "description": "First day actually used."
+          },
+          "period_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period End",
+            "description": "Last day actually used."
+          },
+          "interval": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "title": "Interval"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationSeries"
+            },
+            "type": "array",
+            "title": "Series"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "data_sources",
+          "currency",
+          "flags",
+          "period_start",
+          "period_end",
+          "interval",
+          "series"
+        ],
+        "title": "AllocationHistory",
+        "description": "How the mix of the selected node's children moved."
+      },
+      "AllocationPoint": {
+        "properties": {
+          "missing_mark_count": {
+            "type": "integer",
+            "title": "Missing Mark Count",
+            "description": "Holdings without a price, left out of the value."
+          },
+          "stale_mark_count": {
+            "type": "integer",
+            "title": "Stale Mark Count",
+            "description": "Holdings valued at an old price."
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,10}(\\.[0-9]{1,10})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight",
+            "description": "Share of the selected node."
+          }
+        },
+        "type": "object",
+        "required": [
+          "missing_mark_count",
+          "stale_mark_count",
+          "date",
+          "value",
+          "weight"
+        ],
+        "title": "AllocationPoint",
+        "description": "One node at the end of one interval."
+      },
+      "AllocationSeries": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "points"
+        ],
+        "title": "AllocationSeries",
+        "description": "One band of the stacked chart."
+      },
+      "DataFlag": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "basis_unknown",
+              "basis_partial",
+              "price_missing",
+              "price_stale",
+              "xirr_unavailable",
+              "denominator_not_positive",
+              "recomputing"
+            ],
+            "title": "Code"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field",
+            "description": "The affected field; null means the whole response."
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "field"
+        ],
+        "title": "DataFlag",
+        "description": "Says why a value is null or incomplete, so a gap is never shown as zero (FR-45)."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HoldingNode": {
+        "properties": {
+          "missing_mark_count": {
+            "type": "integer",
+            "title": "Missing Mark Count",
+            "description": "Holdings without a price, left out of the value."
+          },
+          "stale_mark_count": {
+            "type": "integer",
+            "title": "Stale Mark Count",
+            "description": "Holdings valued at an old price."
+          },
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Pass as `node` to drill down."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "dimension": {
+            "type": "string",
+            "title": "Dimension",
+            "description": "What the node groups by, for example sector or security."
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "description": "Market value; negative for a net short position."
+          },
+          "weight_of_parent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,10}(\\.[0-9]{1,10})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Of Parent"
+          },
+          "weight_of_total": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,10}(\\.[0-9]{1,10})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Of Total",
+            "description": "Share of everything the filters select."
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost",
+            "description": "Remaining cost of the lots with a known basis; negative for a net short position. Flagged basis_partial when some lots are left out."
+          },
+          "unrealized_pnl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Pnl",
+            "description": "Since purchase, on the lots counted in `cost` only, so it can differ from `value` - `cost` when a basis is unknown."
+          },
+          "unrealized_return": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,10}(\\.[0-9]{1,10})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Return",
+            "description": "`unrealized_pnl` / |`cost`|."
+          },
+          "has_children": {
+            "type": "boolean",
+            "title": "Has Children"
+          },
+          "mark_quality": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "last_trade",
+                  "close",
+                  "mid",
+                  "broker_mark",
+                  "stale",
+                  "missing"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark Quality",
+            "description": "Null for a group; see its mark counts."
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/DataFlag"
+            },
+            "type": "array",
+            "title": "Flags",
+            "description": "Gaps in this node's own values."
+          }
+        },
+        "type": "object",
+        "required": [
+          "missing_mark_count",
+          "stale_mark_count",
+          "id",
+          "label",
+          "dimension",
+          "value",
+          "weight_of_parent",
+          "weight_of_total",
+          "cost",
+          "unrealized_pnl",
+          "unrealized_return",
+          "has_children",
+          "mark_quality",
+          "flags"
+        ],
+        "title": "HoldingNode",
+        "description": "A group or security at the end of the period."
+      },
+      "HoldingsTree": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of",
+            "description": "Last price date; null when there are no prices yet."
+          },
+          "data_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Data Sources"
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/DataFlag"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "node": {
+            "$ref": "#/components/schemas/HoldingNode"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/HoldingNode"
+            },
+            "type": "array",
+            "title": "Children"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "data_sources",
+          "currency",
+          "flags",
+          "node",
+          "children"
+        ],
+        "title": "HoldingsTree",
+        "description": "One level of the grouping tree."
+      },
+      "InstrumentRef": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "asset_type": {
+            "type": "string",
+            "enum": [
+              "stock",
+              "etf",
+              "fund",
+              "option",
+              "bond",
+              "cash",
+              "crypto",
+              "index"
+            ],
+            "title": "Asset Type"
+          },
+          "multiplier": {
+            "type": "string",
+            "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,8})?$",
+            "format": "decimal",
+            "title": "Multiplier",
+            "description": "1, or usually 100 for an option."
+          },
+          "occ_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occ Symbol"
+          },
+          "underlying_ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying Ticker"
+          },
+          "strike": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,8})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strike"
+          },
+          "expiry": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiry"
+          },
+          "option_right": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "C",
+                  "P"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Right"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "ticker",
+          "name",
+          "asset_type",
+          "multiplier",
+          "occ_symbol",
+          "underlying_ticker",
+          "strike",
+          "expiry",
+          "option_right"
+        ],
+        "title": "InstrumentRef",
+        "description": "Enough to name a security without another call. Option fields are null for other types."
+      },
+      "Lot": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "instrument": {
+            "$ref": "#/components/schemas/InstrumentRef"
+          },
+          "open_txn_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Txn Id",
+            "description": "Null when seeded from a positions snapshot."
+          },
+          "open_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Date",
+            "description": "Null when a seeded lot's date is unknown."
+          },
+          "qty_open": {
+            "type": "string",
+            "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,8})?$",
+            "format": "decimal",
+            "title": "Qty Open"
+          },
+          "qty_remaining": {
+            "type": "string",
+            "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,8})?$",
+            "format": "decimal",
+            "title": "Qty Remaining"
+          },
+          "cost_total": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Total",
+            "description": "Null when the basis is unknown."
+          },
+          "cost_remaining": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Remaining",
+            "description": "Cost of `qty_remaining`."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "basis_status": {
+            "type": "string",
+            "enum": [
+              "known",
+              "seeded_from_snapshot",
+              "unknown"
+            ],
+            "title": "Basis Status"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ],
+            "title": "Status"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,8})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "price_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Date",
+            "description": "The day `price` is from."
+          },
+          "mark_quality": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "last_trade",
+                  "close",
+                  "mid",
+                  "broker_mark",
+                  "stale",
+                  "missing"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark Quality",
+            "description": "Null only for a closed lot."
+          },
+          "market_value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Value",
+            "description": "Null, never zero, when an open lot has no price."
+          },
+          "unrealized_pnl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Pnl",
+            "description": "`market_value` - `cost_remaining`."
+          },
+          "unrealized_return": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,10}(\\.[0-9]{1,10})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Return",
+            "description": "`unrealized_pnl` / |`cost_remaining`|; 0.05 is 5%."
+          },
+          "term": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "short",
+                  "long"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Term",
+            "description": "Holding period for tax."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "instrument",
+          "open_txn_id",
+          "open_date",
+          "qty_open",
+          "qty_remaining",
+          "cost_total",
+          "cost_remaining",
+          "currency",
+          "basis_status",
+          "status",
+          "price",
+          "price_date",
+          "mark_quality",
+          "market_value",
+          "unrealized_pnl",
+          "unrealized_return",
+          "term"
+        ],
+        "title": "Lot",
+        "description": "One lot as it stood at the end of the period, even if it has been sold since.\n\nQuantity, cost and value are negative for a short lot. A lot closed by then has zero value and\nunrealized P&L, and no price or mark quality."
+      },
+      "LotPage": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of",
+            "description": "Last price date; null when there are no prices yet."
+          },
+          "data_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Data Sources"
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/DataFlag"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Lot"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "Null on the last page."
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "data_sources",
+          "currency",
+          "flags",
+          "items",
+          "next_cursor"
+        ],
+        "title": "LotPage",
+        "description": "A page of lots."
+      },
+      "NotImplementedYet": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "NotImplementedYet",
+        "description": "Body of the 501 a stub returns until its endpoint is built."
+      },
+      "PerformanceSeries": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of",
+            "description": "Last price date; null when there are no prices yet."
+          },
+          "data_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Data Sources"
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/DataFlag"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "period_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Start"
+          },
+          "period_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period End"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/Series"
+            },
+            "type": "array",
+            "title": "Series"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "data_sources",
+          "currency",
+          "flags",
+          "period_start",
+          "period_end",
+          "series"
+        ],
+        "title": "PerformanceSeries",
+        "description": "Daily series for the selected nodes and the benchmark."
+      },
+      "PerformanceSummary": {
+        "properties": {
+          "missing_mark_count": {
+            "type": "integer",
+            "title": "Missing Mark Count",
+            "description": "Holdings without a price, left out of the value."
+          },
+          "stale_mark_count": {
+            "type": "integer",
+            "title": "Stale Mark Count",
+            "description": "Holdings valued at an old price."
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of",
+            "description": "Last price date; null when there are no prices yet."
+          },
+          "data_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Data Sources"
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/DataFlag"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "period_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Start",
+            "description": "First day actually used."
+          },
+          "period_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period End",
+            "description": "Last day actually used."
+          },
+          "market_value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Value"
+          },
+          "value_change": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Change",
+            "description": "Market value at the end minus the start, including net flows."
+          },
+          "day_change": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Change",
+            "description": "Change on `day_change_date`, excluding net flows."
+          },
+          "day_return": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,10}(\\.[0-9]{1,10})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Return",
+            "description": "Flow-adjusted return on `day_change_date`."
+          },
+          "day_change_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Change Date",
+            "description": "The trading day the day change is for."
+          },
+          "twr": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,10}(\\.[0-9]{1,10})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twr",
+            "description": "Time-weighted return over the period; cumulative, not annualized."
+          },
+          "xirr_annualized": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,10}(\\.[0-9]{1,10})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Xirr Annualized",
+            "description": "Money-weighted return; null with the xirr_unavailable flag when it can't be solved or is too large for the type, as over a period of a few days."
+          },
+          "total_return_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Return Amount",
+            "description": "`unrealized_change` + `realized_pnl` + `income`."
+          },
+          "unrealized_change": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Change",
+            "description": "Change in unrealized P&L over the period, not the P&L since purchase."
+          },
+          "realized_pnl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realized Pnl",
+            "description": "From lots closed in the period."
+          },
+          "income": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Income",
+            "description": "Dividends and interest in the period."
+          }
+        },
+        "type": "object",
+        "required": [
+          "missing_mark_count",
+          "stale_mark_count",
+          "as_of",
+          "data_sources",
+          "currency",
+          "flags",
+          "period_start",
+          "period_end",
+          "market_value",
+          "value_change",
+          "day_change",
+          "day_return",
+          "day_change_date",
+          "twr",
+          "xirr_annualized",
+          "total_return_amount",
+          "unrealized_change",
+          "realized_pnl",
+          "income"
+        ],
+        "title": "PerformanceSummary",
+        "description": "The headline tiles for one node and period."
+      },
+      "Series": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "node",
+              "benchmark"
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "label",
+          "points"
+        ],
+        "title": "Series",
+        "description": "One line on the chart."
+      },
+      "SeriesPoint": {
+        "properties": {
+          "missing_mark_count": {
+            "type": "integer",
+            "title": "Missing Mark Count",
+            "description": "Holdings without a price, left out of the value."
+          },
+          "stale_mark_count": {
+            "type": "integer",
+            "title": "Stale Mark Count",
+            "description": "Holdings valued at an old price."
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "description": "Market value; null for a benchmark."
+          },
+          "cumulative_net_contributions": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cumulative Net Contributions",
+            "description": "Net flows since the start, excluding the starting value: deposits minus withdrawals, or buys minus sells for a group or security. Null for a benchmark."
+          },
+          "twr_index": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,10}(\\.[0-9]{1,10})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twr Index",
+            "description": "Growth from time-weighted return; 100 at the close before the period."
+          },
+          "drawdown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,10}(\\.[0-9]{1,10})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drawdown",
+            "description": "Zero or negative: distance from the highest index so far in the period."
+          }
+        },
+        "type": "object",
+        "required": [
+          "missing_mark_count",
+          "stale_mark_count",
+          "date",
+          "value",
+          "cumulative_net_contributions",
+          "twr_index",
+          "drawdown"
+        ],
+        "title": "SeriesPoint",
+        "description": "One day of a series."
+      },
+      "Transaction": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "import_batch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Batch Id"
+          },
+          "instrument": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstrumentRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for cash, such as a deposit."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell",
+              "buy_to_open",
+              "sell_to_open",
+              "buy_to_close",
+              "sell_to_close",
+              "option_expiration",
+              "option_assignment",
+              "option_exercise",
+              "dividend",
+              "dividend_reinvestment",
+              "interest",
+              "fee",
+              "deposit",
+              "withdrawal",
+              "transfer_in",
+              "transfer_out",
+              "split",
+              "return_of_capital",
+              "reorganization",
+              "other"
+            ],
+            "title": "Type"
+          },
+          "trade_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Trade Date"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,8})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qty",
+            "description": "Positive adds to the position, negative removes."
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,8})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+            "format": "decimal",
+            "title": "Amount",
+            "description": "Effect on cash, net of fees: positive is cash in, zero when no cash moves."
+          },
+          "fees": {
+            "type": "string",
+            "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+            "format": "decimal",
+            "title": "Fees",
+            "description": "A positive cost, already inside `amount`."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "import_batch_id",
+          "instrument",
+          "type",
+          "trade_date",
+          "qty",
+          "price",
+          "amount",
+          "fees",
+          "currency"
+        ],
+        "title": "Transaction",
+        "description": "One transaction. An assignment or exercise is two: the option closing and the stock trade."
+      },
+      "TransactionPage": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of",
+            "description": "Last price date; null when there are no prices yet."
+          },
+          "data_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Data Sources"
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/DataFlag"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Transaction"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "Null on the last page."
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "data_sources",
+          "currency",
+          "flags",
+          "items",
+          "next_cursor"
+        ],
+        "title": "TransactionPage",
+        "description": "A page of transactions."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

@@ -60,6 +60,7 @@ pnpm install               # install from pnpm-lock.yaml
 pnpm dev                   # Vite dev server on http://localhost:5173
 pnpm test                  # Vitest and Testing Library
 pnpm lint                  # eslint
+pnpm generate              # write src/api/schema.d.ts from openapi.json (typecheck and build run it)
 pnpm typecheck             # tsc in strict mode
 pnpm build                 # type check, then production build to web/dist/
 ```
@@ -69,6 +70,7 @@ The `Makefile` wraps these. `make dev` needs only Docker; `make test` and `make 
 ```
 make dev               # docker compose: Postgres 16, Redis, API and web, then make db-migrate
 make db-migrate        # create or check the roles, then migrate the dev database as fwh_owner
+make mock              # the web app on the demo portfolio (fixtures/demo/) instead of the real API; make dev switches back
 make down              # stop the stack (make clean also deletes the local database volume)
 make logs              # follow the logs of every service
 make test              # test-python (pytest), then test-web (vitest)
@@ -76,6 +78,7 @@ make test-visual       # compare screenshots of the web app with web/visual/scre
 make update-visual     # rewrite those reference screenshots
 make golden            # golden-file tests; the FIFO cases fail until the lot engine (#59) lands
 make lint              # lint-python (ruff check, ruff format --check, mypy, lint-imports), then lint-web (eslint, tsc)
+make openapi           # write web/src/api/openapi.json; run it after any change to the API contract
 make build-web         # full Vite and Tailwind production build
 make migrations-check  # step up, db tests as fwh_app, owner tests as fwh_owner, step down, on a *_test database
 ```
@@ -86,7 +89,9 @@ Tests that need the database are marked `db` and run as `fwh_app`. Tests of what
 
 **Screenshots.** `make test-visual` runs `web/visual/*.visual.ts` against the production build in Playwright's Docker image, so every machine has the same browser and fonts, and any differing pixel fails. The expected, actual and diff images are in `web/visual/results/`; in CI, download the `screenshot-differences` artifact of the failed run. Run `make update-visual` only for an intended visual change, and commit the new images in the same PR so they are reviewed. An upgrade of `@playwright/test` (pinned to an exact version, which also picks the image) may need it too.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`, as four jobs that call these targets: `python` (`uv sync --locked`, `lint-python`, `test-python`), `web` (`pnpm install --frozen-lockfile`, `lint-web`, `test-web`, `build-web`, `test-visual`), `compose-smoke` (`make dev`, `/health`, and the web page rendered in headless Chrome) and `migrations`. To cover the same ground locally, run `uv sync --locked`, `make lint test build-web test-visual` and `make dev`. Branch protection on `main` requires all four.
+CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`, as four jobs that call these targets: `python` (`uv sync --locked`, `lint-python`, `test-python`), `web` (`pnpm install --frozen-lockfile`, `lint-web`, `test-web`, `build-web`, `test-visual`), `compose-smoke` (`make dev`, `/health`, the web page rendered in headless Chrome, and demo data through `make mock`) and `migrations`. To cover the same ground locally, run `uv sync --locked`, `make lint test build-web test-visual` and `make dev`. Branch protection on `main` requires all four.
+
+**API client.** `web/src/api/client.ts` is typed from the API contract. The contract file `web/src/api/openapi.json` is committed, and a Python test fails when it is out of date. The types, `schema.d.ts`, are git-ignored, so run `pnpm generate` once after a fresh clone for your editor. Vite forwards `/api` to `API_URL` (default `http://localhost:8000`).
 
 `make dev` copies `.env.example` to `.env` on first run (placeholder values only; `.env` is git-ignored). The stack listens on 127.0.0.1 only: API on 8000 (`/health`), web on 5173, Postgres on 5432 and Redis on 6379; change a port in `.env` if it's taken. Source folders are bind-mounted, so the API and web reload on save. Images are in `infra/docker/`.
 
