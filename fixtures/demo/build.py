@@ -1,13 +1,15 @@
 """Build responses/*.json from the CSV files: uv run python -m fixtures.demo.build
 
-Not a calculation engine. Every sale closes a whole lot, so plain arithmetic is exact and nothing
-here decides a rule that belongs to the lot engine (#59).
+Not a calculation engine. Every sale closes a whole lot and every deposit falls on a month-end, so
+plain arithmetic is exact and nothing here decides a rule that belongs to the lot engine (#59).
 """
 
 import csv
 import json
 from collections.abc import Iterable
+from datetime import date
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
@@ -29,7 +31,8 @@ SECURITIES = {row["ticker"]: row for row in _read("securities")}
 TRANSACTIONS = _read("transactions")
 PRICES = {row.pop("ticker"): row for row in _read("prices")}
 DAYS = list(PRICES["BRD1"])
-END = DAYS[-1]
+START, PREVIOUS, END = DAYS[0], DAYS[-2], DAYS[-1]
+MONTHS = [day for day in DAYS if day != PREVIOUS]
 
 
 def _id(*parts: str) -> str:
@@ -55,7 +58,7 @@ def _lots(scope: str, day: str) -> list[dict[str, Any]]:
             known = row["type"] != "transfer_in"
             lots[row["lot"]] = {
                 **{"lot": row["lot"], "account": row["account"], "ticker": row["ticker"]},
-                **{"opened": row["date"] if known else None, "closed": None},
+                **{"opened": row["date"] if known else None, "closed": None, "realized": ZERO},
                 **{"qty_open": qty, "qty": qty, "cost": -amount if known else None},
             }
             continue
@@ -65,7 +68,7 @@ def _lots(scope: str, day: str) -> list[dict[str, Any]]:
             lot["qty_open"] += qty
         elif row["type"] in CLOSING:
             assert lot["qty"] == 0, f"{row['lot']}: a sale must close the whole lot"
-            lot["closed"] = row["date"]
+            lot.update(closed=row["date"], realized=amount - lot["cost"])
     for lot in lots.values():
         prices = PRICES[lot["ticker"]]
         found = [d for d in DAYS if d <= day and prices[d]]
@@ -79,8 +82,18 @@ def _lots(scope: str, day: str) -> list[dict[str, Any]]:
     return list(lots.values())
 
 
-def _cash(scope: str) -> Decimal:
-    return _sum(Decimal(row["amount"]) for row in TRANSACTIONS if scope in ("all", row["account"]))
+def _booked(scope: str, kinds: set[str] | None, after: str, until: str) -> Decimal:
+    return _sum(
+        Decimal(row["amount"])
+        for row in TRANSACTIONS
+        if scope in ("all", row["account"])
+        and after < row["date"] <= until
+        and (kinds is None or row["type"] in kinds)
+    )
+
+
+def _value(scope: str, day: str) -> Decimal:
+    return _sum(lot["value"] for lot in _lots(scope, day)) + _booked(scope, None, "", day)
 
 
 def _counts(lots: list[dict[str, Any]]) -> dict[str, int]:
@@ -88,10 +101,11 @@ def _counts(lots: list[dict[str, Any]]) -> dict[str, int]:
     return {"missing_mark_count": 0, "stale_mark_count": len(stale)}
 
 
-def _flags(lots: list[dict[str, Any]], basis: str) -> list[dict[str, str]]:
-    stale = [{"code": "price_stale", "field": "value"}] if any(x["stale"] for x in lots) else []
+def _flags(lots: list[dict[str, Any]], value: str, **basis: str) -> list[dict[str, str]]:
+    """Name the affected fields: `value` for a stale price, and code="field" for an unknown cost."""
+    stale = [{"code": "price_stale", "field": value}] if any(x["stale"] for x in lots) else []
     unknown = any(lot["cost"] is None for lot in lots)
-    return stale + ([{"code": basis, "field": "cost"}] if unknown else [])
+    return stale + [{"code": c, "field": f} for c, f in basis.items() if unknown]
 
 
 def _path(lot: dict[str, Any]) -> tuple[str, str, str]:
@@ -103,7 +117,7 @@ def _path(lot: dict[str, Any]) -> tuple[str, str, str]:
 
 
 def _tree(scope: str) -> dict[str, Any]:
-    lots, cash = [x for x in _lots(scope, END) if not x["closed"]], _cash(scope)
+    lots, cash = [x for x in _lots(scope, END) if not x["closed"]], _booked(scope, None, "", END)
     members: dict[str, list[dict[str, Any]]] = {"all": lots}
     labels = {"all": ("All", "portfolio"), "cash": ("Cash", "asset_class")}
     parents: dict[str, str] = {"cash": "all"}
@@ -124,7 +138,7 @@ def _tree(scope: str) -> dict[str, Any]:
         # Cash has no lots, so it has no cost and isn't part of a group's cost.
         cost = _sum(lot["left"] for lot in own) if own else None
         pnl = _sum(lot["pnl"] for lot in own) if own else None
-        flags = _flags(own, "basis_partial")
+        flags = _flags(own, "value", basis_partial="cost")
         if whole <= 0:
             flags.append({"code": "denominator_not_positive", "field": "weight_of_parent"})
         leaf = labels[name][1] == "security"
@@ -153,6 +167,80 @@ def _tree(scope: str) -> dict[str, Any]:
 
 def _envelope(flags: list[dict[str, str]]) -> dict[str, Any]:
     return {"as_of": END, "data_sources": ["demo"], "currency": "USD", "flags": flags}
+
+
+PERIOD = {"period_start": "2026-01-01", "period_end": END}
+
+
+def _performance(scope: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    index = peak = Decimal(100)
+    points, before = [], _value(scope, START)
+    for last, day in pairwise(MONTHS):
+        value, flow = _value(scope, day), _booked(scope, {"deposit"}, last, day)
+        index, before = index * (value - flow) / before, value
+        peak = max(peak, index)
+        points.append(
+            {
+                **{"date": day, "value": _text(value)},
+                "cumulative_net_contributions": _text(_booked(scope, {"deposit"}, START, day)),
+                **{"twr_index": _text(index, 10), "drawdown": _text(index / peak - 1, 10)},
+                **_counts(_lots(scope, day)),
+            }
+        )
+    first, final = _lots(scope, START), _lots(scope, END)
+    opening, closing, day_before = (_value(scope, day) for day in (START, END, PREVIOUS))
+    # An unknown cost cancels out of a change, so price moves alone give that lot's part.
+    unrealized = _sum(x["value"] - (x["left"] or ZERO) for x in final) - _sum(
+        x["value"] - (x["left"] or ZERO) for x in first
+    )
+    realized = _sum(lot["realized"] for lot in final)
+    income = _booked(scope, {"dividend", "interest"}, START, END)
+    summary = {
+        **_envelope(_flags(final, "market_value")),
+        **{**PERIOD, "market_value": _text(closing), "value_change": _text(closing - opening)},
+        **{"day_change": _text(closing - day_before), "day_change_date": END},
+        **{"day_return": _text(closing / day_before - 1, 10), "twr": _text(index / 100 - 1, 10)},
+        "xirr_annualized": _text(_xirr(scope, opening, closing), 10),
+        "total_return_amount": _text(unrealized + realized + income),
+        **{"unrealized_change": _text(unrealized), "realized_pnl": _text(realized)},
+        **{"income": _text(income), **_counts(final)},
+    }
+    line = {"kind": "node", "id": "all", "label": "All", "points": points}
+    return summary, {**_envelope([]), **PERIOD, "series": [line]}
+
+
+def _xirr(scope: str, opening: Decimal, closing: Decimal) -> Decimal:
+    """Solve opening + deposits - closing = 0 at rate r, as proposed in #144, by bisection."""
+
+    def years(day: str) -> Decimal:
+        return Decimal((date.fromisoformat(END) - date.fromisoformat(day)).days) / 365
+
+    flows = [(years(day), _booked(scope, {"deposit"}, last, day)) for last, day in pairwise(MONTHS)]
+    low, high = Decimal("-0.9"), Decimal(10)
+    for _ in range(60):
+        rate = (low + high) / 2
+        grown = opening * (1 + rate) ** years(START) + _sum(f * (1 + rate) ** t for t, f in flows)
+        low, high = (low, rate) if grown > closing else (rate, high)
+    return low
+
+
+def _allocation(scope: str) -> dict[str, Any]:
+    labels = {"cash": "Cash"} | {
+        _path(x)[0]: SECURITIES[x["ticker"]]["asset_class"] for x in _lots(scope, END)
+    }
+    points: dict[str, list[dict[str, Any]]] = {name: [] for name in labels}
+    for day in MONTHS[1:]:
+        lots, total = _lots(scope, day), _value(scope, day)
+        for name in labels:
+            own = [lot for lot in lots if _path(lot)[0] == name]
+            held = _booked(scope, None, "", day) if name == "cash" else ZERO
+            value = _sum(lot["value"] for lot in own) + held
+            points[name].append(
+                {"date": day, "value": _text(value), "weight": _text(value / total, 10)}
+                | _counts(own)
+            )
+    series = [{"id": n, "label": label, "points": points[n]} for n, label in labels.items()]
+    return {**_envelope([]), **PERIOD, "interval": "monthly", "series": series}
 
 
 def _instrument(ticker: str) -> dict[str, Any]:
@@ -217,7 +305,7 @@ def _pages(scope: str) -> tuple[dict[str, Any], dict[str, Any]]:
         for row in sorted(TRANSACTIONS, key=lambda row: row["date"], reverse=True)
         if scope in ("all", row["account"])
     ]
-    flags = _flags(lots, "basis_unknown")
+    flags = _flags(lots, "market_value", basis_unknown="cost_total")
     return (
         {**_envelope(flags), "items": items, "next_cursor": None},
         {**_envelope([]), "items": booked, "next_cursor": None},
@@ -226,8 +314,11 @@ def _pages(scope: str) -> tuple[dict[str, Any], dict[str, Any]]:
 
 def render(scope: str) -> str:
     """Return one scope's responses as JSON text: all, or an account key."""
-    lots, transactions = _pages(scope)
-    data = {"tree": _tree(scope), "lots": lots, "transactions": transactions}
+    (summary, series), (lots, transactions) = _performance(scope), _pages(scope)
+    data = {
+        **{"summary": summary, "series": series, "allocation": _allocation(scope)},
+        **{"tree": _tree(scope), "lots": lots, "transactions": transactions},
+    }
     return json.dumps(data, indent=1) + "\n"
 
 

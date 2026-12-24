@@ -1,4 +1,495 @@
 {
+ "summary": {
+  "as_of": "2026-11-30",
+  "data_sources": [
+   "demo"
+  ],
+  "currency": "USD",
+  "flags": [
+   {
+    "code": "price_stale",
+    "field": "market_value"
+   }
+  ],
+  "period_start": "2026-01-01",
+  "period_end": "2026-11-30",
+  "market_value": "79839.050000",
+  "value_change": "11459.050000",
+  "day_change": "154.000000",
+  "day_change_date": "2026-11-30",
+  "day_return": "0.0019326084",
+  "twr": "0.0887096024",
+  "xirr_annualized": "0.0990770860",
+  "total_return_amount": "6459.050000",
+  "unrealized_change": "5535.100000",
+  "realized_pnl": "814.800000",
+  "income": "109.150000",
+  "missing_mark_count": 0,
+  "stale_mark_count": 1
+ },
+ "series": {
+  "as_of": "2026-11-30",
+  "data_sources": [
+   "demo"
+  ],
+  "currency": "USD",
+  "flags": [],
+  "period_start": "2026-01-01",
+  "period_end": "2026-11-30",
+  "series": [
+   {
+    "kind": "node",
+    "id": "all",
+    "label": "All",
+    "points": [
+     {
+      "date": "2026-01-30",
+      "value": "69340.000000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "101.4039192746",
+      "drawdown": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-02-27",
+      "value": "69120.000000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "101.0821877742",
+      "drawdown": "-0.0031727718",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-03-31",
+      "value": "67707.400000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "99.0163790582",
+      "drawdown": "-0.0235448515",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-04-30",
+      "value": "74019.800000",
+      "cumulative_net_contributions": "5000.000000",
+      "twr_index": "100.9356536999",
+      "drawdown": "-0.0046178252",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-05-29",
+      "value": "75334.800000",
+      "cumulative_net_contributions": "5000.000000",
+      "twr_index": "102.7288277508",
+      "drawdown": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-06-30",
+      "value": "76519.800000",
+      "cumulative_net_contributions": "5000.000000",
+      "twr_index": "104.3447298424",
+      "drawdown": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-07-31",
+      "value": "77609.800000",
+      "cumulative_net_contributions": "5000.000000",
+      "twr_index": "105.8310870405",
+      "drawdown": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-08-31",
+      "value": "76409.800000",
+      "cumulative_net_contributions": "5000.000000",
+      "twr_index": "104.1947304921",
+      "drawdown": "-0.0154619649",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-09-30",
+      "value": "77038.950000",
+      "cumulative_net_contributions": "5000.000000",
+      "twr_index": "105.0526585941",
+      "drawdown": "-0.0073553855",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-10-30",
+      "value": "78512.650000",
+      "cumulative_net_contributions": "5000.000000",
+      "twr_index": "107.0622407986",
+      "drawdown": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-11-30",
+      "value": "79839.050000",
+      "cumulative_net_contributions": "5000.000000",
+      "twr_index": "108.8709602367",
+      "drawdown": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 1
+     }
+    ]
+   }
+  ]
+ },
+ "allocation": {
+  "as_of": "2026-11-30",
+  "data_sources": [
+   "demo"
+  ],
+  "currency": "USD",
+  "flags": [],
+  "period_start": "2026-01-01",
+  "period_end": "2026-11-30",
+  "interval": "monthly",
+  "series": [
+   {
+    "id": "cash",
+    "label": "Cash",
+    "points": [
+     {
+      "date": "2026-01-30",
+      "value": "17500.000000",
+      "weight": "0.2523795789",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-02-27",
+      "value": "17500.000000",
+      "weight": "0.2531828704",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-03-31",
+      "value": "17677.400000",
+      "weight": "0.2610851990",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-04-30",
+      "value": "22614.800000",
+      "weight": "0.3055236572",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-05-29",
+      "value": "18579.800000",
+      "weight": "0.2466297116",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-06-30",
+      "value": "18579.800000",
+      "weight": "0.2428103576",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-07-31",
+      "value": "18579.800000",
+      "weight": "0.2394001788",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-08-31",
+      "value": "23779.800000",
+      "weight": "0.3112140066",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-09-30",
+      "value": "23803.950000",
+      "weight": "0.3089859091",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-10-30",
+      "value": "23622.650000",
+      "weight": "0.3008769924",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-11-30",
+      "value": "23820.050000",
+      "weight": "0.2983508697",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     }
+    ]
+   },
+   {
+    "id": "equity",
+    "label": "Equity",
+    "points": [
+     {
+      "date": "2026-01-30",
+      "value": "43715.000000",
+      "weight": "0.6304441881",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-02-27",
+      "value": "43445.000000",
+      "weight": "0.6285445602",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-03-31",
+      "value": "41950.000000",
+      "weight": "0.6195777714",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-04-30",
+      "value": "43255.000000",
+      "weight": "0.5843706684",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-05-29",
+      "value": "48655.000000",
+      "weight": "0.6458502578",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-06-30",
+      "value": "49800.000000",
+      "weight": "0.6508119467",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-07-31",
+      "value": "50870.000000",
+      "weight": "0.6554584601",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-08-31",
+      "value": "44420.000000",
+      "weight": "0.5813390429",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-09-30",
+      "value": "44995.000000",
+      "weight": "0.5840552084",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-10-30",
+      "value": "46520.000000",
+      "weight": "0.5925159831",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-11-30",
+      "value": "47644.000000",
+      "weight": "0.5967505876",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     }
+    ]
+   },
+   {
+    "id": "options",
+    "label": "Options",
+    "points": [
+     {
+      "date": "2026-01-30",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-02-27",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-03-31",
+      "value": "-120.000000",
+      "weight": "-0.0017723321",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-04-30",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-05-29",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-06-30",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-07-31",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-08-31",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-09-30",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-10-30",
+      "value": "170.000000",
+      "weight": "0.0021652562",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-11-30",
+      "value": "145.000000",
+      "weight": "0.0018161539",
+      "missing_mark_count": 0,
+      "stale_mark_count": 1
+     }
+    ]
+   },
+   {
+    "id": "bonds",
+    "label": "Bonds",
+    "points": [
+     {
+      "date": "2026-01-30",
+      "value": "8125.000000",
+      "weight": "0.1171762331",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-02-27",
+      "value": "8175.000000",
+      "weight": "0.1182725694",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-03-31",
+      "value": "8200.000000",
+      "weight": "0.1211093618",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-04-30",
+      "value": "8150.000000",
+      "weight": "0.1101056744",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-05-29",
+      "value": "8100.000000",
+      "weight": "0.1075200306",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-06-30",
+      "value": "8140.000000",
+      "weight": "0.1063776957",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-07-31",
+      "value": "8160.000000",
+      "weight": "0.1051413610",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-08-31",
+      "value": "8210.000000",
+      "weight": "0.1074469505",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-09-30",
+      "value": "8240.000000",
+      "weight": "0.1069588825",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-10-30",
+      "value": "8200.000000",
+      "weight": "0.1044417683",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-11-30",
+      "value": "8230.000000",
+      "weight": "0.1030823889",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     }
+    ]
+   }
+  ]
+ },
  "tree": {
   "all": {
    "as_of": "2026-11-30",
@@ -662,11 +1153,11 @@
   "flags": [
    {
     "code": "price_stale",
-    "field": "value"
+    "field": "market_value"
    },
    {
     "code": "basis_unknown",
-    "field": "cost"
+    "field": "cost_total"
    }
   ],
   "items": [
