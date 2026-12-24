@@ -7,7 +7,7 @@ from sqlalchemy import Engine, text
 pytestmark = pytest.mark.db
 
 # Tables allowed without user_id (ADR-0009 "Shared"). Market data tables join this list in #38.
-SHARED = {"alembic_version", "currencies"}
+SHARED = {"alembic_version", "currencies", "securities"}
 # Tenant tables keyed by their own id instead of user_id.
 SELF_KEYED = {"users"}
 # Every table the migrations create so far, so a missing migration fails the guard.
@@ -18,6 +18,7 @@ EXPECTED = {
     "accounts",
     "account_groups",
     "account_group_members",
+    "securities",
 }
 # Everything beyond one tenant_isolation policy per tenant table, full DML for fwh_app on those
 # tables and no SECURITY DEFINER function is listed here on purpose (ADR-0012).
@@ -36,6 +37,7 @@ GRANTS = {
     "users": {"SELECT", "UPDATE (settings)"},
     "user_identities": {"SELECT"},
     "currencies": {"SELECT"},
+    "securities": {"SELECT"},
 }
 # On functions and the schema itself, PUBLIC's default USAGE included.
 OTHER_GRANTS = {

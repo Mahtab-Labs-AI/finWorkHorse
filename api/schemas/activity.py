@@ -52,7 +52,7 @@ class InstrumentRef(BaseModel):
     security_id: UUID
     ticker: str | None
     name: str
-    asset_type: Literal["stock", "etf", "fund", "option", "bond", "cash", "crypto"]
+    asset_type: Literal["stock", "etf", "fund", "option", "bond", "cash", "crypto", "index"]
     multiplier: QtyStr = Field(description="1, or usually 100 for an option.")
     occ_symbol: str | None
     underlying_ticker: str | None
