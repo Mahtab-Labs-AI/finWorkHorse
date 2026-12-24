@@ -1,0 +1,1138 @@
+{
+ "tree": {
+  "all": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [
+    {
+     "code": "price_stale",
+     "field": "value"
+    }
+   ],
+   "node": {
+    "id": "all",
+    "label": "All",
+    "dimension": "portfolio",
+    "value": "51832.350000",
+    "weight_of_parent": "1.0000000000",
+    "weight_of_total": "1.0000000000",
+    "cost": "28322.600000",
+    "unrealized_pnl": "5943.400000",
+    "unrealized_return": "0.2098465536",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [
+     {
+      "code": "price_stale",
+      "field": "value"
+     }
+    ],
+    "missing_mark_count": 0,
+    "stale_mark_count": 1
+   },
+   "children": [
+    {
+     "id": "cash",
+     "label": "Cash",
+     "dimension": "asset_class",
+     "value": "17566.350000",
+     "weight_of_parent": "0.3389070725",
+     "weight_of_total": "0.3389070725",
+     "cost": null,
+     "unrealized_pnl": null,
+     "unrealized_return": null,
+     "has_children": false,
+     "mark_quality": null,
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    },
+    {
+     "id": "equity",
+     "label": "Equity",
+     "dimension": "asset_class",
+     "value": "34346.000000",
+     "weight_of_parent": "0.6626363651",
+     "weight_of_total": "0.6626363651",
+     "cost": "28520.000000",
+     "unrealized_pnl": "5826.000000",
+     "unrealized_return": "0.2042776999",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    },
+    {
+     "id": "options",
+     "label": "Options",
+     "dimension": "asset_class",
+     "value": "-80.000000",
+     "weight_of_parent": "-0.0015434376",
+     "weight_of_total": "-0.0015434376",
+     "cost": "-197.400000",
+     "unrealized_pnl": "117.400000",
+     "unrealized_return": "0.5947315096",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [
+      {
+       "code": "price_stale",
+       "field": "value"
+      }
+     ],
+     "missing_mark_count": 0,
+     "stale_mark_count": 1
+    }
+   ]
+  },
+  "equity": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [],
+   "node": {
+    "id": "equity",
+    "label": "Equity",
+    "dimension": "asset_class",
+    "value": "34346.000000",
+    "weight_of_parent": "0.6626363651",
+    "weight_of_total": "0.6626363651",
+    "cost": "28520.000000",
+    "unrealized_pnl": "5826.000000",
+    "unrealized_return": "0.2042776999",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [],
+    "missing_mark_count": 0,
+    "stale_mark_count": 0
+   },
+   "children": [
+    {
+     "id": "equity/technology",
+     "label": "Technology",
+     "dimension": "sector",
+     "value": "9450.000000",
+     "weight_of_parent": "0.2751412100",
+     "weight_of_total": "0.1823185713",
+     "cost": "7000.000000",
+     "unrealized_pnl": "2450.000000",
+     "unrealized_return": "0.3500000000",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    },
+    {
+     "id": "equity/health-care",
+     "label": "Health care",
+     "dimension": "sector",
+     "value": "7040.000000",
+     "weight_of_parent": "0.2049729226",
+     "weight_of_total": "0.1358225124",
+     "cost": "6000.000000",
+     "unrealized_pnl": "1040.000000",
+     "unrealized_return": "0.1733333333",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    },
+    {
+     "id": "equity/broad-market",
+     "label": "Broad market",
+     "dimension": "sector",
+     "value": "17856.000000",
+     "weight_of_parent": "0.5198858673",
+     "weight_of_total": "0.3444952814",
+     "cost": "15520.000000",
+     "unrealized_pnl": "2336.000000",
+     "unrealized_return": "0.1505154639",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    }
+   ]
+  },
+  "equity/technology": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [],
+   "node": {
+    "id": "equity/technology",
+    "label": "Technology",
+    "dimension": "sector",
+    "value": "9450.000000",
+    "weight_of_parent": "0.2751412100",
+    "weight_of_total": "0.1823185713",
+    "cost": "7000.000000",
+    "unrealized_pnl": "2450.000000",
+    "unrealized_return": "0.3500000000",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [],
+    "missing_mark_count": 0,
+    "stale_mark_count": 0
+   },
+   "children": [
+    {
+     "id": "equity/technology/ald1",
+     "label": "Alder Robotics",
+     "dimension": "security",
+     "value": "9450.000000",
+     "weight_of_parent": "1.0000000000",
+     "weight_of_total": "0.1823185713",
+     "cost": "7000.000000",
+     "unrealized_pnl": "2450.000000",
+     "unrealized_return": "0.3500000000",
+     "has_children": false,
+     "mark_quality": "close",
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    }
+   ]
+  },
+  "equity/health-care": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [],
+   "node": {
+    "id": "equity/health-care",
+    "label": "Health care",
+    "dimension": "sector",
+    "value": "7040.000000",
+    "weight_of_parent": "0.2049729226",
+    "weight_of_total": "0.1358225124",
+    "cost": "6000.000000",
+    "unrealized_pnl": "1040.000000",
+    "unrealized_return": "0.1733333333",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [],
+    "missing_mark_count": 0,
+    "stale_mark_count": 0
+   },
+   "children": [
+    {
+     "id": "equity/health-care/bry1",
+     "label": "Brynmoor Health",
+     "dimension": "security",
+     "value": "7040.000000",
+     "weight_of_parent": "1.0000000000",
+     "weight_of_total": "0.1358225124",
+     "cost": "6000.000000",
+     "unrealized_pnl": "1040.000000",
+     "unrealized_return": "0.1733333333",
+     "has_children": false,
+     "mark_quality": "close",
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    }
+   ]
+  },
+  "equity/broad-market": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [],
+   "node": {
+    "id": "equity/broad-market",
+    "label": "Broad market",
+    "dimension": "sector",
+    "value": "17856.000000",
+    "weight_of_parent": "0.5198858673",
+    "weight_of_total": "0.3444952814",
+    "cost": "15520.000000",
+    "unrealized_pnl": "2336.000000",
+    "unrealized_return": "0.1505154639",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [],
+    "missing_mark_count": 0,
+    "stale_mark_count": 0
+   },
+   "children": [
+    {
+     "id": "equity/broad-market/brd1",
+     "label": "Demo Broad Market ETF",
+     "dimension": "security",
+     "value": "17856.000000",
+     "weight_of_parent": "1.0000000000",
+     "weight_of_total": "0.3444952814",
+     "cost": "15520.000000",
+     "unrealized_pnl": "2336.000000",
+     "unrealized_return": "0.1505154639",
+     "has_children": false,
+     "mark_quality": "close",
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    }
+   ]
+  },
+  "options": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [
+    {
+     "code": "price_stale",
+     "field": "value"
+    },
+    {
+     "code": "denominator_not_positive",
+     "field": "weight_of_parent"
+    }
+   ],
+   "node": {
+    "id": "options",
+    "label": "Options",
+    "dimension": "asset_class",
+    "value": "-80.000000",
+    "weight_of_parent": "-0.0015434376",
+    "weight_of_total": "-0.0015434376",
+    "cost": "-197.400000",
+    "unrealized_pnl": "117.400000",
+    "unrealized_return": "0.5947315096",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [
+     {
+      "code": "price_stale",
+      "field": "value"
+     }
+    ],
+    "missing_mark_count": 0,
+    "stale_mark_count": 1
+   },
+   "children": [
+    {
+     "id": "options/brd1-options",
+     "label": "BRD1 options",
+     "dimension": "sector",
+     "value": "-80.000000",
+     "weight_of_parent": null,
+     "weight_of_total": "-0.0015434376",
+     "cost": "-197.400000",
+     "unrealized_pnl": "117.400000",
+     "unrealized_return": "0.5947315096",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [
+      {
+       "code": "price_stale",
+       "field": "value"
+      },
+      {
+       "code": "denominator_not_positive",
+       "field": "weight_of_parent"
+      }
+     ],
+     "missing_mark_count": 0,
+     "stale_mark_count": 1
+    }
+   ]
+  },
+  "options/brd1-options": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [
+    {
+     "code": "price_stale",
+     "field": "value"
+    },
+    {
+     "code": "denominator_not_positive",
+     "field": "weight_of_parent"
+    }
+   ],
+   "node": {
+    "id": "options/brd1-options",
+    "label": "BRD1 options",
+    "dimension": "sector",
+    "value": "-80.000000",
+    "weight_of_parent": null,
+    "weight_of_total": "-0.0015434376",
+    "cost": "-197.400000",
+    "unrealized_pnl": "117.400000",
+    "unrealized_return": "0.5947315096",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [
+     {
+      "code": "price_stale",
+      "field": "value"
+     },
+     {
+      "code": "denominator_not_positive",
+      "field": "weight_of_parent"
+     }
+    ],
+    "missing_mark_count": 0,
+    "stale_mark_count": 1
+   },
+   "children": [
+    {
+     "id": "options/brd1-options/p105",
+     "label": "BRD1 Jan 15 2027 105 put",
+     "dimension": "security",
+     "value": "-200.000000",
+     "weight_of_parent": null,
+     "weight_of_total": "-0.0038585941",
+     "cost": "-418.700000",
+     "unrealized_pnl": "218.700000",
+     "unrealized_return": "0.5223310246",
+     "has_children": false,
+     "mark_quality": "close",
+     "flags": [
+      {
+       "code": "denominator_not_positive",
+       "field": "weight_of_parent"
+      }
+     ],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    },
+    {
+     "id": "options/brd1-options/p100",
+     "label": "BRD1 Jan 15 2027 100 put",
+     "dimension": "security",
+     "value": "120.000000",
+     "weight_of_parent": null,
+     "weight_of_total": "0.0023151565",
+     "cost": "221.300000",
+     "unrealized_pnl": "-101.300000",
+     "unrealized_return": "-0.4577496611",
+     "has_children": false,
+     "mark_quality": "stale",
+     "flags": [
+      {
+       "code": "price_stale",
+       "field": "value"
+      },
+      {
+       "code": "denominator_not_positive",
+       "field": "weight_of_parent"
+      }
+     ],
+     "missing_mark_count": 0,
+     "stale_mark_count": 1
+    }
+   ]
+  }
+ },
+ "lots": {
+  "as_of": "2026-11-30",
+  "data_sources": [
+   "demo"
+  ],
+  "currency": "USD",
+  "flags": [
+   {
+    "code": "price_stale",
+    "field": "value"
+   }
+  ],
+  "items": [
+   {
+    "id": "f7f94c3c-4dd1-511d-9726-60fb2abc818f",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "instrument": {
+     "security_id": "9259b57a-17a8-529d-a81c-d73dbc2fcd0e",
+     "ticker": "ALD1",
+     "name": "Alder Robotics",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "open_txn_id": "d8010481-d812-5090-933a-1ee504309097",
+    "open_date": "2025-06-02",
+    "qty_open": "100.00000000",
+    "qty_remaining": "100.00000000",
+    "cost_total": "7000.000000",
+    "cost_remaining": "7000.000000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "open",
+    "price": "94.50000000",
+    "price_date": "2026-11-30",
+    "mark_quality": "close",
+    "market_value": "9450.000000",
+    "unrealized_pnl": "2450.000000",
+    "unrealized_return": "0.3500000000",
+    "term": "long"
+   },
+   {
+    "id": "d32369ae-9668-5a21-830e-751f79a061bc",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "instrument": {
+     "security_id": "c78e40d3-35db-5c88-9740-43a5d99c2c1e",
+     "ticker": "BRY1",
+     "name": "Brynmoor Health",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "open_txn_id": "1791b653-feff-5f1e-b4f6-4d7b19b6b706",
+    "open_date": "2025-06-02",
+    "qty_open": "100.00000000",
+    "qty_remaining": "100.00000000",
+    "cost_total": "6000.000000",
+    "cost_remaining": "6000.000000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "open",
+    "price": "70.40000000",
+    "price_date": "2026-11-30",
+    "mark_quality": "close",
+    "market_value": "7040.000000",
+    "unrealized_pnl": "1040.000000",
+    "unrealized_return": "0.1733333333",
+    "term": "long"
+   },
+   {
+    "id": "ed2a7033-0fc3-5d5d-99f0-e91bbf818a46",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "instrument": {
+     "security_id": "4e21e47a-fc51-5c4f-897f-461b35ad180d",
+     "ticker": "BRD1",
+     "name": "Demo Broad Market ETF",
+     "asset_type": "etf",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "open_txn_id": "ea0fec0c-6c6e-501a-8f7c-7ccdd376df2e",
+    "open_date": "2025-06-02",
+    "qty_open": "120.00000000",
+    "qty_remaining": "120.00000000",
+    "cost_total": "11400.000000",
+    "cost_remaining": "11400.000000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "open",
+    "price": "111.60000000",
+    "price_date": "2026-11-30",
+    "mark_quality": "close",
+    "market_value": "13392.000000",
+    "unrealized_pnl": "1992.000000",
+    "unrealized_return": "0.1747368421",
+    "term": "long"
+   },
+   {
+    "id": "2b7f3d16-56bc-5308-88a9-4c944a7f5ff3",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "instrument": {
+     "security_id": "de778ce7-bad5-5959-9166-dc6527888287",
+     "ticker": "CED1",
+     "name": "Cedar Point Energy",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "open_txn_id": "34bd3211-6572-5e2a-9c4d-ee2bc5e7c148",
+    "open_date": "2025-09-02",
+    "qty_open": "100.00000000",
+    "qty_remaining": "0.00000000",
+    "cost_total": "4500.000000",
+    "cost_remaining": "0.000000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "closed",
+    "price": null,
+    "price_date": null,
+    "mark_quality": null,
+    "market_value": "0.000000",
+    "unrealized_pnl": "0.000000",
+    "unrealized_return": null,
+    "term": "short"
+   },
+   {
+    "id": "5dc10379-9d31-5f85-839b-397c1ea8b3ea",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "instrument": {
+     "security_id": "cae58c51-69f6-58a6-97ac-cc1c739407d5",
+     "ticker": null,
+     "name": "BRD1 Apr 17 2026 95 put",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  260417P00095000",
+     "multiplier": "100.00000000",
+     "strike": "95.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2026-04-17",
+     "option_right": "P"
+    },
+    "open_txn_id": "355636bd-9983-55ea-83e9-16e6ec03d861",
+    "open_date": "2026-03-02",
+    "qty_open": "-2.00000000",
+    "qty_remaining": "0.00000000",
+    "cost_total": "-358.700000",
+    "cost_remaining": "0.000000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "closed",
+    "price": null,
+    "price_date": null,
+    "mark_quality": null,
+    "market_value": "0.000000",
+    "unrealized_pnl": "0.000000",
+    "unrealized_return": null,
+    "term": "short"
+   },
+   {
+    "id": "a86f06fb-ac34-53ae-aebe-cc9fe87e6c0a",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "instrument": {
+     "security_id": "2d349568-b6ba-59d8-b47c-86414fad7373",
+     "ticker": null,
+     "name": "BRD1 Apr 17 2026 90 put",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  260417P00090000",
+     "multiplier": "100.00000000",
+     "strike": "90.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2026-04-17",
+     "option_right": "P"
+    },
+    "open_txn_id": "9cfcd812-b3ce-5542-8cac-a1c8f30b1cb7",
+    "open_date": "2026-03-02",
+    "qty_open": "2.00000000",
+    "qty_remaining": "0.00000000",
+    "cost_total": "181.300000",
+    "cost_remaining": "0.000000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "closed",
+    "price": null,
+    "price_date": null,
+    "mark_quality": null,
+    "market_value": "0.000000",
+    "unrealized_pnl": "0.000000",
+    "unrealized_return": null,
+    "term": "short"
+   },
+   {
+    "id": "aa830ef0-4635-5058-8c08-eea29f3312bd",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "instrument": {
+     "security_id": "4e21e47a-fc51-5c4f-897f-461b35ad180d",
+     "ticker": "BRD1",
+     "name": "Demo Broad Market ETF",
+     "asset_type": "etf",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "open_txn_id": "9bfda03a-05fd-5c33-92ac-ba3d0cb0ca65",
+    "open_date": "2026-05-04",
+    "qty_open": "40.00000000",
+    "qty_remaining": "40.00000000",
+    "cost_total": "4120.000000",
+    "cost_remaining": "4120.000000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "open",
+    "price": "111.60000000",
+    "price_date": "2026-11-30",
+    "mark_quality": "close",
+    "market_value": "4464.000000",
+    "unrealized_pnl": "344.000000",
+    "unrealized_return": "0.0834951456",
+    "term": "short"
+   },
+   {
+    "id": "afef7954-41c4-59e0-be2c-47e49ddfc98a",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "instrument": {
+     "security_id": "43414975-0fdd-59a0-a8ca-625185e6ffa1",
+     "ticker": null,
+     "name": "BRD1 Jan 15 2027 105 put",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  270115P00105000",
+     "multiplier": "100.00000000",
+     "strike": "105.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2027-01-15",
+     "option_right": "P"
+    },
+    "open_txn_id": "c8391e3e-d5a9-5b46-b74c-2c14b8dabe40",
+    "open_date": "2026-11-02",
+    "qty_open": "-2.00000000",
+    "qty_remaining": "-2.00000000",
+    "cost_total": "-418.700000",
+    "cost_remaining": "-418.700000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "open",
+    "price": "1.00000000",
+    "price_date": "2026-11-30",
+    "mark_quality": "close",
+    "market_value": "-200.000000",
+    "unrealized_pnl": "218.700000",
+    "unrealized_return": "0.5223310246",
+    "term": "short"
+   },
+   {
+    "id": "2632f9c2-9aa8-530b-89f1-b1c70483076f",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "instrument": {
+     "security_id": "47ad0578-f7b7-5d32-8133-a306222f9ed9",
+     "ticker": null,
+     "name": "BRD1 Jan 15 2027 100 put",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  270115P00100000",
+     "multiplier": "100.00000000",
+     "strike": "100.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2027-01-15",
+     "option_right": "P"
+    },
+    "open_txn_id": "89df1798-7739-5092-a3a3-98d2b6a2782a",
+    "open_date": "2026-11-02",
+    "qty_open": "2.00000000",
+    "qty_remaining": "2.00000000",
+    "cost_total": "221.300000",
+    "cost_remaining": "221.300000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "open",
+    "price": "0.60000000",
+    "price_date": "2026-11-27",
+    "mark_quality": "stale",
+    "market_value": "120.000000",
+    "unrealized_pnl": "-101.300000",
+    "unrealized_return": "-0.4577496611",
+    "term": "short"
+   }
+  ],
+  "next_cursor": null
+ },
+ "transactions": {
+  "as_of": "2026-11-30",
+  "data_sources": [
+   "demo"
+  ],
+  "currency": "USD",
+  "flags": [],
+  "items": [
+   {
+    "id": "c8391e3e-d5a9-5b46-b74c-2c14b8dabe40",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "43414975-0fdd-59a0-a8ca-625185e6ffa1",
+     "ticker": null,
+     "name": "BRD1 Jan 15 2027 105 put",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  270115P00105000",
+     "multiplier": "100.00000000",
+     "strike": "105.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2027-01-15",
+     "option_right": "P"
+    },
+    "type": "sell_to_open",
+    "trade_date": "2026-11-02",
+    "qty": "-2.00000000",
+    "price": "2.10000000",
+    "amount": "418.700000",
+    "fees": "1.300000",
+    "currency": "USD"
+   },
+   {
+    "id": "89df1798-7739-5092-a3a3-98d2b6a2782a",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "47ad0578-f7b7-5d32-8133-a306222f9ed9",
+     "ticker": null,
+     "name": "BRD1 Jan 15 2027 100 put",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  270115P00100000",
+     "multiplier": "100.00000000",
+     "strike": "100.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2027-01-15",
+     "option_right": "P"
+    },
+    "type": "buy_to_open",
+    "trade_date": "2026-11-02",
+    "qty": "2.00000000",
+    "price": "1.10000000",
+    "amount": "-221.300000",
+    "fees": "1.300000",
+    "currency": "USD"
+   },
+   {
+    "id": "7c76abd0-3479-570c-82b5-fdc77bc34965",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": null,
+    "type": "interest",
+    "trade_date": "2026-09-30",
+    "qty": null,
+    "price": null,
+    "amount": "24.150000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "b9882f4a-2c28-5e6a-bb03-09f694783ef1",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "de778ce7-bad5-5959-9166-dc6527888287",
+     "ticker": "CED1",
+     "name": "Cedar Point Energy",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "sell",
+    "trade_date": "2026-08-12",
+    "qty": "-100.00000000",
+    "price": "52.00000000",
+    "amount": "5200.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "93b1ef0f-5456-528d-80e8-6ee00f067ac1",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "9259b57a-17a8-529d-a81c-d73dbc2fcd0e",
+     "ticker": "ALD1",
+     "name": "Alder Robotics",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "split",
+    "trade_date": "2026-06-15",
+    "qty": "50.00000000",
+    "price": null,
+    "amount": "0.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "70f56c4c-ccc4-55ed-99d7-fd4bdb050614",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "c78e40d3-35db-5c88-9740-43a5d99c2c1e",
+     "ticker": "BRY1",
+     "name": "Brynmoor Health",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "dividend",
+    "trade_date": "2026-05-15",
+    "qty": null,
+    "price": null,
+    "amount": "50.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "9bfda03a-05fd-5c33-92ac-ba3d0cb0ca65",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "4e21e47a-fc51-5c4f-897f-461b35ad180d",
+     "ticker": "BRD1",
+     "name": "Demo Broad Market ETF",
+     "asset_type": "etf",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "buy",
+    "trade_date": "2026-05-04",
+    "qty": "40.00000000",
+    "price": "103.00000000",
+    "amount": "-4120.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "831d9eb6-7602-53db-a10f-a3284fe24a6a",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": null,
+    "type": "deposit",
+    "trade_date": "2026-04-30",
+    "qty": null,
+    "price": null,
+    "amount": "5000.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "6074e548-44d2-5e4b-b06f-1be81c62228e",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "cae58c51-69f6-58a6-97ac-cc1c739407d5",
+     "ticker": null,
+     "name": "BRD1 Apr 17 2026 95 put",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  260417P00095000",
+     "multiplier": "100.00000000",
+     "strike": "95.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2026-04-17",
+     "option_right": "P"
+    },
+    "type": "buy_to_close",
+    "trade_date": "2026-04-10",
+    "qty": "2.00000000",
+    "price": "0.50000000",
+    "amount": "-101.300000",
+    "fees": "1.300000",
+    "currency": "USD"
+   },
+   {
+    "id": "c55390f2-9188-5442-adb1-c8df7559031a",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "2d349568-b6ba-59d8-b47c-86414fad7373",
+     "ticker": null,
+     "name": "BRD1 Apr 17 2026 90 put",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  260417P00090000",
+     "multiplier": "100.00000000",
+     "strike": "90.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2026-04-17",
+     "option_right": "P"
+    },
+    "type": "sell_to_close",
+    "trade_date": "2026-04-10",
+    "qty": "-2.00000000",
+    "price": "0.20000000",
+    "amount": "38.700000",
+    "fees": "1.300000",
+    "currency": "USD"
+   },
+   {
+    "id": "355636bd-9983-55ea-83e9-16e6ec03d861",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "cae58c51-69f6-58a6-97ac-cc1c739407d5",
+     "ticker": null,
+     "name": "BRD1 Apr 17 2026 95 put",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  260417P00095000",
+     "multiplier": "100.00000000",
+     "strike": "95.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2026-04-17",
+     "option_right": "P"
+    },
+    "type": "sell_to_open",
+    "trade_date": "2026-03-02",
+    "qty": "-2.00000000",
+    "price": "1.80000000",
+    "amount": "358.700000",
+    "fees": "1.300000",
+    "currency": "USD"
+   },
+   {
+    "id": "9cfcd812-b3ce-5542-8cac-a1c8f30b1cb7",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "2d349568-b6ba-59d8-b47c-86414fad7373",
+     "ticker": null,
+     "name": "BRD1 Apr 17 2026 90 put",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  260417P00090000",
+     "multiplier": "100.00000000",
+     "strike": "90.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2026-04-17",
+     "option_right": "P"
+    },
+    "type": "buy_to_open",
+    "trade_date": "2026-03-02",
+    "qty": "2.00000000",
+    "price": "0.90000000",
+    "amount": "-181.300000",
+    "fees": "1.300000",
+    "currency": "USD"
+   },
+   {
+    "id": "34bd3211-6572-5e2a-9c4d-ee2bc5e7c148",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "de778ce7-bad5-5959-9166-dc6527888287",
+     "ticker": "CED1",
+     "name": "Cedar Point Energy",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "buy",
+    "trade_date": "2025-09-02",
+    "qty": "100.00000000",
+    "price": "45.00000000",
+    "amount": "-4500.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "98767f0f-6191-5bce-bcf3-4c396fe564a0",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": null,
+    "type": "deposit",
+    "trade_date": "2025-06-02",
+    "qty": null,
+    "price": null,
+    "amount": "40000.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "d8010481-d812-5090-933a-1ee504309097",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "9259b57a-17a8-529d-a81c-d73dbc2fcd0e",
+     "ticker": "ALD1",
+     "name": "Alder Robotics",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "buy",
+    "trade_date": "2025-06-02",
+    "qty": "50.00000000",
+    "price": "140.00000000",
+    "amount": "-7000.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "1791b653-feff-5f1e-b4f6-4d7b19b6b706",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "c78e40d3-35db-5c88-9740-43a5d99c2c1e",
+     "ticker": "BRY1",
+     "name": "Brynmoor Health",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "buy",
+    "trade_date": "2025-06-02",
+    "qty": "100.00000000",
+    "price": "60.00000000",
+    "amount": "-6000.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "ea0fec0c-6c6e-501a-8f7c-7ccdd376df2e",
+    "account_id": "7bf8d367-60f6-5ea7-87e8-67134e909c6b",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "4e21e47a-fc51-5c4f-897f-461b35ad180d",
+     "ticker": "BRD1",
+     "name": "Demo Broad Market ETF",
+     "asset_type": "etf",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "buy",
+    "trade_date": "2025-06-02",
+    "qty": "120.00000000",
+    "price": "95.00000000",
+    "amount": "-11400.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   }
+  ],
+  "next_cursor": null
+ }
+}

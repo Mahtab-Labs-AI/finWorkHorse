@@ -1,0 +1,865 @@
+{
+ "tree": {
+  "all": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [
+    {
+     "code": "basis_partial",
+     "field": "cost"
+    }
+   ],
+   "node": {
+    "id": "all",
+    "label": "All",
+    "dimension": "portfolio",
+    "value": "28006.700000",
+    "weight_of_parent": "1.0000000000",
+    "weight_of_total": "1.0000000000",
+    "cost": "18781.300000",
+    "unrealized_pnl": "1563.700000",
+    "unrealized_return": "0.0832583474",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [
+     {
+      "code": "basis_partial",
+      "field": "cost"
+     }
+    ],
+    "missing_mark_count": 0,
+    "stale_mark_count": 0
+   },
+   "children": [
+    {
+     "id": "cash",
+     "label": "Cash",
+     "dimension": "asset_class",
+     "value": "6253.700000",
+     "weight_of_parent": "0.2232929977",
+     "weight_of_total": "0.2232929977",
+     "cost": null,
+     "unrealized_pnl": null,
+     "unrealized_return": null,
+     "has_children": false,
+     "mark_quality": null,
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    },
+    {
+     "id": "equity",
+     "label": "Equity",
+     "dimension": "asset_class",
+     "value": "13298.000000",
+     "weight_of_parent": "0.4748149550",
+     "weight_of_total": "0.4748149550",
+     "cost": "10600.000000",
+     "unrealized_pnl": "1290.000000",
+     "unrealized_return": "0.1216981132",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [
+      {
+       "code": "basis_partial",
+       "field": "cost"
+      }
+     ],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    },
+    {
+     "id": "bonds",
+     "label": "Bonds",
+     "dimension": "asset_class",
+     "value": "8230.000000",
+     "weight_of_parent": "0.2938582553",
+     "weight_of_total": "0.2938582553",
+     "cost": "8000.000000",
+     "unrealized_pnl": "230.000000",
+     "unrealized_return": "0.0287500000",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    },
+    {
+     "id": "options",
+     "label": "Options",
+     "dimension": "asset_class",
+     "value": "225.000000",
+     "weight_of_parent": "0.0080337919",
+     "weight_of_total": "0.0080337919",
+     "cost": "181.300000",
+     "unrealized_pnl": "43.700000",
+     "unrealized_return": "0.2410369553",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    }
+   ]
+  },
+  "equity": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [
+    {
+     "code": "basis_partial",
+     "field": "cost"
+    }
+   ],
+   "node": {
+    "id": "equity",
+    "label": "Equity",
+    "dimension": "asset_class",
+    "value": "13298.000000",
+    "weight_of_parent": "0.4748149550",
+    "weight_of_total": "0.4748149550",
+    "cost": "10600.000000",
+    "unrealized_pnl": "1290.000000",
+    "unrealized_return": "0.1216981132",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [
+     {
+      "code": "basis_partial",
+      "field": "cost"
+     }
+    ],
+    "missing_mark_count": 0,
+    "stale_mark_count": 0
+   },
+   "children": [
+    {
+     "id": "equity/international",
+     "label": "International",
+     "dimension": "sector",
+     "value": "8370.000000",
+     "weight_of_parent": "0.6294179576",
+     "weight_of_total": "0.2988570592",
+     "cost": "7500.000000",
+     "unrealized_pnl": "870.000000",
+     "unrealized_return": "0.1160000000",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    },
+    {
+     "id": "equity/health-care",
+     "label": "Health care",
+     "dimension": "sector",
+     "value": "4928.000000",
+     "weight_of_parent": "0.3705820424",
+     "weight_of_total": "0.1759578958",
+     "cost": "3100.000000",
+     "unrealized_pnl": "420.000000",
+     "unrealized_return": "0.1354838710",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [
+      {
+       "code": "basis_partial",
+       "field": "cost"
+      }
+     ],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    }
+   ]
+  },
+  "equity/international": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [],
+   "node": {
+    "id": "equity/international",
+    "label": "International",
+    "dimension": "sector",
+    "value": "8370.000000",
+    "weight_of_parent": "0.6294179576",
+    "weight_of_total": "0.2988570592",
+    "cost": "7500.000000",
+    "unrealized_pnl": "870.000000",
+    "unrealized_return": "0.1160000000",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [],
+    "missing_mark_count": 0,
+    "stale_mark_count": 0
+   },
+   "children": [
+    {
+     "id": "equity/international/wld1",
+     "label": "Demo World ETF",
+     "dimension": "security",
+     "value": "8370.000000",
+     "weight_of_parent": "1.0000000000",
+     "weight_of_total": "0.2988570592",
+     "cost": "7500.000000",
+     "unrealized_pnl": "870.000000",
+     "unrealized_return": "0.1160000000",
+     "has_children": false,
+     "mark_quality": "close",
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    }
+   ]
+  },
+  "bonds": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [],
+   "node": {
+    "id": "bonds",
+    "label": "Bonds",
+    "dimension": "asset_class",
+    "value": "8230.000000",
+    "weight_of_parent": "0.2938582553",
+    "weight_of_total": "0.2938582553",
+    "cost": "8000.000000",
+    "unrealized_pnl": "230.000000",
+    "unrealized_return": "0.0287500000",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [],
+    "missing_mark_count": 0,
+    "stale_mark_count": 0
+   },
+   "children": [
+    {
+     "id": "bonds/government",
+     "label": "Government",
+     "dimension": "sector",
+     "value": "8230.000000",
+     "weight_of_parent": "1.0000000000",
+     "weight_of_total": "0.2938582553",
+     "cost": "8000.000000",
+     "unrealized_pnl": "230.000000",
+     "unrealized_return": "0.0287500000",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    }
+   ]
+  },
+  "bonds/government": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [],
+   "node": {
+    "id": "bonds/government",
+    "label": "Government",
+    "dimension": "sector",
+    "value": "8230.000000",
+    "weight_of_parent": "1.0000000000",
+    "weight_of_total": "0.2938582553",
+    "cost": "8000.000000",
+    "unrealized_pnl": "230.000000",
+    "unrealized_return": "0.0287500000",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [],
+    "missing_mark_count": 0,
+    "stale_mark_count": 0
+   },
+   "children": [
+    {
+     "id": "bonds/government/bnd1",
+     "label": "Demo Bond ETF",
+     "dimension": "security",
+     "value": "8230.000000",
+     "weight_of_parent": "1.0000000000",
+     "weight_of_total": "0.2938582553",
+     "cost": "8000.000000",
+     "unrealized_pnl": "230.000000",
+     "unrealized_return": "0.0287500000",
+     "has_children": false,
+     "mark_quality": "close",
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    }
+   ]
+  },
+  "equity/health-care": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [
+    {
+     "code": "basis_partial",
+     "field": "cost"
+    }
+   ],
+   "node": {
+    "id": "equity/health-care",
+    "label": "Health care",
+    "dimension": "sector",
+    "value": "4928.000000",
+    "weight_of_parent": "0.3705820424",
+    "weight_of_total": "0.1759578958",
+    "cost": "3100.000000",
+    "unrealized_pnl": "420.000000",
+    "unrealized_return": "0.1354838710",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [
+     {
+      "code": "basis_partial",
+      "field": "cost"
+     }
+    ],
+    "missing_mark_count": 0,
+    "stale_mark_count": 0
+   },
+   "children": [
+    {
+     "id": "equity/health-care/bry1",
+     "label": "Brynmoor Health",
+     "dimension": "security",
+     "value": "4928.000000",
+     "weight_of_parent": "1.0000000000",
+     "weight_of_total": "0.1759578958",
+     "cost": "3100.000000",
+     "unrealized_pnl": "420.000000",
+     "unrealized_return": "0.1354838710",
+     "has_children": false,
+     "mark_quality": "close",
+     "flags": [
+      {
+       "code": "basis_partial",
+       "field": "cost"
+      }
+     ],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    }
+   ]
+  },
+  "options": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [],
+   "node": {
+    "id": "options",
+    "label": "Options",
+    "dimension": "asset_class",
+    "value": "225.000000",
+    "weight_of_parent": "0.0080337919",
+    "weight_of_total": "0.0080337919",
+    "cost": "181.300000",
+    "unrealized_pnl": "43.700000",
+    "unrealized_return": "0.2410369553",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [],
+    "missing_mark_count": 0,
+    "stale_mark_count": 0
+   },
+   "children": [
+    {
+     "id": "options/brd1-options",
+     "label": "BRD1 options",
+     "dimension": "sector",
+     "value": "225.000000",
+     "weight_of_parent": "1.0000000000",
+     "weight_of_total": "0.0080337919",
+     "cost": "181.300000",
+     "unrealized_pnl": "43.700000",
+     "unrealized_return": "0.2410369553",
+     "has_children": true,
+     "mark_quality": null,
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    }
+   ]
+  },
+  "options/brd1-options": {
+   "as_of": "2026-11-30",
+   "data_sources": [
+    "demo"
+   ],
+   "currency": "USD",
+   "flags": [],
+   "node": {
+    "id": "options/brd1-options",
+    "label": "BRD1 options",
+    "dimension": "sector",
+    "value": "225.000000",
+    "weight_of_parent": "1.0000000000",
+    "weight_of_total": "0.0080337919",
+    "cost": "181.300000",
+    "unrealized_pnl": "43.700000",
+    "unrealized_return": "0.2410369553",
+    "has_children": true,
+    "mark_quality": null,
+    "flags": [],
+    "missing_mark_count": 0,
+    "stale_mark_count": 0
+   },
+   "children": [
+    {
+     "id": "options/brd1-options/c110",
+     "label": "BRD1 Jan 15 2027 110 call",
+     "dimension": "security",
+     "value": "390.000000",
+     "weight_of_parent": "1.7333333333",
+     "weight_of_total": "0.0139252393",
+     "cost": "300.650000",
+     "unrealized_pnl": "89.350000",
+     "unrealized_return": "0.2971894229",
+     "has_children": false,
+     "mark_quality": "close",
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    },
+    {
+     "id": "options/brd1-options/c115",
+     "label": "BRD1 Jan 15 2027 115 call",
+     "dimension": "security",
+     "value": "-165.000000",
+     "weight_of_parent": "-0.7333333333",
+     "weight_of_total": "-0.0058914474",
+     "cost": "-119.350000",
+     "unrealized_pnl": "-45.650000",
+     "unrealized_return": "-0.3824884793",
+     "has_children": false,
+     "mark_quality": "close",
+     "flags": [],
+     "missing_mark_count": 0,
+     "stale_mark_count": 0
+    }
+   ]
+  }
+ },
+ "lots": {
+  "as_of": "2026-11-30",
+  "data_sources": [
+   "demo"
+  ],
+  "currency": "USD",
+  "flags": [
+   {
+    "code": "basis_unknown",
+    "field": "cost"
+   }
+  ],
+  "items": [
+   {
+    "id": "fea8a4d5-93c1-5bd2-849e-150b0f37838c",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "instrument": {
+     "security_id": "c5f1e735-b7db-54e7-af40-31770df0810b",
+     "ticker": "WLD1",
+     "name": "Demo World ETF",
+     "asset_type": "etf",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "open_txn_id": "014bed9f-4454-5b77-a30d-62b2a8783227",
+    "open_date": "2025-06-02",
+    "qty_open": "150.00000000",
+    "qty_remaining": "150.00000000",
+    "cost_total": "7500.000000",
+    "cost_remaining": "7500.000000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "open",
+    "price": "55.80000000",
+    "price_date": "2026-11-30",
+    "mark_quality": "close",
+    "market_value": "8370.000000",
+    "unrealized_pnl": "870.000000",
+    "unrealized_return": "0.1160000000",
+    "term": "long"
+   },
+   {
+    "id": "39a8a497-cd41-5530-ac95-cba47be8c2e4",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "instrument": {
+     "security_id": "f671a728-4544-5ccd-8930-2398e673c9e9",
+     "ticker": "BND1",
+     "name": "Demo Bond ETF",
+     "asset_type": "etf",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "open_txn_id": "a78b9d17-9081-5a3b-81b3-8f528f646329",
+    "open_date": "2025-06-02",
+    "qty_open": "100.00000000",
+    "qty_remaining": "100.00000000",
+    "cost_total": "8000.000000",
+    "cost_remaining": "8000.000000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "open",
+    "price": "82.30000000",
+    "price_date": "2026-11-30",
+    "mark_quality": "close",
+    "market_value": "8230.000000",
+    "unrealized_pnl": "230.000000",
+    "unrealized_return": "0.0287500000",
+    "term": "long"
+   },
+   {
+    "id": "073b4318-ff92-5d5c-b57e-bfdab677095e",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "instrument": {
+     "security_id": "c78e40d3-35db-5c88-9740-43a5d99c2c1e",
+     "ticker": "BRY1",
+     "name": "Brynmoor Health",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "open_txn_id": "fc7c13fa-2eff-51d5-8447-da417686ca45",
+    "open_date": "2025-06-02",
+    "qty_open": "50.00000000",
+    "qty_remaining": "50.00000000",
+    "cost_total": "3100.000000",
+    "cost_remaining": "3100.000000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "open",
+    "price": "70.40000000",
+    "price_date": "2026-11-30",
+    "mark_quality": "close",
+    "market_value": "3520.000000",
+    "unrealized_pnl": "420.000000",
+    "unrealized_return": "0.1354838710",
+    "term": "long"
+   },
+   {
+    "id": "d050e8f4-1112-512f-9d73-f833c03a3ac7",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "instrument": {
+     "security_id": "c78e40d3-35db-5c88-9740-43a5d99c2c1e",
+     "ticker": "BRY1",
+     "name": "Brynmoor Health",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "open_txn_id": "3c2e54e0-3ff3-570f-a7d3-d67a7a0db869",
+    "open_date": null,
+    "qty_open": "20.00000000",
+    "qty_remaining": "20.00000000",
+    "cost_total": null,
+    "cost_remaining": null,
+    "currency": "USD",
+    "basis_status": "unknown",
+    "status": "open",
+    "price": "70.40000000",
+    "price_date": "2026-11-30",
+    "mark_quality": "close",
+    "market_value": "1408.000000",
+    "unrealized_pnl": null,
+    "unrealized_return": null,
+    "term": null
+   },
+   {
+    "id": "afa646ac-78f0-56b6-b701-775de4b53fc5",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "instrument": {
+     "security_id": "57d6444f-c337-58c4-9860-63c130d86950",
+     "ticker": null,
+     "name": "BRD1 Jan 15 2027 110 call",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  270115C00110000",
+     "multiplier": "100.00000000",
+     "strike": "110.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2027-01-15",
+     "option_right": "C"
+    },
+    "open_txn_id": "e2be60ef-34e9-5625-8129-af37ccfaa517",
+    "open_date": "2026-10-05",
+    "qty_open": "1.00000000",
+    "qty_remaining": "1.00000000",
+    "cost_total": "300.650000",
+    "cost_remaining": "300.650000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "open",
+    "price": "3.90000000",
+    "price_date": "2026-11-30",
+    "mark_quality": "close",
+    "market_value": "390.000000",
+    "unrealized_pnl": "89.350000",
+    "unrealized_return": "0.2971894229",
+    "term": "short"
+   },
+   {
+    "id": "803f29c1-2eb0-5813-89da-de00cfa5668a",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "instrument": {
+     "security_id": "9d52cdc8-9976-5609-8e58-f424557d72fc",
+     "ticker": null,
+     "name": "BRD1 Jan 15 2027 115 call",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  270115C00115000",
+     "multiplier": "100.00000000",
+     "strike": "115.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2027-01-15",
+     "option_right": "C"
+    },
+    "open_txn_id": "876a48b1-5870-5650-a8d1-aa1375bf130e",
+    "open_date": "2026-10-05",
+    "qty_open": "-1.00000000",
+    "qty_remaining": "-1.00000000",
+    "cost_total": "-119.350000",
+    "cost_remaining": "-119.350000",
+    "currency": "USD",
+    "basis_status": "known",
+    "status": "open",
+    "price": "1.65000000",
+    "price_date": "2026-11-30",
+    "mark_quality": "close",
+    "market_value": "-165.000000",
+    "unrealized_pnl": "-45.650000",
+    "unrealized_return": "-0.3824884793",
+    "term": "short"
+   }
+  ],
+  "next_cursor": null
+ },
+ "transactions": {
+  "as_of": "2026-11-30",
+  "data_sources": [
+   "demo"
+  ],
+  "currency": "USD",
+  "flags": [],
+  "items": [
+   {
+    "id": "e2be60ef-34e9-5625-8129-af37ccfaa517",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "57d6444f-c337-58c4-9860-63c130d86950",
+     "ticker": null,
+     "name": "BRD1 Jan 15 2027 110 call",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  270115C00110000",
+     "multiplier": "100.00000000",
+     "strike": "110.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2027-01-15",
+     "option_right": "C"
+    },
+    "type": "buy_to_open",
+    "trade_date": "2026-10-05",
+    "qty": "1.00000000",
+    "price": "3.00000000",
+    "amount": "-300.650000",
+    "fees": "0.650000",
+    "currency": "USD"
+   },
+   {
+    "id": "876a48b1-5870-5650-a8d1-aa1375bf130e",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "9d52cdc8-9976-5609-8e58-f424557d72fc",
+     "ticker": null,
+     "name": "BRD1 Jan 15 2027 115 call",
+     "asset_type": "option",
+     "occ_symbol": "BRD1  270115C00115000",
+     "multiplier": "100.00000000",
+     "strike": "115.00000000",
+     "underlying_ticker": "BRD1",
+     "expiry": "2027-01-15",
+     "option_right": "C"
+    },
+    "type": "sell_to_open",
+    "trade_date": "2026-10-05",
+    "qty": "-1.00000000",
+    "price": "1.20000000",
+    "amount": "119.350000",
+    "fees": "0.650000",
+    "currency": "USD"
+   },
+   {
+    "id": "68b1719c-ab6b-5585-b769-72231dc421d6",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "c78e40d3-35db-5c88-9740-43a5d99c2c1e",
+     "ticker": "BRY1",
+     "name": "Brynmoor Health",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "dividend",
+    "trade_date": "2026-05-15",
+    "qty": null,
+    "price": null,
+    "amount": "35.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "3c2e54e0-3ff3-570f-a7d3-d67a7a0db869",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "c78e40d3-35db-5c88-9740-43a5d99c2c1e",
+     "ticker": "BRY1",
+     "name": "Brynmoor Health",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "transfer_in",
+    "trade_date": "2025-07-01",
+    "qty": "20.00000000",
+    "price": null,
+    "amount": "0.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "d81aac3c-7cad-56e2-810a-a6dd1bf195c3",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "import_batch_id": null,
+    "instrument": null,
+    "type": "deposit",
+    "trade_date": "2025-06-02",
+    "qty": null,
+    "price": null,
+    "amount": "25000.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "014bed9f-4454-5b77-a30d-62b2a8783227",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "c5f1e735-b7db-54e7-af40-31770df0810b",
+     "ticker": "WLD1",
+     "name": "Demo World ETF",
+     "asset_type": "etf",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "buy",
+    "trade_date": "2025-06-02",
+    "qty": "150.00000000",
+    "price": "50.00000000",
+    "amount": "-7500.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "a78b9d17-9081-5a3b-81b3-8f528f646329",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "f671a728-4544-5ccd-8930-2398e673c9e9",
+     "ticker": "BND1",
+     "name": "Demo Bond ETF",
+     "asset_type": "etf",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "buy",
+    "trade_date": "2025-06-02",
+    "qty": "100.00000000",
+    "price": "80.00000000",
+    "amount": "-8000.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   },
+   {
+    "id": "fc7c13fa-2eff-51d5-8447-da417686ca45",
+    "account_id": "8d246a33-4a0a-5576-8f42-2f8b1842421e",
+    "import_batch_id": null,
+    "instrument": {
+     "security_id": "c78e40d3-35db-5c88-9740-43a5d99c2c1e",
+     "ticker": "BRY1",
+     "name": "Brynmoor Health",
+     "asset_type": "stock",
+     "occ_symbol": null,
+     "multiplier": "1.00000000",
+     "strike": null,
+     "underlying_ticker": null,
+     "expiry": null,
+     "option_right": null
+    },
+    "type": "buy",
+    "trade_date": "2025-06-02",
+    "qty": "50.00000000",
+    "price": "62.00000000",
+    "amount": "-3100.000000",
+    "fees": "0.000000",
+    "currency": "USD"
+   }
+  ],
+  "next_cursor": null
+ }
+}
