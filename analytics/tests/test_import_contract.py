@@ -40,6 +40,7 @@ def test_clean_tree_passes(tree: Path) -> None:
             "from analytics.numeric import to_float\n",
             "analytics.lots.bad -> analytics.numeric",
         ),
+        ("analytics/bad.py", "import quantstats_lumi\n", "analytics.bad -> quantstats_lumi"),
         ("api/bad.py", "def f():\n    import pandas\n", "api.bad -> pandas"),
     ],
 )

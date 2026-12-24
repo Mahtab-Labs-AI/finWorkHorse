@@ -49,6 +49,8 @@ class Ratio:
 
 def quantize(value: Decimal, places: int) -> Decimal:
     """Round half-even to a storage scale, whatever the caller's context is."""
+    if not value.is_finite():
+        raise ValueError("value must be finite; a missing value is None")
     with decimal.localcontext(prec=_WIDE):
         return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_EVEN)
 
@@ -80,8 +82,8 @@ def allocate(total: Money, qtys: Sequence[Qty], whole: Qty) -> list[Money]:
     piece that completes `whole` takes the remainder, so a full split sums exactly to `total`. On
     totals of a few millionths, earlier pieces that round up can leave a negative remainder.
     """
-    if whole <= 0 or any(q <= 0 for q in qtys):
-        raise ValueError("quantities must be positive")
+    if not whole.is_finite() or whole <= 0 or any(q <= 0 for q in qtys):
+        raise ValueError("quantities must be positive and finite")
     pieces: list[Money] = []
     with decimal.localcontext(prec=_WIDE):
         remainder, left = quantize_money(total), Decimal(whole)

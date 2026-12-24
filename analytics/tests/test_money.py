@@ -40,7 +40,8 @@ def test_allocation_golden(row: dict[str, str]) -> None:
 
 
 @pytest.mark.parametrize(
-    ("qtys", "whole"), [(["0"], "1"), (["-1"], "1"), (["1", "1"], "1.5"), ([], "0")]
+    ("qtys", "whole"),
+    [(["0"], "1"), (["-1"], "1"), (["1", "1"], "1.5"), ([], "0"), (["1"], "Infinity")],
 )
 def test_allocate_rejects_bad_quantities(qtys: list[str], whole: str) -> None:
     with pytest.raises(ValueError):
@@ -67,6 +68,14 @@ def test_quantize_scales_and_half_even_ties(
         assert str(getattr(result, "value", result)) == expected.format(zeros)
     wide = quantize(Decimal("9" * 20))
     assert str(getattr(wide, "value", wide)) == "9" * 20 + "." + "0" * places
+
+
+@pytest.mark.parametrize("bad", ["NaN", "Infinity"])
+def test_non_finite_money_is_rejected(bad: str) -> None:
+    with pytest.raises(ValueError):
+        money.quantize_money(Decimal(bad))
+    with pytest.raises(ValueError):
+        allocate(Money(Decimal(bad)), [Qty(Decimal(1))], Qty(Decimal(2)))
 
 
 def test_money_plus_ratio_is_a_type_error() -> None:
