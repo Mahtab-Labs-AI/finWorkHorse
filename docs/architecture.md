@@ -242,4 +242,4 @@ These apply to API responses. Money, prices, quantities and ratios are JSON stri
 
 Example: two SPY puts sold to open at 3.00, without fees, give a transaction with quantity −2 and amount +600, and a lot with quantity −2 and cost −600. At a price of 2.00 the lot's market value is −400, so unrealized P&L is −400 − (−600) = +200, a return of 200 / 600 = 33.3%.
 
-**Stored transactions differ.** The lot engine's input keeps `qty` and `amount` positive for `buy` and `sell`, and the type gives the direction (`fixtures/lots/fifo/README.md`). The API converts them. The stored form of types whose direction the name doesn't give, such as `split`, `reorganization` and `other`, is still to be decided in #38.
+**Stored transactions use the same signs** (decided in #38, migration 0008). The lot engine's golden fixtures differ: they keep `qty` and `amount` positive for `buy` and `sell`, and the type gives the direction (`fixtures/lots/fifo/README.md`). The code that loads stored transactions into the engine converts them (#59).

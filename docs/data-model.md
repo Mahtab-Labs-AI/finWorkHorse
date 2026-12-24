@@ -91,12 +91,13 @@ A bond follows the same formula as everything else, dollars = quantity × price 
 
 So the example is worth 10,000 × 0.985 × 1 = $9,850.
 
-- **Accrued interest is its own money field,** never part of the price or the lot cost. It arrives with `transactions`.
+- **Accrued interest is its own money field,** never part of the price or the lot cost: `transactions.accrued_interest`, part of `amount` and with the same sign ([ADR-0013](adr/0013-bond-transactions.md)).
+- **A coupon is an `interest` transaction linked to the bond.** Maturity and calls are `redemption` transactions, which close the lots.
 - **One tested function converts broker quotes.** A percent-of-par price is divided by 100 there and nowhere else, because a missed conversion is a 100x error. At eight decimals the rounding is at most half a cent per $1 million of face value.
 - **The importer checks every bond trade** against the cash amount, allowing for accrued interest and fees. A row that doesn't match waits for review and is never corrected silently.
 - **Until bonds are fully supported, the importer holds bond rows for review** and marks the account incomplete (FR-45). Full support needs sample files from Schwab, IBKR and Fidelity that show each broker's units.
 
-Accrued interest in valuation and returns, coupons and maturity are still to be decided in an ADR. Inflation-linked and mortgage-backed bonds don't fit this formula, because their principal changes.
+How accrued interest enters valuation and returns is still open (ADR-0013). Inflation-linked and mortgage-backed bonds don't fit this formula, because their principal changes.
 
 ### Roles and row-level security
 
