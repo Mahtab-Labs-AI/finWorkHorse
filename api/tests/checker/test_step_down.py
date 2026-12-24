@@ -51,6 +51,12 @@ CHANGES = [
     ),
     ("enum type", "CREATE TYPE public.review_e AS ENUM ('a')", "type review_e added"),
     ("schema grant", "GRANT CREATE ON SCHEMA public TO fwh_app", "schema public changed"),
+    ("schema", "CREATE SCHEMA review_s", "schema review_s added"),
+    (
+        "extension",
+        "CREATE SCHEMA review_s; CREATE EXTENSION btree_gist SCHEMA review_s",
+        "extension btree_gist added",
+    ),
     (
         "default privileges",
         "ALTER DEFAULT PRIVILEGES FOR ROLE fwh_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC",

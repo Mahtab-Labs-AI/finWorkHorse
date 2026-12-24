@@ -27,6 +27,7 @@ OBJECTS = [
         "DROP VIEW public.review_view",
     ),
     ("review_seq", "CREATE SEQUENCE public.review_seq", "DROP SEQUENCE public.review_seq"),
+    ("schema review_schema", "CREATE SCHEMA review_schema", "DROP SCHEMA review_schema"),
     ("review_fn", FUNCTION, "DROP FUNCTION public.review_fn()"),
     (
         "default privileges of fwh_owner",

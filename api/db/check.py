@@ -86,8 +86,10 @@ def password_hashes(conn: psycopg.Connection) -> dict[str, str | None]:
     return {name: hashed for name, hashed in rows}
 
 
-# Anything a migration could leave behind in public, apart from the alembic_version table itself.
-LEFTOVERS = """
+# Schemas that PostgreSQL doesn't make itself; public is also there from the start.
+OWN_SCHEMAS = "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'"
+# Anything a migration could leave behind, apart from the alembic_version table itself.
+LEFTOVERS = f"""
     SELECT CASE c.relkind WHEN 'c' THEN 'type ' ELSE 'relation ' END || c.relname
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f', 'c')
@@ -97,6 +99,8 @@ LEFTOVERS = """
     UNION ALL SELECT 'type ' || t.typname FROM pg_type t
       JOIN pg_namespace n ON n.oid = t.typnamespace
      WHERE n.nspname = 'public' AND t.typrelid = 0 AND t.typelem = 0
+    UNION ALL SELECT 'schema ' || n.nspname FROM pg_namespace n
+     WHERE {OWN_SCHEMAS} AND n.nspname <> 'public'
     UNION ALL SELECT 'extension ' || extname FROM pg_extension WHERE extname <> 'plpgsql'
     UNION ALL SELECT 'default privileges of ' || pg_get_userbyid(defaclrole) FROM pg_default_acl
 """
@@ -314,7 +318,13 @@ CATALOG = {
         f"""
         SELECT n.nspname, pg_get_userbyid(n.nspowner),
                {acl("n.nspacl", "acldefault('n', n.nspowner)")}
-        FROM pg_namespace n WHERE n.nspname = 'public'""",
+        FROM pg_namespace n WHERE {OWN_SCHEMAS}""",
+    ),
+    "extension": (
+        1,
+        """
+        SELECT e.extname, pg_get_userbyid(e.extowner), n.nspname, e.extversion
+        FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace""",
     ),
 }
 Snapshot = dict[str, dict[tuple[object, ...], tuple[object, ...]]]
@@ -376,7 +386,8 @@ def main() -> None:
         alembic(owner, "upgrade", revision)
     run_tests("db", {"TEST_APP_DATABASE_URL": app})  # the db tests only ever see fwh_app
     # The owner URL is built here and never in .env.example, compose or CI configuration.
-    run_tests("owner", {"TEST_OWNER_DATABASE_URL": owner})
+    # The app URL lets a test create shared rows as the owner and then try them as the app.
+    run_tests("owner", {"TEST_OWNER_DATABASE_URL": owner, "TEST_APP_DATABASE_URL": app})
     for revision, parent in reversed(steps):
         step_down(owner, superuser, revision, parent, baselines[revision])
     check_clean(superuser)

@@ -10,6 +10,8 @@ pytestmark = pytest.mark.db
 SHARED = {"alembic_version", "currencies", "securities"}
 # Tenant tables keyed by their own id instead of user_id.
 SELF_KEYED = {"users"}
+# Tables whose user_id is null for public rows (ADR-0009 "Shared + tenant").
+SHARED_TENANT = {"security_identifiers"}
 # Every table the migrations create so far, so a missing migration fails the guard.
 EXPECTED = {
     "users",
@@ -19,6 +21,7 @@ EXPECTED = {
     "account_groups",
     "account_group_members",
     "securities",
+    "security_identifiers",
 }
 # Everything beyond one tenant_isolation policy per tenant table, full DML for fwh_app on those
 # tables and no SECURITY DEFINER function is listed here on purpose (ADR-0012).
@@ -79,6 +82,18 @@ def test_every_table_is_shared_or_under_forced_rls(app_engine: Engine) -> None:
                 f"{name}: row-level security must be enabled, forced and have tenant_isolation"
             )
     assert problems == []
+
+
+def test_only_shared_tenant_tables_allow_a_null_user_id(app_engine: Engine) -> None:
+    with app_engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                SELECT c.relname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+                WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+                  AND a.attname = 'user_id' AND NOT a.attisdropped AND NOT a.attnotnull
+            """)
+        ).scalars()
+        assert set(rows) == SHARED_TENANT
 
 
 def test_no_float_or_money_columns(app_engine: Engine) -> None:
@@ -166,7 +181,10 @@ def test_only_allowlisted_policies_exist(app_engine: Engine) -> None:
         ).all()
     match = {t: ISOLATION.format("id" if t in SELF_KEYED else "user_id") for t in tables}
     expected = {(t, "tenant_isolation", "*", True, "public", match[t], match[t]) for t in tables}
-    assert {tuple(row) for row in rows} == expected | EXTRA_POLICIES
+    public = "(user_id IS NULL)"
+    read = {(t, "shared_read", "r", True, "public", public, None) for t in SHARED_TENANT}
+    write = {(t, "shared_write", "*", True, "fwh_owner", public, public) for t in SHARED_TENANT}
+    assert {tuple(row) for row in rows} == expected | read | write | EXTRA_POLICIES
 
 
 def test_only_allowlisted_functions_are_security_definer(app_engine: Engine) -> None:
