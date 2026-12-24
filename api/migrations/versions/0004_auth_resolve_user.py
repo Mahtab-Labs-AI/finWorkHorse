@@ -80,6 +80,23 @@ CREATE_RESOLVER = rf"""
 """
 
 
+# 0003's uuidv7() with its result type qualified, for the same reason: the id defaults run it as
+# fwh_owner inside the resolver. {} is the type's schema, so the downgrade restores 0003's exactly.
+UUIDV7 = """
+    CREATE OR REPLACE FUNCTION public.uuidv7() RETURNS uuid
+    LANGUAGE sql VOLATILE PARALLEL SAFE SET search_path = ''
+    AS $$
+        SELECT encode(set_bit(set_bit(
+                 overlay(uuid_send(gen_random_uuid())
+                         PLACING substring(
+                           int8send(floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint)
+                           FROM 3)
+                         FROM 1 FOR 6),
+               52, 1), 53, 1), 'hex')::{}uuid
+    $$
+"""
+
+
 def upgrade() -> None:
     for table, name, command, rule in POLICIES:
         op.execute(f"CREATE POLICY {name} ON public.{table} FOR {command} TO fwh_owner {rule}")
@@ -98,6 +115,7 @@ def upgrade() -> None:
         "ALTER TABLE public.user_identities ADD CONSTRAINT user_identities_issuer_https_ck "
         f"CHECK (issuer ~ '{CANONICAL_ISSUER}')"
     )
+    op.execute(UUIDV7.format("pg_catalog."))
     op.execute(CREATE_RESOLVER)
     op.execute(f"REVOKE EXECUTE ON FUNCTION {RESOLVER} FROM PUBLIC")
     op.execute(f"GRANT EXECUTE ON FUNCTION {RESOLVER} TO fwh_app")
@@ -110,6 +128,7 @@ def downgrade() -> None:
     for table in ("users", "user_identities"):
         set_app_grants(table, FULL_DML)
     op.execute(f"DROP FUNCTION {RESOLVER}")
+    op.execute(UUIDV7.format(""))
     op.execute("ALTER TABLE public.user_identities DROP CONSTRAINT user_identities_issuer_https_ck")
     for table, name, _, _ in POLICIES:
         op.execute(f"DROP POLICY {name} ON public.{table}")
