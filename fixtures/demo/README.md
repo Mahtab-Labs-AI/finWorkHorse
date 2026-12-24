@@ -6,8 +6,12 @@ made up, and the digit in each ticker keeps it from matching a real US one. Not 
 - `accounts.csv`, `securities.csv`, `transactions.csv` and `prices.csv` are written by hand.
 - `responses/<scope>.json` is built from them: `all`, `taxable` and `roth`, valued on 2026-11-30.
   Don't edit it; change a CSV and run `uv run python -m fixtures.demo.build`.
-- Each file holds a `lots` page, a `transactions` page and `tree`, one response per `node` that has
-  children, grouped by asset class, sector and security.
+- Each file holds a `lots` page, a `transactions` page, the performance `summary` and `series`, the
+  `allocation` history by asset class, and `tree`, one response per `node` that has children,
+  grouped by asset class, sector and security.
+- The period is 2026-01-01 to 2026-11-30, with one point per month-end, not one per day. Deposits
+  fall on month-ends, so the time-weighted return needs no prices in between.
+- `xirr_annualized` uses the equation proposed in #144. If that is decided differently, rebuild.
 
 `qty` and `amount` are signed as in the API (docs/architecture.md, "Signs and units"), not as in
 `fixtures/lots/fifo/`. `lot` names the lot a row opens or closes, and a sale always closes all of it.
@@ -20,3 +24,6 @@ Prices are not adjusted for the split. An empty price means the last one is carr
 - Closed put spread: received 358.70 - 181.30 = 177.40, paid 101.30 - 38.70 = 62.60, so it made
   114.80 after 5.20 of fees.
 - ALD1: 50 shares for 7000.00, then a 2:1 split: 100 shares, still 7000.00.
+- Taxable day change on 2026-11-30: ALD1 100 x 1.50, BRY1 100 x -0.60, BRD1 160 x 0.60 and the
+  short 105 put 200 x 0.10: 150 - 60 + 96 + 20 = 206.00. The 100 put is stale, so it adds nothing.
+- Taxable realized P&L in the period: 114.80 from the spread and 5200 - 4500 = 700.00 from CED1.

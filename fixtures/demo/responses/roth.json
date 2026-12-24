@@ -1,4 +1,490 @@
 {
+ "summary": {
+  "as_of": "2026-11-30",
+  "data_sources": [
+   "demo"
+  ],
+  "currency": "USD",
+  "flags": [],
+  "period_start": "2026-01-01",
+  "period_end": "2026-11-30",
+  "market_value": "28006.700000",
+  "value_change": "1226.700000",
+  "day_change": "-52.000000",
+  "day_change_date": "2026-11-30",
+  "day_return": "-0.0018532576",
+  "twr": "0.0458065721",
+  "xirr_annualized": "0.0501630488",
+  "total_return_amount": "1226.700000",
+  "unrealized_change": "1191.700000",
+  "realized_pnl": "0.000000",
+  "income": "35.000000",
+  "missing_mark_count": 0,
+  "stale_mark_count": 0
+ },
+ "series": {
+  "as_of": "2026-11-30",
+  "data_sources": [
+   "demo"
+  ],
+  "currency": "USD",
+  "flags": [],
+  "period_start": "2026-01-01",
+  "period_end": "2026-11-30",
+  "series": [
+   {
+    "kind": "node",
+    "id": "all",
+    "label": "All",
+    "points": [
+     {
+      "date": "2026-01-30",
+      "value": "27060.000000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "101.0455563854",
+      "drawdown": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-02-27",
+      "value": "27070.000000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "101.0828976848",
+      "drawdown": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-03-31",
+      "value": "26510.000000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "98.9917849141",
+      "drawdown": "-0.0206871075",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-04-30",
+      "value": "26615.000000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "99.3838685586",
+      "drawdown": "-0.0168082748",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-05-29",
+      "value": "27000.000000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "100.8215085885",
+      "drawdown": "-0.0025858884",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-06-30",
+      "value": "27365.000000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "102.1844660194",
+      "drawdown": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-07-31",
+      "value": "27660.000000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "103.2860343540",
+      "drawdown": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-08-31",
+      "value": "27365.000000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "102.1844660194",
+      "drawdown": "-0.0106652205",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-09-30",
+      "value": "27250.000000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "101.7550410754",
+      "drawdown": "-0.0148228489",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-10-30",
+      "value": "27703.700000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "103.4492158327",
+      "drawdown": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-11-30",
+      "value": "28006.700000",
+      "cumulative_net_contributions": "0.000000",
+      "twr_index": "104.5806572069",
+      "drawdown": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     }
+    ]
+   }
+  ]
+ },
+ "allocation": {
+  "as_of": "2026-11-30",
+  "data_sources": [
+   "demo"
+  ],
+  "currency": "USD",
+  "flags": [],
+  "period_start": "2026-01-01",
+  "period_end": "2026-11-30",
+  "interval": "monthly",
+  "series": [
+   {
+    "id": "cash",
+    "label": "Cash",
+    "points": [
+     {
+      "date": "2026-01-30",
+      "value": "6400.000000",
+      "weight": "0.2365114560",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-02-27",
+      "value": "6400.000000",
+      "weight": "0.2364240857",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-03-31",
+      "value": "6400.000000",
+      "weight": "0.2414183327",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-04-30",
+      "value": "6400.000000",
+      "weight": "0.2404659027",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-05-29",
+      "value": "6435.000000",
+      "weight": "0.2383333333",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-06-30",
+      "value": "6435.000000",
+      "weight": "0.2351543943",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-07-31",
+      "value": "6435.000000",
+      "weight": "0.2326464208",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-08-31",
+      "value": "6435.000000",
+      "weight": "0.2351543943",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-09-30",
+      "value": "6435.000000",
+      "weight": "0.2361467890",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-10-30",
+      "value": "6253.700000",
+      "weight": "0.2257351906",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-11-30",
+      "value": "6253.700000",
+      "weight": "0.2232929977",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     }
+    ]
+   },
+   {
+    "id": "equity",
+    "label": "Equity",
+    "points": [
+     {
+      "date": "2026-01-30",
+      "value": "12535.000000",
+      "weight": "0.4632298596",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-02-27",
+      "value": "12495.000000",
+      "weight": "0.4615810861",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-03-31",
+      "value": "11910.000000",
+      "weight": "0.4492644285",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-04-30",
+      "value": "12065.000000",
+      "weight": "0.4533157994",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-05-29",
+      "value": "12465.000000",
+      "weight": "0.4616666667",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-06-30",
+      "value": "12790.000000",
+      "weight": "0.4673853462",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-07-31",
+      "value": "13065.000000",
+      "weight": "0.4723427332",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-08-31",
+      "value": "12720.000000",
+      "weight": "0.4648273342",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-09-30",
+      "value": "12575.000000",
+      "weight": "0.4614678899",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-10-30",
+      "value": "13080.000000",
+      "weight": "0.4721391006",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-11-30",
+      "value": "13298.000000",
+      "weight": "0.4748149550",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     }
+    ]
+   },
+   {
+    "id": "bonds",
+    "label": "Bonds",
+    "points": [
+     {
+      "date": "2026-01-30",
+      "value": "8125.000000",
+      "weight": "0.3002586844",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-02-27",
+      "value": "8175.000000",
+      "weight": "0.3019948282",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-03-31",
+      "value": "8200.000000",
+      "weight": "0.3093172388",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-04-30",
+      "value": "8150.000000",
+      "weight": "0.3062182980",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-05-29",
+      "value": "8100.000000",
+      "weight": "0.3000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-06-30",
+      "value": "8140.000000",
+      "weight": "0.2974602595",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-07-31",
+      "value": "8160.000000",
+      "weight": "0.2950108460",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-08-31",
+      "value": "8210.000000",
+      "weight": "0.3000182715",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-09-30",
+      "value": "8240.000000",
+      "weight": "0.3023853211",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-10-30",
+      "value": "8200.000000",
+      "weight": "0.2959893444",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-11-30",
+      "value": "8230.000000",
+      "weight": "0.2938582553",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     }
+    ]
+   },
+   {
+    "id": "options",
+    "label": "Options",
+    "points": [
+     {
+      "date": "2026-01-30",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-02-27",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-03-31",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-04-30",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-05-29",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-06-30",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-07-31",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-08-31",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-09-30",
+      "value": "0.000000",
+      "weight": "0.0000000000",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-10-30",
+      "value": "170.000000",
+      "weight": "0.0061363645",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     },
+     {
+      "date": "2026-11-30",
+      "value": "225.000000",
+      "weight": "0.0080337919",
+      "missing_mark_count": 0,
+      "stale_mark_count": 0
+     }
+    ]
+   }
+  ]
+ },
  "tree": {
   "all": {
    "as_of": "2026-11-30",
@@ -471,7 +957,7 @@
   "flags": [
    {
     "code": "basis_unknown",
-    "field": "cost"
+    "field": "cost_total"
    }
   ],
   "items": [

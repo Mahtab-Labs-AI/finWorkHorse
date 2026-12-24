@@ -2,6 +2,7 @@
 
 import csv
 import json
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -10,12 +11,16 @@ import pytest
 from pydantic import BaseModel
 
 from api.schemas.activity import LotPage, TransactionPage
-from api.schemas.holdings import HoldingsTree
+from api.schemas.holdings import AllocationHistory, HoldingsTree
+from api.schemas.performance import PerformanceSeries, PerformanceSummary
 from fixtures.demo import build
 
 DEMO = Path(build.__file__).parent
 SCOPES = ["all", "taxable", "roth"]
 MODELS: dict[str, type[BaseModel]] = {
+    "summary": PerformanceSummary,
+    "series": PerformanceSeries,
+    "allocation": AllocationHistory,
     "lots": LotPage,
     "transactions": TransactionPage,
 }
@@ -73,8 +78,7 @@ def test_lot_values_and_returns_follow_the_sign_rules(scope: str) -> None:
 def test_every_tree_level_adds_up(scope: str) -> None:
     data = load(scope)
     for tree in data["tree"].values():
-        node: dict[str, Any] = tree["node"]
-        children: list[dict[str, Any]] = tree["children"]
+        node, children = tree["node"], tree["children"]
         for field in ("value", "cost", "unrealized_pnl", "weight_of_total"):
             assert abs(total(children, field) - Decimal(node[field])) < ROUNDING, field
         shares = [child["weight_of_parent"] for child in children]
@@ -85,13 +89,43 @@ def test_every_tree_level_adds_up(scope: str) -> None:
             assert "denominator_not_positive" in {f["code"] for f in children[0]["flags"]}
         assert {c["id"] for c in children if c["has_children"]} <= data["tree"].keys()
 
+    root = data["tree"]["all"]["node"]
+    last = data["series"]["series"][0]["points"][-1]
+    bands = [band["points"][-1] for band in data["allocation"]["series"]]
+    assert root["value"] == data["summary"]["market_value"] == last["value"]
+    assert total(bands, "value") == Decimal(root["value"])
+    assert abs(total(bands, "weight") - 1) < ROUNDING
+
 
 @pytest.mark.parametrize("scope", SCOPES)
-def test_cash_is_the_sum_of_the_transactions(scope: str) -> None:
+def test_cash_and_returns_follow_from_the_transactions(scope: str) -> None:
+    data = load(scope)
     booked = [row for row in rows("transactions") if scope in ("all", row["account"])]
-    cash = next(c for c in load(scope)["tree"]["all"]["children"] if c["id"] == "cash")
+    cash = next(c for c in data["tree"]["all"]["children"] if c["id"] == "cash")
+    summary = data["summary"]
+    deposits = [
+        row for row in booked if row["type"] == "deposit" and row["date"] >= summary["period_start"]
+    ]
+    gain = Decimal(summary["value_change"]) - total(deposits, "amount")
 
     assert Decimal(cash["value"]) == total(booked, "amount")
+    assert Decimal(summary["total_return_amount"]) == gain
+    parts = [Decimal(summary[k]) for k in ("unrealized_change", "realized_pnl", "income")]
+    assert sum(parts) == gain
+
+
+@pytest.mark.parametrize("scope", SCOPES)
+def test_the_return_index_leaves_out_deposits(scope: str) -> None:
+    data = load(scope)
+    summary = data["summary"]
+    value = Decimal(summary["market_value"]) - Decimal(summary["value_change"])
+    paid_in, index = Decimal(0), Decimal(100)
+    for point in data["series"]["series"][0]["points"]:
+        flow = Decimal(point["cumulative_net_contributions"]) - paid_in
+        index *= (Decimal(point["value"]) - flow) / value
+        paid_in, value = paid_in + flow, Decimal(point["value"])
+        assert abs(index - Decimal(point["twr_index"])) < ROUNDING
+    assert abs(index / 100 - 1 - Decimal(summary["twr"])) < ROUNDING
 
 
 @pytest.mark.parametrize("scope", SCOPES)
@@ -112,10 +146,50 @@ def test_every_lot_points_to_the_transaction_that_opened_it(scope: str) -> None:
     assert {lot["open_txn_id"] for lot in data["lots"]["items"]} <= set(ids)
 
 
+@pytest.mark.parametrize("scope", SCOPES)
+def test_every_flag_names_a_field_of_what_it_describes(scope: str) -> None:
+    data = load(scope)
+    trees = data["tree"].values()
+    described = [(data["summary"], data["summary"]), (data["lots"], data["lots"]["items"][0])]
+    described += [(tree, tree["node"]) for tree in trees]
+    described += [(child, child) for tree in trees for child in tree["children"]]
+
+    for flagged, fields in described:
+        assert {flag["field"] for flag in flagged["flags"]} <= fields.keys()
+
+
+def test_a_stale_price_is_flagged_on_every_figure_it_affects() -> None:
+    exact = {"realized_pnl", "income"}
+    figures = {
+        *("market_value", "value_change", "day_change", "day_return", "twr", "xirr_annualized"),
+        *("total_return_amount", "unrealized_change"),
+    }
+
+    for scope, expected in {"all": figures, "taxable": figures, "roth": set()}.items():
+        flags = load(scope)["summary"]["flags"]
+        assert {flag["field"] for flag in flags if flag["code"] == "price_stale"} == expected
+        assert not {flag["field"] for flag in flags} & exact
+
+
+@pytest.mark.parametrize("scope", SCOPES)
+def test_xirr_grows_the_opening_value_and_deposits_to_the_closing_value(scope: str) -> None:
+    summary = load(scope)["summary"]
+    closing, end = Decimal(summary["market_value"]), date.fromisoformat(summary["period_end"])
+    flows = [("2025-12-31", closing - Decimal(summary["value_change"]))]
+    if scope != "roth":
+        flows.append(("2026-04-30", Decimal(5000)))
+    grown = Decimal(0)
+    for day, amount in flows:
+        years = Decimal((end - date.fromisoformat(day)).days) / 365
+        grown += amount * (1 + Decimal(summary["xirr_annualized"])) ** years
+
+    assert abs(grown - closing) < Decimal("0.0001")
+
+
 def test_the_accounts_add_up_to_the_whole() -> None:
-    for field in ("value", "cost", "unrealized_pnl"):
-        parts = [load(scope)["tree"]["all"]["node"] for scope in ("taxable", "roth")]
-        assert total(parts, field) == Decimal(load("all")["tree"]["all"]["node"][field]), field
+    for field in ("market_value", "total_return_amount", "realized_pnl", "income", "day_change"):
+        parts = [load(scope)["summary"] for scope in ("taxable", "roth")]
+        assert total(parts, field) == Decimal(load("all")["summary"][field]), field
 
 
 def test_it_contains_what_story_44_asks_for() -> None:
@@ -133,11 +207,12 @@ def test_it_contains_what_story_44_asks_for() -> None:
 
 
 def test_results_worked_out_by_hand_in_the_readme() -> None:
-    spread = [row for row in rows("transactions") if row["ticker"] in ("P95A", "P90A")]
+    summary = load("taxable")["summary"]
     split = next(
         lot for lot in load("taxable")["lots"]["items"] if lot["instrument"]["ticker"] == "ALD1"
     )
 
-    assert total(spread, "amount") == Decimal("114.80")
+    assert summary["day_change"] == "206.000000"
+    assert summary["realized_pnl"] == "814.800000"  # spread 114.80 + CED1 700.00
     assert [split[k] for k in ("qty_open", "qty_remaining")] == ["100.00000000"] * 2
     assert split["cost_total"] == "7000.000000"
