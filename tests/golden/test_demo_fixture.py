@@ -115,14 +115,18 @@ def test_cash_and_returns_follow_from_the_transactions(scope: str) -> None:
 
 
 @pytest.mark.parametrize("scope", SCOPES)
-def test_the_return_index_leaves_out_deposits(scope: str) -> None:
+def test_the_return_index_counts_a_deposit_at_the_start_of_its_day(scope: str) -> None:
     data = load(scope)
     summary = data["summary"]
     value = Decimal(summary["market_value"]) - Decimal(summary["value_change"])
     paid_in, index = Decimal(0), Decimal(100)
     for point in data["series"]["series"][0]["points"]:
         flow = Decimal(point["cumulative_net_contributions"]) - paid_in
-        index *= (Decimal(point["value"]) - flow) / value
+        if flow:  # The value the day before splits the month at the deposit.
+            assert point["date"] == "2026-04-30"
+            before = build._value(scope, "2026-04-29")
+            index, value = index * before / value, before
+        index *= Decimal(point["value"]) / (value + flow)
         paid_in, value = paid_in + flow, Decimal(point["value"])
         assert abs(index - Decimal(point["twr_index"])) < ROUNDING
     assert abs(index / 100 - 1 - Decimal(summary["twr"])) < ROUNDING
@@ -204,6 +208,13 @@ def test_it_contains_what_story_44_asks_for() -> None:
     assert {o["status"] for o in options} == {"open", "closed"}
     assert "stale" in {lot["mark_quality"] for lot in lots}
     assert "unknown" in {lot["basis_status"] for lot in lots}
+
+
+def test_the_deposit_day_worked_out_by_hand_in_the_readme() -> None:
+    april = load("taxable")["series"]["series"][0]["points"][3]
+
+    assert april["date"] == "2026-04-30"
+    assert Decimal(april["value"]) - build._value("taxable", "2026-04-29") == 5000 + 142
 
 
 def test_results_worked_out_by_hand_in_the_readme() -> None:

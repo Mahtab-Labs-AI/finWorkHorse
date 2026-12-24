@@ -6,21 +6,40 @@
 
 Every metric is computed from one daily valuation series per node (portfolio, account, group, asset, lot), so the same code serves every level of the drill-down.
 
-**Daily valuation.** For each day d and node: market value MV(d) = Σ open-lot quantity × close price; external flow CF(d) = deposits − withdrawals (at portfolio/account level) or buys − sells (at group/asset level, where money moving between assets is a flow for that slice).
+**Daily valuation.** For each day d and node: market value MV(d) = Σ open-lot quantity × close price × multiplier, plus the cash balance for a node that holds cash (the portfolio, an account, the cash holding); external flow CF(d) = in(d) − out(d), the money or securities that cross the node's boundary that day.
 
-**Time-weighted return** (manager skill, removes the effect of deposit timing). Daily sub-period return, then chain-linked:
+| Node | Money in | Money out |
+| --- | --- | --- |
+| Portfolio, account | Deposits | Withdrawals |
+| Asset, or a group without cash | Buys | Sells, and income |
+| Cash holding | Deposits, and sells and income from assets | Withdrawals, buys, and dividends owed on short positions |
+
+- **Income** is dividends and interest after withholding tax. It leaves an asset for cash, so it is a flow for the asset but not for the account, which holds the cash. A dividend owed on a short position is negative income. Interest on the cash balance is the cash holding's own return, not a flow into it.
+- **Securities transferred in or out** count at market value on that day. The part of their gain from before the transfer is open (#171).
+- `valuation_daily` therefore needs money in and money out as separate columns, not one net figure (#69).
+- **Open:** whether a dividend counts from its ex-date or its pay date.
+- **Open (#71):** a swap inside a group on one day. Counting the sale and the purchase in full makes the base too large: 100 moved from A to B, with B ending at 110, gives 5%, not 10%.
+
+**Time-weighted return** (manager skill, removes the effect of deposit timing). Money in counts at the start of the day and money out at the end. Daily sub-period return, then chain-linked:
 
 ```latex
-r_d = \frac{MV_d - CF_d}{MV_{d-1}} - 1 \qquad TWR_{[a,b]} = \prod_{d=a}^{b}(1 + r_d) - 1
+r_d = \frac{MV_d + out_d}{MV_{d-1} + in_d} - 1 \qquad TWR_{[a,b]} = \prod_{d=a}^{b}(1 + r_d) - 1
 ```
+
+At every level this is a total return, so it compares fairly with the benchmarks below. Counting all flows at the end of the day would divide by zero on a first purchase, and would show −110% for holding 100, buying 1,000 and ending at 990; this gives −10%. The cost: a large deposit late in the day dilutes that day's return.
+
+- **No position and no flows that day:** r = 0, so a holding bought or sold within the period still has a return.
+- **MV(d−1) negative (a net short position), or MV(d−1) + in(d) not above zero:** r is null, and so is the TWR of any period containing that day, with a flag. The $ return is still shown. Example: a short worth −1,000 bought back for 1,010 lost 10, but the formula would give −100%.
 
 **Money-weighted return** (investor's actual experience). XIRR: the rate r that solves
 
 ```latex
-\sum_i \frac{CF_i}{(1+r)^{t_i/365}} + \frac{MV_{end}}{(1+r)^{T/365}} - MV_{start} = 0
+MV_{start} + \sum_i \frac{CF_i}{(1+r)^{t_i/365}} - \frac{MV_{end}}{(1+r)^{T/365}} = 0
 ```
 
-**$ return** = MV(end) − MV(start) − net flows + income. Split into unrealized (open lots), realized (closed lots), and income (dividends, interest).
+Check: start 100, deposit 100, end 200 earns nothing, and r = 0 solves it. When the rate shouldn't be shown as is, such as for a period under a year, is open (#172).
+
+**$ return** = MV(end) − MV(start) − ΣCF. Nothing is added for income: an account already holds it as cash, and for an asset it is in CF. Example: a stock goes from 1,000 to 1,010 and pays a dividend of 20, and 100 is deposited. The account gains 30 (1,130 − 1,000 − 100) and so does the stock (1,010 − 1,000 + 20). Split into the change in unrealized P&L (open lots), realized (closed lots), and income (dividends, interest). Account fees and margin interest still need a line of their own (#170).
 
 **Lot engine.** Sells match open lots by the account's method. Realized P&L per closed lot = proceeds − adjusted cost basis; holding period > 1 year = long term. Splits rescale qty and per-share cost, total cost unchanged. Wash-sale adjustment is a v2 item.
 
