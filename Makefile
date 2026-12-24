@@ -1,6 +1,6 @@
 # Local development commands. See AGENTS.md "Commands".
 .DEFAULT_GOAL := help
-.PHONY: help dev down logs clean test test-python test-web lint lint-python lint-web build-web db-migrate migrations-check
+.PHONY: help dev down logs clean test test-python test-web golden lint lint-python lint-web build-web db-migrate migrations-check
 
 COMPOSE := docker compose
 
@@ -33,6 +33,10 @@ test-python: ## pytest
 
 test-web: ## vitest
 	cd web && pnpm test
+
+# The FIFO cases are marked xfail until the lot engine lands (#59); --runxfail shows the failures.
+golden: ## golden-file tests; the FIFO cases fail until #59
+	uv run pytest tests/golden --runxfail -vv
 
 lint: lint-python lint-web ## ruff, mypy, eslint and tsc
 
