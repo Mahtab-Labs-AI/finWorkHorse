@@ -11,10 +11,13 @@ COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web ./
 RUN pnpm exec vite build
+# Docker keeps the checkout's file modes, and the tests don't run as root: a private checkout must stay readable.
+RUN find . -name node_modules -prune -o -exec chmod a+rX {} +
 
 FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble
 # The image's default sans-serif has no bold, which would hide font weight changes. Liberation Sans has one.
 COPY infra/docker/visual-fonts.conf /etc/fonts/local.conf
+RUN chmod a+r /etc/fonts/local.conf
 WORKDIR /app/web
 COPY --from=build /app/web ./
 # The container runs as the caller's user, which has no home folder in the image.
