@@ -99,7 +99,7 @@ def test_a_cannot_update_or_delete_bs_rows(
 def test_a_membership_needs_two_parents_of_the_same_user(
     app_engine: Engine, a_and_b: tuple[Holder, Holder], parent: str, whose: str
 ) -> None:
-    # The same error for both cases, so it never reveals that another user's row exists.
+    # One foreign parent gives the same error whether it is another user's or doesn't exist.
     a, b = a_and_b
     with app_engine.connect() as conn:
         set_current_user(conn, a.user_id)
