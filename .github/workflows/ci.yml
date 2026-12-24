@@ -58,6 +58,15 @@ jobs:
       - run: make test-web
       # The full Vite and Tailwind build, which lint, tsc and Vitest (css: false) don't cover.
       - run: make build-web
+      # Screenshots against web/visual/screens/. On failure, the artifact has the expected, actual and diff images.
+      - id: visual
+        run: make test-visual
+      - if: failure() && steps.visual.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshot-differences
+          path: web/visual/results
+          retention-days: 7
 
   compose-smoke:
     name: compose-smoke

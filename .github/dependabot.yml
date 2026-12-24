@@ -21,6 +21,10 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
     groups:
+      # First, so it wins over "web": a new browser can change the reference screenshots
+      # (make update-visual), which should not hold up the other updates.
+      playwright:
+        patterns: ["@playwright/test"]
       web:
         patterns: ["*"]
         update-types: ["minor", "patch"]

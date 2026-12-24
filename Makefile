@@ -1,6 +1,6 @@
 # Local development commands. See AGENTS.md "Commands".
 .DEFAULT_GOAL := help
-.PHONY: help dev down logs clean test test-python test-web golden lint lint-python lint-web build-web db-migrate migrations-check
+.PHONY: help dev down logs clean test test-python test-web test-visual update-visual golden lint lint-python lint-web build-web db-migrate migrations-check
 
 COMPOSE := docker compose
 
@@ -33,6 +33,21 @@ test-python: ## pytest
 
 test-web: ## vitest
 	cd web && pnpm test
+
+# Runs in Playwright's image, so every machine has the same browser and fonts. The image tag comes from
+# web/package.json. Runs as the calling user, so new images are not owned by root. No network.
+PLAYWRIGHT_VERSION = $(shell sed -n 's/.*"@playwright\/test": "\(.*\)".*/\1/p' web/package.json)
+VISUAL = mkdir -p web/visual/results && \
+	docker build --quiet --platform linux/amd64 --build-arg PLAYWRIGHT_VERSION=$(PLAYWRIGHT_VERSION) \
+		--file infra/docker/visual.Dockerfile --tag finworkhorse-visual . && \
+	docker run --rm --init --ipc=host --network none --platform linux/amd64 --user "$$(id -u):$$(id -g)" \
+		--volume "$(CURDIR)/web/visual:/app/web/visual" finworkhorse-visual
+
+test-visual: ## compare screenshots of the web app with web/visual/screens/ (needs only Docker)
+	$(VISUAL)
+
+update-visual: ## rewrite the reference screenshots after an intended visual change
+	$(VISUAL) --update-snapshots=all
 
 # The FIFO cases are marked xfail until the lot engine lands (#59); --runxfail shows the failures.
 golden: ## golden-file tests; the FIFO cases fail until #59

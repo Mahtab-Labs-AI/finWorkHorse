@@ -10,6 +10,8 @@
 .ruff_cache
 **/node_modules
 web/dist
+# Mounted when the screenshots run.
+web/visual
 *.tsbuildinfo
 # Secrets at any depth (web/.env.local too), as in .gitignore.
 **/.env
