@@ -34,6 +34,7 @@ TransactionType = Literal[
     "transfer_out",
     "split",
     "return_of_capital",
+    "redemption",
     "reorganization",
     "other",
 ]
