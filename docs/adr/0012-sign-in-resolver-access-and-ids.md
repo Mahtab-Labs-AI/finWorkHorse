@@ -21,7 +21,7 @@ ADR-0007 resolves a sign-in with `auth_resolve_user(issuer, subject, email)`: a 
      - `auth_resolver_update` (`FOR UPDATE USING (true) WITH CHECK (true)`) on `user_identities` only. The resolver never updates `users`.
    - **Why it works.** Inside the `SECURITY DEFINER` function, `current_user` is `fwh_owner`, so these policies apply. When `fwh_app` queries directly, only `tenant_isolation` does.
    - **Why it's safe.** `fwh_owner` already owns the tables and could turn RLS off, so this gives it nothing new. `fwh_app` belongs to no role.
-   - **The guard test** allowlists every policy by table, name, command, permissive flag and roles. It allowlists `public.auth_resolve_user(text, text, text)` as the only `SECURITY DEFINER` function.
+   - **The guard test** allowlists every policy by table, name, command, permissive flag, roles and expressions, and every grant to `fwh_app` or PUBLIC on a relation, a function or the `public` schema. It allowlists `public.auth_resolve_user(text, text, text)` as the only `SECURITY DEFINER` function.
 2. **`auth_resolve_user(issuer text, subject text, email text) RETURNS uuid`** is `LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''`, with every user object schema-qualified. Its steps:
    1. **Validate.** It raises if:
       - `issuer` is null or doesn't match `^https://\S+$`;
@@ -82,7 +82,7 @@ One schema PR is open at a time:
 | Part | Migration | Scope | Issue line |
 | --- | --- | --- | --- |
 | 2a | 0003 | Decisions 5 to 7, in two PRs: the step-down check first, then 0003 with the `owner` pass | `Refs #37` |
-| 2b | 0004 | Decisions 1 to 4 | `Refs #37` |
+| 2b | 0004 | Decisions 1 to 4, in two PRs: the test preparation first (no migration), then 0004 | `Refs #37` |
 | 2c | 0005 | `currencies` and the account tables | `Closes #37` |
 
 ## Consequences

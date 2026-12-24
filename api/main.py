@@ -4,10 +4,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 
+from api.auth.config import lifespan
 from api.schemas.common import NotImplementedYet, PortfolioFilters, refuse_repeated_filters
 from api.schemas.performance import PerformanceSeries, PerformanceSummary, SeriesFilters
 
-app = FastAPI(title="finWorkHorse API")
+app = FastAPI(title="finWorkHorse API", lifespan=lifespan)
 
 # Stubs that publish the contract the web client is generated from (#44). They hold no data; each
 # is replaced when its endpoint is built.
