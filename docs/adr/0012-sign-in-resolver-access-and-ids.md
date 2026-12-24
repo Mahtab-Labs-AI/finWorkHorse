@@ -64,6 +64,11 @@ ADR-0007 resolves a sign-in with `auth_resolve_user(issuer, subject, email)`: a 
    - **What the snapshot holds:** relation, column and function ACLs, column defaults, constraints, indexes, and policies with their command, permissive flag, roles and expressions. It also holds function definitions, owners and settings, and `pg_default_acl` with its schema. Rows are keyed by stable names, never OIDs.
    - **Leftovers.** `pg_default_acl` is added to the leftover check.
    - **The `owner` pass.** A new `owner` test pass runs as `fwh_owner`. Its URL is built inside the checker and never appears in `.env.example`, compose or CI configuration, so the app can never start as `fwh_owner`.
+8. **Functions look for types in `pg_catalog` first** (*added with migration 0010, #142*).
+   - **The rule.** Every function in `public` has `SET search_path = pg_catalog, pg_temp`. This replaces the empty path in decisions 2 and 5. PostgreSQL searches `pg_temp` first for types unless the path names it, so under an empty path one forgotten `pg_catalog.` lets a caller's temporary type run its code as `fwh_owner`. Named last, `pg_temp` can't shadow a built-in type.
+   - **What stays.** Objects in `public` are still written with their schema, because `public` isn't on the path. The two functions also keep their qualified types.
+   - **The second layer.** The bootstrap revokes `TEMPORARY` on the database (ADR-0011), so `fwh_app` can't create a temporary type at all.
+   - **The guard test** fails for a function without exactly this path.
 
 ## Security boundary
 

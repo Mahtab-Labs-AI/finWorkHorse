@@ -59,10 +59,17 @@ def client(database: Engine) -> TestClient:
     @app.post("/commit-fails")
     def commit_fails(conn: TenantConnection) -> str:
         # A deferred constraint is checked only at commit, after the handler has returned.
+        conn.execute(text("SET CONSTRAINTS transactions_account_id_trade_date_seq_uq DEFERRED"))
         conn.execute(
-            text("CREATE TEMPORARY TABLE late (n int UNIQUE DEFERRABLE INITIALLY DEFERRED)")
+            text("""
+                WITH account AS (INSERT INTO accounts (user_id, name, broker, type)
+                                 SELECT id, 'Main', 'X', 'ira' FROM users RETURNING id, user_id)
+                INSERT INTO transactions
+                       (user_id, account_id, type, trade_date, seq, amount, row_hash)
+                SELECT user_id, id, 'deposit', '2026-01-02', 1, 1, hash
+                FROM account, unnest(ARRAY['first', 'second']) AS hash
+            """)
         )
-        conn.execute(text("INSERT INTO late VALUES (1), (1)"))
         return "saved"
 
     @app.post("/caught-error")

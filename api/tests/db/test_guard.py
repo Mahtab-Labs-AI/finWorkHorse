@@ -174,7 +174,9 @@ def test_no_function_is_executable_by_public(app_engine: Engine) -> None:
     assert rows == []
 
 
-def test_every_function_pins_an_empty_search_path(app_engine: Engine) -> None:
+def test_every_function_searches_temporary_types_last(app_engine: Engine) -> None:
+    # An unnamed pg_temp is searched first for types, even with an empty path, so a caller's
+    # temporary type could run its code as fwh_owner (ADR-0012 decision 8).
     with app_engine.connect() as conn:
         rows = conn.execute(
             text("""
@@ -183,7 +185,8 @@ def test_every_function_pins_an_empty_search_path(app_engine: Engine) -> None:
             """)
         ).all()
     assert rows, "uuidv7() should exist"
-    assert [name for name, config in rows if 'search_path=""' not in (config or [])] == []
+    pinned = "search_path=pg_catalog, pg_temp"
+    assert [name for name, config in rows if pinned not in (config or [])] == []
 
 
 def test_only_allowlisted_policies_exist(app_engine: Engine) -> None:

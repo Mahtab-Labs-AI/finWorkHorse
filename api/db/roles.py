@@ -116,6 +116,13 @@ def bootstrap(conn: psycopg.Connection, passwords: Mapping[str, str]) -> list[st
             sql.Identifier(conn.info.dbname), owner, app
         )
     )
+    # PUBLIC has this by default. Nothing here needs temporary objects, and a temporary type could
+    # shadow a real one inside a function that runs as fwh_owner (#142).
+    conn.execute(
+        sql.SQL("REVOKE TEMPORARY ON DATABASE {} FROM PUBLIC, {}, {}").format(
+            sql.Identifier(conn.info.dbname), owner, app
+        )
+    )
     # For the schema that migrations install extensions in (0007).
     conn.execute(
         sql.SQL("GRANT CREATE ON DATABASE {} TO {}").format(sql.Identifier(conn.info.dbname), owner)
