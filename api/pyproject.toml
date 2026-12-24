@@ -8,6 +8,7 @@ dependencies = [
     "fastapi>=0.165.0",
     "finworkhorse-analytics",
     "psycopg[binary]>=3.3.9",
+    "pyjwt[crypto]>=2.15.1",
     "sqlalchemy>=2.1.9",
     "uvicorn>=0.55.0",
 ]
