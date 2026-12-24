@@ -1,4 +1,5 @@
-"""Schema guard rail (ADR-0009 rule 12): forced row-level security, user_id, no float columns."""
+"""Schema guard rail (ADR-0009 rule 12, ADR-0012): forced row-level security, user_id, no float
+columns, id defaults, and allowlists of policies, SECURITY DEFINER functions and grants."""
 
 import pytest
 from sqlalchemy import Engine, text
@@ -11,6 +12,24 @@ SHARED = {"alembic_version"}
 SELF_KEYED = {"users"}
 # Every table the migrations create so far, so a missing migration fails the guard.
 EXPECTED = {"users", "user_identities"}
+# Everything beyond one tenant_isolation policy per tenant table, full DML for fwh_app on those
+# tables and no SECURITY DEFINER function is listed here on purpose (ADR-0012).
+# (table, policy, command, permissive, roles, USING, WITH CHECK)
+EXTRA_POLICIES: set[tuple[str, str, str, bool, str, str | None, str | None]] = set()
+SECURITY_DEFINERS: set[str] = set()  # "public.name(argument types)"
+FULL_DML = {"SELECT", "INSERT", "UPDATE", "DELETE"}
+GRANTS: dict[str, set[str]] = {}  # an empty set means fwh_app has no access
+# On functions and the schema itself, PUBLIC's default USAGE included.
+OTHER_GRANTS = {
+    ("function uuidv7()", "EXECUTE"),
+    ("schema public", "USAGE"),
+    ("schema public", "PUBLIC USAGE"),
+}
+ISOLATION = "({} = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid)"
+TENANT_TABLES = """
+    SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relname <> ALL(:shared)
+"""
 
 
 def test_every_table_is_shared_or_under_forced_rls(app_engine: Engine) -> None:
@@ -109,3 +128,78 @@ def test_every_function_pins_an_empty_search_path(app_engine: Engine) -> None:
         ).all()
     assert rows, "uuidv7() should exist"
     assert [name for name, config in rows if 'search_path=""' not in (config or [])] == []
+
+
+def test_only_allowlisted_policies_exist(app_engine: Engine) -> None:
+    with app_engine.connect() as conn:
+        tables = conn.execute(text(TENANT_TABLES), {"shared": list(SHARED)}).scalars().all()
+        rows = conn.execute(
+            text("""
+                SELECT c.relname, p.polname, p.polcmd::text, p.polpermissive,
+                       array_to_string(ARRAY(
+                           SELECT CASE r WHEN 0 THEN 'public' ELSE pg_get_userbyid(r) END
+                           FROM unnest(p.polroles) r ORDER BY 1), ' '),
+                       pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid)
+                FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+            """)
+        ).all()
+    match = {t: ISOLATION.format("id" if t in SELF_KEYED else "user_id") for t in tables}
+    expected = {(t, "tenant_isolation", "*", True, "public", match[t], match[t]) for t in tables}
+    assert {tuple(row) for row in rows} == expected | EXTRA_POLICIES
+
+
+def test_only_allowlisted_functions_are_security_definer(app_engine: Engine) -> None:
+    with app_engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                SELECT n.nspname || '.' || p.proname || '('
+                       || oidvectortypes(p.proargtypes) || ')'
+                FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+            """)
+        ).scalars()
+        assert set(rows) == SECURITY_DEFINERS
+
+
+def test_only_the_expected_grants_exist(app_engine: Engine) -> None:
+    # Every relation, so a view (which reads its tables as its owner) or a Shared table needs an
+    # entry in GRANTS. A column grant reads "UPDATE (settings)".
+    with app_engine.connect() as conn:
+        tenant = conn.execute(text(TENANT_TABLES), {"shared": list(SHARED)}).scalars().all()
+        rows = conn.execute(
+            text("""
+                WITH relation AS (SELECT * FROM pg_class WHERE relnamespace = 'public'::regnamespace
+                                  AND relkind IN ('r', 'p', 'v', 'm', 'f', 'S')),
+                acl AS (SELECT relname, '' AS col, relacl AS acl FROM relation UNION ALL
+                        SELECT relname, ' (' || attname || ')', attacl
+                        FROM relation JOIN pg_attribute ON attrelid = relation.oid
+                        WHERE NOT attisdropped)
+                SELECT relname, CASE grantee WHEN 0 THEN 'PUBLIC ' ELSE '' END || privilege_type
+                       || col || CASE WHEN is_grantable THEN ' WITH GRANT OPTION' ELSE '' END
+                FROM acl, aclexplode(acl) WHERE grantee IN (0, 'fwh_app'::regrole)
+            """)
+        ).all()
+    expected = dict.fromkeys(tenant, FULL_DML) | GRANTS
+    grants: dict[str, set[str]] = {relation: set() for relation in expected}
+    for relation, privilege in rows:
+        grants.setdefault(relation, set()).add(privilege)
+    assert grants == expected
+
+
+def test_only_the_expected_function_and_schema_grants_exist(app_engine: Engine) -> None:
+    # A null ACL is PostgreSQL's built-in default, which gives PUBLIC EXECUTE on a function.
+    with app_engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                WITH acl AS (
+                    SELECT 'function ' || oid::regprocedure AS object,
+                           coalesce(proacl, acldefault('f', proowner)) AS acl
+                    FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+                    UNION ALL SELECT 'schema ' || nspname, nspacl
+                    FROM pg_namespace WHERE nspname = 'public')
+                SELECT object, CASE grantee WHEN 0 THEN 'PUBLIC ' ELSE '' END || privilege_type
+                       || CASE WHEN is_grantable THEN ' WITH GRANT OPTION' ELSE '' END
+                FROM acl, aclexplode(acl) WHERE grantee IN (0, 'fwh_app'::regrole)
+            """)
+        ).all()
+    assert {tuple(row) for row in rows} == OTHER_GRANTS
