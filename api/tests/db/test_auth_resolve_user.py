@@ -137,6 +137,7 @@ def test_a_callers_temporary_type_is_never_used(app_engine: Engine, name: str) -
     # Its CHECK would run the caller's code as fwh_owner, in the resolver or in uuidv7(), which the
     # id defaults call. This one refuses every value, so using it at all fails the sign-in.
     claims = unique_claims()
+    app_engine.dispose()  # a pooled session may have compiled the resolver with the real types
     with app_engine.connect() as conn:
         conn.execute(text("CREATE TEMPORARY TABLE warm_up (id int)"))  # creates pg_temp
         conn.execute(text(f"CREATE DOMAIN pg_temp.{name} AS pg_catalog.{name} CHECK (false)"))
