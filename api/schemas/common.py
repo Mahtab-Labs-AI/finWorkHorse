@@ -80,6 +80,13 @@ class DataFlag(BaseModel):
     field: str | None = Field(description="The affected field; null means the whole response.")
 
 
+class MarkCounts(BaseModel):
+    """How much of a value rests on bad prices, reported next to the value itself."""
+
+    missing_mark_count: int = Field(description="Holdings without a price, left out of the value.")
+    stale_mark_count: int = Field(description="Holdings valued at an old price.")
+
+
 class PortfolioResponse(BaseModel):
     """The envelope of every portfolio response."""
 

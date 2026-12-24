@@ -62,7 +62,11 @@ class InstrumentRef(BaseModel):
 
 
 class Lot(BaseModel):
-    """One lot. Quantity, cost and value are negative for a short lot."""
+    """One lot as it stood at the end of the period, even if it has been sold since.
+
+    Quantity, cost and value are negative for a short lot. A lot closed by then has zero value and
+    unrealized P&L, and no price or mark quality.
+    """
 
     id: UUID
     account_id: UUID
@@ -78,8 +82,10 @@ class Lot(BaseModel):
     status: Literal["open", "closed"]
     price: PriceStr | None
     price_date: date | None = Field(description="The day `price` is from.")
-    mark_quality: MarkQuality
-    market_value: MoneyStr | None = Field(description="Null, never zero, without a price.")
+    mark_quality: MarkQuality | None = Field(description="Null only for a closed lot.")
+    market_value: MoneyStr | None = Field(
+        description="Null, never zero, when an open lot has no price."
+    )
     unrealized_pnl: MoneyStr | None = Field(description="`market_value` - `cost_remaining`.")
     unrealized_return: RatioStr | None = Field(
         description="`unrealized_pnl` / |`cost_remaining`|; 0.05 is 5%."

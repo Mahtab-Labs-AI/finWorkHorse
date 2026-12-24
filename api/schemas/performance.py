@@ -9,11 +9,11 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from api.schemas.common import PortfolioFilters, PortfolioResponse
+from api.schemas.common import MarkCounts, PortfolioFilters, PortfolioResponse
 from api.schemas.decimals import MoneyStr, RatioStr
 
 
-class PerformanceSummary(PortfolioResponse):
+class PerformanceSummary(PortfolioResponse, MarkCounts):
     """The headline tiles for one node and period."""
 
     period_start: date | None = Field(description="First day actually used.")
@@ -42,8 +42,6 @@ class PerformanceSummary(PortfolioResponse):
     )
     realized_pnl: MoneyStr | None = Field(description="From lots closed in the period.")
     income: MoneyStr | None = Field(description="Dividends and interest in the period.")
-    missing_mark_count: int = Field(description="Holdings without a price, left out of the value.")
-    stale_mark_count: int = Field(description="Holdings valued at an old price.")
 
 
 class SeriesFilters(PortfolioFilters):
@@ -60,7 +58,7 @@ class SeriesFilters(PortfolioFilters):
         return self
 
 
-class SeriesPoint(BaseModel):
+class SeriesPoint(MarkCounts):
     """One day of a series."""
 
     date: date

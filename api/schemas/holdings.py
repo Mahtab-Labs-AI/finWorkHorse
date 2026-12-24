@@ -10,13 +10,19 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from api.schemas.common import MarkQuality, PortfolioFilters, PortfolioResponse
+from api.schemas.common import (
+    DataFlag,
+    MarkCounts,
+    MarkQuality,
+    PortfolioFilters,
+    PortfolioResponse,
+)
 from api.schemas.decimals import MoneyStr, RatioStr
 
 Interval = Literal["daily", "weekly", "monthly"]
 
 
-class HoldingNode(BaseModel):
+class HoldingNode(MarkCounts):
     """A group or security at the end of the period."""
 
     id: str = Field(description="Pass as `node` to drill down.")
@@ -29,12 +35,14 @@ class HoldingNode(BaseModel):
         description="Remaining cost of the lots with a known basis; negative for a net short"
         " position. Flagged basis_partial when some lots are left out."
     )
-    unrealized_pnl: MoneyStr | None = Field(description="Since purchase, not over the period.")
+    unrealized_pnl: MoneyStr | None = Field(
+        description="Since purchase, on the lots counted in `cost` only, so it can differ from"
+        " `value` - `cost` when a basis is unknown."
+    )
     unrealized_return: RatioStr | None = Field(description="`unrealized_pnl` / |`cost`|.")
     has_children: bool
     mark_quality: MarkQuality | None = Field(description="Null for a group; see its mark counts.")
-    missing_mark_count: int = Field(description="Holdings without a price, left out of the value.")
-    stale_mark_count: int = Field(description="Holdings valued at an old price.")
+    flags: list[DataFlag] = Field(description="Gaps in this node's own values.")
 
 
 class HoldingsTree(PortfolioResponse):
@@ -50,7 +58,7 @@ class AllocationFilters(PortfolioFilters):
     interval: Interval = "monthly"
 
 
-class AllocationPoint(BaseModel):
+class AllocationPoint(MarkCounts):
     """One node at the end of one interval."""
 
     date: date
