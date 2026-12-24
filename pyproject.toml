@@ -45,6 +45,7 @@ markers = [
 [dependency-groups]
 dev = [
     "httpx2>=2.16.2",
+    "import-linter>=2.18",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
