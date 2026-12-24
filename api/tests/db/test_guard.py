@@ -24,7 +24,10 @@ EXPECTED = {
     "security_identifiers",
     "import_batches",
     "transactions",
+    "lots",
 }
+# Rebuilt from transactions, so every row says which rules made it (ADR-0010 section 8).
+DERIVED = {"lots", "lot_closures", "valuation_daily"}
 # Everything beyond one tenant_isolation policy per tenant table, full DML for fwh_app on those
 # tables and no SECURITY DEFINER function is listed here on purpose (ADR-0012).
 # (table, policy, command, permissive, roles, USING, WITH CHECK)
@@ -115,6 +118,21 @@ def test_no_float_or_money_columns(app_engine: Engine) -> None:
             .all()
         )
     assert rows == []
+
+
+def test_every_derived_table_has_a_calc_version(app_engine: Engine) -> None:
+    with app_engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                SELECT c.relname, EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
+                       AND a.attname = 'calc_version' AND a.attnotnull AND NOT a.atthasdef)
+                FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace
+                  AND c.relkind IN ('r', 'p') AND c.relname = ANY(:derived)
+            """),
+            {"derived": list(DERIVED)},
+        ).all()
+    assert rows, "lots should exist"
+    assert [table for table, required in rows if not required] == []
 
 
 def test_every_id_defaults_to_uuidv7(app_engine: Engine) -> None:

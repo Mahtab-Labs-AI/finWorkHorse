@@ -40,7 +40,8 @@ def option_fields(conn: Connection) -> dict[str, object]:
 def test_a_stock_gets_the_documented_defaults(conn: Connection) -> None:
     security_id = add(conn, ticker="TEST")
     assert security_id.version == 7
-    assert conn.execute(text("SELECT currency FROM securities")).scalar_one() == "USD"
+    sql = text("SELECT currency FROM securities WHERE id = :id")
+    assert conn.execute(sql, {"id": security_id}).scalar_one() == "USD"
 
 
 def test_the_multiplier_has_no_default(conn: Connection) -> None:
