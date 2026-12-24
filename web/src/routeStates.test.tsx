@@ -74,7 +74,9 @@ describe("page states", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Risk works")).toBeInTheDocument();
     // The button is gone, so focus must not fall back to the top of the document.
-    expect(screen.getByRole("main")).toHaveFocus();
+    await waitFor(() => {
+      expect(screen.getByRole("main")).toHaveFocus();
+    });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -91,14 +93,21 @@ describe("page states", () => {
     broken.shell = true;
     await renderAt("/", pages);
     expect(await screen.findByRole("alert")).toHaveTextContent("This page could not be shown");
-    expect(screen.getByRole("main")).toBeInTheDocument();
     expectNoDetails();
+
+    broken.shell = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Overview works")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole("main")).toHaveFocus();
+    });
   });
 
   it("shows the loading state while a page waits for its data", async () => {
     await renderAt("/", pages);
     fireEvent.click(screen.getByRole("link", { name: "Holdings" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Loading page…");
+    expect(document.title).toBe("Loading · finWorkHorse");
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
   });
 });

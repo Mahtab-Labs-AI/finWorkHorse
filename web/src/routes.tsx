@@ -1,5 +1,5 @@
 import {
-  type AnyRoute, createRootRoute, createRoute, createRouter, Link, retainSearchParams,
+  createRootRoute, createRoute, createRouter, Link, retainSearchParams,
   type RouterHistory,
 } from "@tanstack/react-router";
 
@@ -17,7 +17,7 @@ export const rootRoute = createRootRoute({
   component: AppShell,
   // The shell itself crashed, so there is no menu or page area around this.
   errorComponent: () => (
-    <main className="flex flex-col gap-stack p-page">
+    <main id="page" tabIndex={-1} className="flex flex-col gap-stack p-page outline-none">
       <PageError />
     </main>
   ),
@@ -49,15 +49,21 @@ const areaRoutes = AREAS.map(({ path, label }) =>
   }),
 );
 
-/** Tests pass their own pages, to show ones that crash or load slowly. */
-export function createAppRouter(history?: RouterHistory, pages: AnyRoute[] = areaRoutes) {
+export type AreaRoutes = typeof areaRoutes;
+
+/** Tests pass other pages. The type stays exact, so a link to an unknown page fails the type check. */
+export function createAppRouter(history?: RouterHistory, pages: AreaRoutes = areaRoutes) {
   const routeTree = rootRoute.addChildren(pages);
   return createRouter({
     routeTree,
     history,
     scrollRestoration: true,
     defaultErrorComponent: PageError,
-    defaultPendingComponent: () => <LoadingState label="Loading page…" />,
+    defaultPendingComponent: () => (
+      <Page title="Loading">
+        <LoadingState label="Loading page…" />
+      </Page>
+    ),
   });
 }
 
