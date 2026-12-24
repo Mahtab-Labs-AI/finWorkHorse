@@ -90,6 +90,9 @@ jobs:
             echo "$dom" | head -c 4000
             exit 1
           fi
+      - run: make mock
+      - name: Mock server answers through the web port
+        run: curl -fsS http://127.0.0.1:5173/api/v1/lots | jq -e '.data_sources == ["demo"] and (.items | length > 0)'
       - if: failure()
         run: docker compose logs --no-color
       - if: always()
