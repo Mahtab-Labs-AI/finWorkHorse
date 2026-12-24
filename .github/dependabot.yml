@@ -1,0 +1,60 @@
+# Weekly version updates (#30): minor and patch updates share one pull request per
+# ecosystem; majors come separately, so a breaking one does not hold up the rest.
+# Options: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+version: 2
+updates:
+  # Python: the root uv workspace (api, analytics, workers) and its single uv.lock.
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      python:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # Web app: "npm" is also the value for pnpm.
+  - package-ecosystem: "npm"
+    directory: "/web"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      web:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      # These majors depend on each other, so each set moves in one pull request.
+      eslint-major:
+        patterns: ["eslint", "@eslint/js"]
+        update-types: ["major"]
+      vite-major:
+        patterns: ["vite", "vitest", "@vitejs/plugin-react"]
+        update-types: ["major"]
+    ignore:
+      # The stack is React 18 (AGENTS.md); a major upgrade is a deliberate change.
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      # Type packages stay on the major of what they describe: React 18 and Node 22.
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # Remove once typescript-eslint supports the next TypeScript major.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+
+  # "/" makes Dependabot search .github/workflows.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
