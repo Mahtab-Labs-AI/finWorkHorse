@@ -66,7 +66,8 @@ class SeriesPoint(MarkCounts):
     value: MoneyStr | None = Field(description="Market value; null for a benchmark.")
     cumulative_net_contributions: MoneyStr | None = Field(
         description="Paid in since the start, excluding the starting value: deposits minus"
-        " withdrawals, or buys minus sells (not income) for a group or security. Null for a benchmark."
+        " withdrawals, or buys minus sells (not income) for a group or security. Null for a"
+        " benchmark."
     )
     twr_index: RatioStr | None = Field(
         description="Growth from time-weighted return; 100 at the close before the period."
