@@ -5,9 +5,9 @@ the portfolio or an account, and buys minus sells for a group or security.
 """
 
 from datetime import date
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from api.schemas.common import PortfolioFilters, PortfolioResponse
 from api.schemas.decimals import MoneyStr, RatioStr
@@ -50,8 +50,14 @@ class SeriesFilters(PortfolioFilters):
     """The filter block, plus the groups to compare (FR-11)."""
 
     nodes: list[str] = Field(
-        default=[], max_length=8, description="Nodes to compare; empty means `node`."
+        default=[], max_length=8, description="Nodes to compare. Use instead of `node`."
     )
+
+    @model_validator(mode="after")
+    def _one_kind_of_node(self) -> Self:
+        if self.node is not None and self.nodes:
+            raise ValueError("use node or nodes, not both")
+        return self
 
 
 class SeriesPoint(BaseModel):

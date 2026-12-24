@@ -27,6 +27,10 @@ def test_bad_filters_are_refused(query: str) -> None:
     assert TestClient(app).get(f"/api/v1/performance/summary?{query}").status_code == 422
 
 
+def test_node_and_nodes_together_are_refused() -> None:
+    assert TestClient(app).get("/api/v1/performance/series?node=x&nodes=a").status_code == 422
+
+
 @pytest.mark.parametrize(
     "query",
     [
@@ -34,6 +38,7 @@ def test_bad_filters_are_refused(query: str) -> None:
         f"summary?accounts={ID}&accounts={OTHER_ID}",
         "summary?group_path=asset_class&group_path=sector",
         "series?nodes=a&nodes=b",
+        "series?node=x",
     ],
 )
 def test_good_filters_reach_the_stub(query: str) -> None:
