@@ -1,4 +1,5 @@
-"""Schema guard rail (ADR-0009 rule 12): forced row-level security, user_id, no float columns."""
+"""Schema guard rail (ADR-0009 rule 12, ADR-0012): forced row-level security, user_id, no float
+columns, id defaults, and allowlists of policies, SECURITY DEFINER functions and grants."""
 
 import pytest
 from sqlalchemy import Engine, text
@@ -15,9 +16,9 @@ EXPECTED = {"users", "user_identities"}
 # tables and no SECURITY DEFINER function is listed here on purpose (ADR-0012).
 # (table, policy, command, permissive, roles, USING, WITH CHECK)
 EXTRA_POLICIES: set[tuple[str, str, str, bool, str, str | None, str | None]] = set()
-SECURITY_DEFINERS: set[str] = set()
+SECURITY_DEFINERS: set[str] = set()  # "public.name(argument types)"
 FULL_DML = {"SELECT", "INSERT", "UPDATE", "DELETE"}
-GRANTS: dict[str, set[str]] = {}
+GRANTS: dict[str, set[str]] = {}  # an empty set means fwh_app has no access
 # On functions and the schema itself, PUBLIC's default USAGE included.
 OTHER_GRANTS = {
     ("function uuidv7()", "EXECUTE"),
@@ -151,7 +152,7 @@ def test_only_allowlisted_functions_are_security_definer(app_engine: Engine) -> 
         rows = conn.execute(
             text("""
                 SELECT n.nspname || '.' || p.proname || '('
-                       || pg_get_function_identity_arguments(p.oid) || ')'
+                       || oidvectortypes(p.proargtypes) || ')'
                 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                 WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
             """)
@@ -176,10 +177,11 @@ def test_only_the_expected_grants_exist(app_engine: Engine) -> None:
                 FROM acl, aclexplode(acl) WHERE grantee IN (0, 'fwh_app'::regrole)
             """)
         ).all()
-    grants: dict[str, set[str]] = {}
+    expected = dict.fromkeys(tenant, FULL_DML) | GRANTS
+    grants: dict[str, set[str]] = {relation: set() for relation in expected}
     for relation, privilege in rows:
         grants.setdefault(relation, set()).add(privilege)
-    assert grants == dict.fromkeys(tenant, FULL_DML) | GRANTS
+    assert grants == expected
 
 
 def test_only_the_expected_function_and_schema_grants_exist(app_engine: Engine) -> None:
