@@ -28,6 +28,8 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # The target of the open_txn_id key below.
+    op.create_unique_constraint(None, "transactions", ["id", "account_id", "user_id"])
     op.create_table(
         "lots",
         id_column(),
@@ -37,7 +39,8 @@ def upgrade() -> None:
             "security_id", sa.Uuid(), sa.ForeignKey("securities.id"), nullable=False, index=True
         ),
         # Null when seeded from a positions snapshot; the date too, if the snapshot has none.
-        sa.Column("open_txn_id", sa.Uuid(), nullable=True, index=True),
+        # Unique: two rebuilds that overlap would otherwise store every lot twice.
+        sa.Column("open_txn_id", sa.Uuid(), nullable=True, unique=True),
         sa.Column("open_date", sa.Date(), nullable=True),
         # Quantities and costs are negative for a short lot, like the API.
         quantity("qty_open"),
@@ -52,7 +55,10 @@ def upgrade() -> None:
         created_at(),
         sa.ForeignKeyConstraint(["account_id", "user_id"], ["accounts.id", "accounts.user_id"]),
         sa.ForeignKeyConstraint(
-            ["open_txn_id", "user_id"], ["transactions.id", "transactions.user_id"]
+            ["open_txn_id", "account_id", "user_id"],
+            ["transactions.id", "transactions.account_id", "transactions.user_id"],
+            # Lots can be rebuilt, so they never stop an import from being undone.
+            ondelete="CASCADE",
         ),
         sa.UniqueConstraint("id", "user_id"),
         one_of("basis_status", "known", "seeded_from_snapshot", "unknown"),
@@ -73,6 +79,13 @@ def upgrade() -> None:
             "qty_open <> 0 AND qty_remaining BETWEEN least(qty_open, 0) AND greatest(qty_open, 0)",
             name="quantities",
         ),
+        # So is the remaining cost. A short lot's cost can be positive, when fees are more than the
+        # sale brought in, but a long lot's is never negative.
+        sa.CheckConstraint(
+            "cost_remaining BETWEEN least(cost_total, 0) AND greatest(cost_total, 0)"
+            " AND (qty_open < 0 OR cost_total >= 0)",
+            name="costs",
+        ),
         # Closed means that nothing is left, neither quantity nor cost.
         sa.CheckConstraint(
             "(status = 'closed') = (qty_remaining = 0)"
@@ -85,3 +98,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("lots")
+    op.drop_constraint("transactions_id_account_id_user_id_uq", "transactions")

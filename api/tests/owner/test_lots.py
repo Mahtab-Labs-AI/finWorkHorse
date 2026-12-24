@@ -13,7 +13,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import DBAPIError
 
 from api.schemas.activity import Lot
-from api.tests.owner.holders import Holder, insert
+from api.tests.owner.holders import Holder, create_account, insert
 
 pytestmark = pytest.mark.owner
 
@@ -69,21 +69,41 @@ def test_parents_must_belong_to_the_user(conn: Connection, a_and_b: tuple[Holder
         (lot(a, theirs), "open_txn_id"),
         (lot(a, uuid4()), "open_txn_id"),
     ):
-        with pytest.raises(DBAPIError, match=f'"lots_{key}_user_id_fk"'), conn.begin_nested():
+        with pytest.raises(DBAPIError, match=f'"lots_{key}_.*user_id_fk"'), conn.begin_nested():
             insert(conn, "lots", row)
 
 
 @pytest.mark.parametrize("path", GOLDEN, ids=lambda path: path.parent.name)
 def test_every_golden_lot_can_be_stored_exactly(conn: Connection, a: Holder, path: Path) -> None:
-    txn_id = open_txn(conn)
     with path.open() as file:
         expected = list(csv.DictReader(file))
     assert expected
-    for row in expected:
+    for seq, row in enumerate(expected, start=2):
+        txn_id = insert(conn, "transactions", a.buy(seq=seq))
         values = {column: value for column, value in row.items() if column != "open_txn_id"}
         lot_id = insert(conn, "lots", lot(a, txn_id, **values))
         saved = conn.execute(text("SELECT * FROM lots WHERE id = :id"), {"id": lot_id}).one()
         assert {column: as_text(getattr(saved, column)) for column in values} == values
+
+
+def test_a_lot_and_its_opening_transaction_share_an_account(conn: Connection, a: Holder) -> None:
+    other = create_account(conn, a.user_id)
+    with pytest.raises(DBAPIError, match='"lots_open_txn_id_account_id_user_id_fk"'):
+        insert(conn, "lots", lot(a, open_txn(conn), account_id=other))
+
+
+def test_a_transaction_opens_one_lot(conn: Connection, a: Holder) -> None:
+    # Two rebuilds that overlap would otherwise store every lot twice.
+    insert(conn, "lots", lot(a, open_txn(conn)))
+    with pytest.raises(DBAPIError, match='"lots_open_txn_id_uq"'):
+        insert(conn, "lots", lot(a, open_txn(conn)))
+
+
+def test_undoing_an_import_removes_the_lots_it_opened(conn: Connection, a: Holder) -> None:
+    insert(conn, "lots", lot(a, open_txn(conn)))
+    undo = text("DELETE FROM transactions WHERE import_batch_id = :batch")
+    assert conn.execute(undo, {"batch": a.batch_id}).rowcount == 1
+    assert conn.execute(text("SELECT id FROM lots")).all() == []
 
 
 def test_golden_lots_exist() -> None:
@@ -128,6 +148,11 @@ def test_valid_lots_are_accepted(conn: Connection, a: Holder, changes: dict[str,
         ({"basis_status": "seeded_from_snapshot", **NO_COST}, "cost_known"),
         ({"cost_remaining": None}, "cost_known"),
         ({"basis_status": "unknown", "cost_remaining": None}, "cost_known"),
+        ({"cost_remaining": Decimal(257)}, "costs"),
+        ({"cost_remaining": Decimal(-1)}, "costs"),
+        ({**SHORT, "cost_total": Decimal(-600), "cost_remaining": Decimal(-601)}, "costs"),
+        # A buy's stored amount is negative, but the lot's cost is not.
+        ({"cost_total": Decimal(-256), "cost_remaining": Decimal(-256)}, "costs"),
         ({"open_txn_id": None}, "opening_known"),
         ({"open_date": None}, "opening_known"),
         ({**NOTHING, "status": "closed"}, "quantities"),
@@ -139,7 +164,7 @@ def test_valid_lots_are_accepted(conn: Connection, a: Holder, changes: dict[str,
         ({"qty_remaining": Decimal(0), "cost_remaining": Decimal(0)}, "closed"),
         ({"qty_remaining": Decimal(0), "status": "closed"}, "closed"),  # Cost left over
         ({"cost_total": Decimal("NaN")}, "no_nan"),
-        ({"cost_remaining": Decimal("NaN")}, "no_nan"),
+        ({"cost_total": Decimal("NaN"), "cost_remaining": Decimal("NaN")}, "no_nan"),
         ({"qty_open": Decimal("NaN")}, "no_nan"),
     ],
 )
