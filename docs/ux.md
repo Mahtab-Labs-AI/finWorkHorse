@@ -6,13 +6,13 @@
 
 **Principle: answer "where is my money and how is it doing?" in one glance, then let the user click into any slice for more.** Every page shares one filter bar and one drill-down position, so clicking "Technology" on the sunburst re-scopes every chart on the page.
 
-**Navigation:** Overview · Holdings · Allocation · Performance · Risk · Transactions · Imports · Settings.
+**Navigation:** Overview · Holdings · Allocation · Performance · Risk · Transactions · Imports · Settings. Reconciliation and Options become pages inside one of these areas when their stories arrive.
 
 **Overview = the weekly review.** It opens with three plain sentences (value change, top contributor, top detractor), then attention items: options expiring within 14 days, unclassified tickers, reconciliation differences, import gaps. This header is built from rules, so it works without AI; v1 lets the BYOK assistant rewrite it.
 
 **First run.** A demo portfolio (two accounts, stocks, ETFs and a few option spreads) is loaded before any upload, so every screen shows real-looking data. A Reconciliation page per account compares our value, cost basis and realized P&L with the broker statement and explains each difference.
 
-**Global filter bar:** account picker (all, a group, or one account) · date range (1M, 3M, YTD, 1Y, 3Y, Max, custom) · group-by path builder (drag dimensions: Asset class › Sector › Industry › Asset › Lot) · benchmark · Simple / Advanced toggle · theme.
+**Global filter bar:** account picker (all, a group, or one account) · date range (1M, 3M, YTD, 1Y, 3Y, Max, custom) · group-by path builder (drag dimensions: Asset class › Sector › Industry › Asset › Lot) · benchmark · Simple / Advanced toggle · theme. The date range defaults to 1Y and is kept in the page address, so links, reloads and Back respect it.
 
 **Drill-down behaviour**
 

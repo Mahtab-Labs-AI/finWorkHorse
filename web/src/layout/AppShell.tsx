@@ -12,8 +12,8 @@ export function AppShell() {
   const main = useRef<HTMLElement>(null);
   const nav = useRef<HTMLElement>(null);
 
-  // Show the current item when the menu scrolls sideways, without moving the window. Then move keyboard and screen-reader users
-  // to the new page, but not on first load or a filter change.
+  // Show the current item when the menu scrolls sideways, without moving the window. Then move
+  // keyboard and screen-reader users to the new page, but not on first load or a filter change.
   useEffect(() => {
     const current = nav.current?.querySelector<HTMLElement>("[aria-current=page]");
     if (nav.current && current) nav.current.scrollLeft = current.offsetLeft;
