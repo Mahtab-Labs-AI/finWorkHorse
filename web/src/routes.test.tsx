@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -10,6 +11,9 @@ const currentItems = () =>
     .getAllByRole("link")
     .filter((link) => link.getAttribute("aria-current") === "page")
     .map((link) => link.textContent);
+
+// @ts-expect-error Checked by tsc, not run: a link to an unknown page must be a type error.
+export const brokenLink = () => <Link to="/no-such-page" />;
 
 describe("navigation", () => {
   it("lists the eight areas in order", async () => {

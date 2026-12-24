@@ -62,7 +62,7 @@
 
 **Targets are optional guardrails, and the value is in seeing actual weight move against its band over time, not in a single snapshot.** Each target has four numbers (target, minimum, maximum, current), like the advisory portal, but targets are versioned with effective dates and charted as history.
 
-- **Levels:** instrument or asset class (stocks, ETFs, options, cash), sector, industry, and single name; each level drills into the next (asset class › sector › industry › holding).
+- **Levels:** asset class (the seven under Themes), sector, industry, and single name; each level drills into the next (asset class › sector › industry › holding).
 - **Simple setup:** most users start with ceilings only ("no sector above 30%", "no single stock above 10%", "options notional below 50% of equity"); full target + min + max is optional.
 - **Versioned targets:** changing a target creates a new version from a date, so the chart shows when the goal moved and how the portfolio followed.
 - **Views:** a current table (target, min, max, current, gap) and, for any row, the band-over-time chart below; small multiples compare all sectors or all industries at once.
@@ -73,4 +73,6 @@ The chart shows actual weight as a line over month-ends, with the target as a st
 
 **Simple vs Advanced.** Simple mode is laid out as the weekly review and shows plain-language labels ("Worst drop from a high", "Return per unit of downside risk" from Sortino) and at most four numbers per panel, each with an ⓘ explanation. Advanced mode shows every metric, formulas on hover, return frequency (daily, weekly, monthly), raw tables and export.
 
-**Themes.** Design tokens as CSS variables; registered ECharts light and dark themes; "follow system" default via `prefers-color-scheme`. One colour per asset class, fixed across every chart, from a colour-blind-safe palette validated in both themes. Every chart offers a "view as table" toggle.
+**Themes.** Design tokens as CSS variables; registered ECharts light and dark themes; "follow system" default via `prefers-color-scheme`. One colour per asset class, fixed across every chart, from a colour-blind-safe palette validated in both themes. The seven classes are equity, fixed income, commodity, crypto, options, cash and other; an ETF or fund takes the class of what it holds. Every chart offers a "view as table" toggle.
+
+**Empty, loading and error states.** Pages and panels share one component for each. An empty state says what to do next, an error offers a retry and never shows technical details, and a page that crashes keeps the menu and filter bar working.

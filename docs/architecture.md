@@ -89,7 +89,7 @@ Sync rules:
 3. Yahoo `sector` / `industry` fields.
 4. "Unclassified" bucket, shown prominently so the user can fix it.
 
-ETFs and mutual funds get an asset class (e.g. US equity, bond, commodity) from the ticker type plus user override. **Look-through** (splitting an ETF into its sector weights) needs a fund-holdings provider and is v2.
+ETFs and mutual funds get an asset class (e.g. equity, fixed income, commodity) from the ticker type plus user override. **Look-through** (splitting an ETF into its sector weights) needs a fund-holdings provider and is v2.
 
 ### Benchmarks and risk-free rate
 
