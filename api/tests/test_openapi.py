@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 import api.schemas
 from api.main import app
@@ -29,6 +29,8 @@ def _bad(node: dict[str, Any], name: str, path: str) -> Iterator[str]:
     """Yield every place under a JSON schema where a number could get in or out."""
     for child, schema in node.get("properties", {}).items():
         yield from _bad(schema, child, f"{path}.{child}")
+    if node.get("additionalProperties") is True:
+        yield f"{path}: any extra field"
     nested = [
         part for key in ("anyOf", "oneOf", "allOf", "prefixItems") for part in node.get(key, [])
     ]
@@ -100,12 +102,22 @@ def test_no_number_in_any_schema_model_as_input_or_output() -> None:
     [
         *(float, int, Decimal, str, Any, float | None, MoneyStr | float),
         *(list[float], list[str], dict[str, float], tuple[float, float]),
+        *(dict, dict[str, Any]),
     ],
 )
 def test_the_check_catches_a_bad_field(bad_type: Any) -> None:
     bad = type("Bad", (BaseModel,), {"__annotations__": {"basis": bad_type}})
 
     assert _bad_in_model(bad)
+
+
+def test_the_check_catches_a_model_that_allows_extra_fields() -> None:
+    class Open(BaseModel):
+        model_config = ConfigDict(extra="allow")
+
+        cost_total: MoneyStr
+
+    assert _bad_in_model(Open)
 
 
 def test_the_check_accepts_a_money_string() -> None:

@@ -2,16 +2,20 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 
-from api.schemas.common import NotImplementedYet, PortfolioFilters
+from api.schemas.common import NotImplementedYet, PortfolioFilters, refuse_repeated_filters
 from api.schemas.performance import PerformanceSeries, PerformanceSummary, SeriesFilters
 
 app = FastAPI(title="finWorkHorse API")
 
 # Stubs that publish the contract the web client is generated from (#44). They hold no data; each
 # is replaced when its endpoint is built.
-v1 = APIRouter(prefix="/api/v1", responses={501: {"model": NotImplementedYet}})
+v1 = APIRouter(
+    prefix="/api/v1",
+    dependencies=[Depends(refuse_repeated_filters)],
+    responses={501: {"model": NotImplementedYet}},
+)
 
 
 def _not_implemented() -> HTTPException:

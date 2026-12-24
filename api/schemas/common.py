@@ -4,6 +4,8 @@ from datetime import date
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Provisional: clients must tolerate codes they don't know.
@@ -45,6 +47,27 @@ class PortfolioFilters(BaseModel):
         if self.from_ and self.to and self.from_ > self.to:
             raise ValueError("from must not be later than to")
         return self
+
+
+# The filters that take several values, one per parameter.
+REPEATABLE_FILTERS = frozenset({"accounts", "group_path", "nodes"})
+
+
+def refuse_repeated_filters(request: Request) -> None:
+    """Refuse a single-value filter sent twice: FastAPI would keep the last and drop the others."""
+    sent = request.query_params
+    errors = [
+        {
+            "type": "repeated_filter",
+            "loc": ("query", name),
+            "msg": "This filter takes one value",
+            "input": sent.getlist(name),
+        }
+        for name in sent
+        if name not in REPEATABLE_FILTERS and len(sent.getlist(name)) > 1
+    ]
+    if errors:
+        raise RequestValidationError(errors)
 
 
 class DataFlag(BaseModel):
