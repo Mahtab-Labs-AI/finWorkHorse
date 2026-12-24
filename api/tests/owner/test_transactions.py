@@ -155,6 +155,13 @@ def test_the_order_within_a_day_is_never_a_tie(conn: Connection, a: Holder) -> N
         insert(conn, "transactions", a.buy())
 
 
+def test_a_day_can_be_renumbered_in_one_statement(conn: Connection, a: Holder) -> None:
+    # A fuller file can bring a trade that happened before the ones already stored.
+    insert(conn, "transactions", a.buy(seq=2))
+    conn.execute(text("UPDATE transactions SET seq = seq + 1"))
+    insert(conn, "transactions", a.buy(seq=1))
+
+
 def test_numbers_are_exact_and_defaults_apply(conn: Connection, a: Holder) -> None:
     row = a.buy(seq=2, qty=Decimal("0.12345678"), amount=Decimal("-3.148148"))
     del row["fees"]
@@ -223,6 +230,7 @@ NAN = Decimal("NaN")
         ({"row_hash": " "}, "transactions_row_hash_not_blank_ck"),
         ({"currency": "EUR"}, "transactions_currency_usd_only_ck"),
         ({"price": Decimal(-1)}, "transactions_price_not_negative_ck"),
+        ({"fees": Decimal(-1)}, "transactions_fees_not_negative_ck"),
         ({"security_id": None}, TRADE_CHECK),
         ({"qty": None}, TRADE_CHECK),
         ({"type": "redemption", "qty": None, "amount": Decimal(100)}, TRADE_CHECK),

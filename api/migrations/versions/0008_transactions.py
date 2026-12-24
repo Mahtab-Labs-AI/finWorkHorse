@@ -83,7 +83,11 @@ def upgrade() -> None:
         ),
         sa.UniqueConstraint("id", "user_id"),
         sa.UniqueConstraint("account_id", "row_hash"),  # Importing a row again changes nothing
-        sa.UniqueConstraint("account_id", "trade_date", "seq"),  # A tie would make lots ambiguous
+        # A tie would make lots ambiguous. Deferrable, so PostgreSQL checks it after a statement and
+        # not row by row: one UPDATE can then renumber a day.
+        sa.UniqueConstraint(
+            "account_id", "trade_date", "seq", deferrable=True, initially="IMMEDIATE"
+        ),
         one_of(
             "type",
             *("buy", "sell", "buy_to_open", "sell_to_open", "buy_to_close", "sell_to_close"),
@@ -94,6 +98,7 @@ def upgrade() -> None:
         ),
         not_blank("row_hash"),
         sa.CheckConstraint("price >= 0", name="price_not_negative"),
+        sa.CheckConstraint("fees >= 0", name="fees_not_negative"),
         no_nan("qty", "price", "amount", "fees", "accrued_interest"),
         sa.CheckConstraint(
             f"NOT ({ADDS} OR {REMOVES}) OR (security_id IS NOT NULL AND qty IS NOT NULL)",
