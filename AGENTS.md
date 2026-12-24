@@ -71,6 +71,7 @@ make db-migrate        # create or check the roles, then migrate the dev databas
 make down              # stop the stack (make clean also deletes the local database volume)
 make logs              # follow the logs of every service
 make test              # test-python (pytest), then test-web (vitest)
+make golden            # golden-file tests; the FIFO cases fail until the lot engine (#59) lands
 make lint              # lint-python (ruff check, ruff format --check, mypy, lint-imports), then lint-web (eslint, tsc)
 make build-web         # full Vite and Tailwind production build
 make migrations-check  # step up, db tests as fwh_app, owner tests as fwh_owner, step down, on a *_test database
@@ -82,7 +83,7 @@ Tests that need the database are marked `db` and run as `fwh_app`. Tests of what
 
 CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`, as four jobs that call these targets: `python` (`uv sync --locked`, `lint-python`, `test-python`), `web` (`pnpm install --frozen-lockfile`, `lint-web`, `test-web`, `build-web`), `compose-smoke` (`make dev`, `/health`, and the web page rendered in headless Chrome) and `migrations`. To cover the same ground locally, run `uv sync --locked`, `make lint test build-web` and `make dev`. Branch protection on `main` requires all four.
 
-`make dev` copies `.env.example` to `.env` on first run (placeholder values only; `.env` is git-ignored). The stack listens on 127.0.0.1 only: API on 8000 (`/health`), web on 5173, Postgres on 5432 and Redis on 6379; change a port in `.env` if it's taken. Source folders are bind-mounted, so the API and web reload on save. Images are in `infra/docker/`. `make golden` arrives with the first golden-file test.
+`make dev` copies `.env.example` to `.env` on first run (placeholder values only; `.env` is git-ignored). The stack listens on 127.0.0.1 only: API on 8000 (`/health`), web on 5173, Postgres on 5432 and Redis on 6379; change a port in `.env` if it's taken. Source folders are bind-mounted, so the API and web reload on save. Images are in `infra/docker/`.
 
 ## Rules that always apply
 

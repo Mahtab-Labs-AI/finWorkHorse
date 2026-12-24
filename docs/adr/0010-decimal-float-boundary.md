@@ -1,7 +1,7 @@
 # ADR-0010: Decimal and float boundary, numeric precision and FIFO golden files
 
 - Status: accepted
-- Date: 2026-11-28 (revised the same day after panel review)
+- Date: 2026-11-28 (revised the same day after panel review; 2026-12-24: oversell proceeds rule, F11 and F12)
 
 ## Context
 
@@ -67,6 +67,7 @@ FX tables arrive in v2 (USD-only MVP), but the type is fixed now so v2 needs no 
 | Storage | `ROUND_HALF_EVEN` when quantizing: money 6 places, prices and quantities 8, FX rates 12, ratios 10. Intermediate math keeps full precision |
 | Lot cost on a close | A partial close takes `cost_total x q / qty_open`. The close that empties the lot takes `cost_total` minus the sum of earlier closure costs. Splitting from the original cost, not the remaining cost, keeps every result independent of the order of earlier partial sells |
 | Proceeds across lots | A sell's net proceeds are split by quantity across the lots it closes; the last lot matched takes the remainder |
+| Proceeds on an oversell | The matched lots together get net proceeds x matched qty / sold qty, rounded to storage scale. Each lot except the last gets net proceeds x its qty / sold qty, computed from the full net proceeds, not from the rounded matched share; the last lot matched takes the matched share minus the other lots. The unmatched share is not booked as proceeds or P&L |
 | Broker matching (gate M1) | Round each closure line to the currency's minor unit, then compare with the broker statement or 1099-B within one minor unit per line. Differences beyond that carry a reason code (for example wash-sale basis adjustment, which is out of scope for MVP lots) |
 | Display | `ROUND_HALF_UP` to the currency's minor unit from `currencies`, never a fixed 2 |
 | Analytics totals | Sum unrounded stored values |
@@ -77,7 +78,7 @@ Checked on Nov 28, 2026 against an anonymized Schwab transactions export (76 row
 
 - **Order within a trade date:** broker execution time when the file has one, else `transactions.seq`. The Schwab export has a date only, no execution time, so Schwab always uses `seq`. `seq` is assigned at import in chronological order for that broker's file layout (Schwab exports are newest first, so they are reversed) and is kept when a re-import dedupes a row by `row_hash`.
 - A sell matches only lots opened before it in that order, never a buy later the same day.
-- **Oversell:** close the quantity available, record the unmatched quantity in `data_health_issues` ("insufficient lots"), and continue the rebuild; never create a negative stock lot and never stop the whole account.
+- **Oversell:** close the quantity available, book only its share of the proceeds (section 5), record the unmatched quantity in `data_health_issues` ("insufficient lots"), and continue the rebuild; never create a negative stock lot and never stop the whole account.
 - **History before the import window:** opening lots are seeded from the positions snapshot (`basis_status = seeded_from_snapshot`, FR-02) so sells of older shares have lots to match.
 
 ### 7. Holding period
@@ -133,10 +134,12 @@ Lots are keyed by `open_txn_id` from `transactions.csv`, not by a database id. E
 | F04 | Two buys, one sell spanning both | FIFO across lots; proceeds split by qty; mixed terms |
 | F05 | One lot, buy and sell with fees | Buy fees in cost; proceeds are the net amount |
 | F06 | Sells on the anniversary and the day after, including a Feb 29, 2024 buy sold Feb 28 and Mar 1, 2025 | Short vs long term boundary (section 7) |
-| F07 | Two buys and a sell on one trade date, no execution time | Order by `seq`; a sell never matches a later same-day buy |
-| F08 | Sell more shares than held | Available lots close; unmatched qty in `expected.flags.csv`; rebuild continues |
+| F07 | Two buys and a sell on one trade date, no execution time | Order by `seq`; a sell never matches a later same-day buy, so this one oversells and books only the matched share |
+| F08 | Sell more shares than held | Available lots close and book only the matched share of the proceeds; unmatched qty in `expected.flags.csv`; rebuild continues |
 | F09 | 3 shares for 1000.00, sold one at a time | Closure costs 333.333333, 333.333333, 333.333334 sum to 1000.000000 |
-| F10 | F04 with fees on both sides | Fee and remainder allocation across lots |
+| F10 | F04 with fees on both sides | Fee allocation across lots. Rounding each lot on its own gives the same numbers, so F11 proves the remainder rule |
+| F11 | Two sells, each spanning three lots | The last lot matched takes the proceeds remainder, even when it stays open; rounding is half-even |
+| F12 | Two symbols in one account | A sell matches only lots of its own symbol |
 
 **F04:** buy 100 at 10.00 on 2025-01-02 (cost 1000.00); buy 50 at 12.00 on 2025-03-03 (cost 600.00); sell 120 at 15.00 on 2026-02-02 (net 1800.00).
 
@@ -145,12 +148,16 @@ Lots are keyed by `open_txn_id` from `transactions.csv`, not by a database id. E
 | 1 | 100.00000000 | 1500.000000 | 1000.000000 | 500.000000 | long | 0.00000000 / 0.000000 |
 | 2 | 20.00000000 | 300.000000 | 240.000000 | 60.000000 | short | 30.00000000 / 360.000000 |
 
-**F10:** as F04, but lot 2 has a 1.00 buy fee (cost 601.00) and the sell nets 1800.01 after fees.
+**F10:** as F04, but lot 2 has a 1.00 buy fee (cost 601.00) and the sell nets 1800.01 after fees (120 at 15.01 with a 1.19 fee).
 
 | Lot | Qty closed | Proceeds | Cost | P&L | Left |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 100.00000000 | 1500.008333 | 1000.000000 | 500.008333 | 0.00000000 / 0.000000 |
 | 2 | 20.00000000 | 300.001667 (remainder) | 240.400000 | 59.601667 | 30.00000000 / 360.600000 |
+
+**F11, proceeds only:** 2000.00 over 10 + 10 + 10 shares is 666.666667, 666.666667 and 666.666666 (remainder). 2000.01 over 10 + 1 + 21 shares is 625.003125, 62.500312 (62.5003125 rounded half-even) and 1312.506563 (remainder).
+
+**Oversell across several lots:** no golden case covers this yet; add one before the #59 engine code. Selling 3 shares for 100.00 while holding two 1-share lots books a matched share of 66.666667: 33.333333, then 33.333334 (remainder). The third share is flagged. Splitting the rounded 66.666667 instead gives 33.333334 and 33.333333, and rounding each lot on its own loses 0.000001; both are wrong. `allocate()` in `analytics/money.py` doesn't cover this case with one call: its remainder goes to the piece that completes `whole`, and an oversell never completes the sold quantity.
 
 Out of scope for #59: other lot methods, splits (FR-06), options lots (FR-22), transfers in, wash sales.
 
@@ -172,7 +179,7 @@ Out of scope for #59: other lot methods, splits (FR-06), options lots (FR-22), t
 
 ## Open items from the Schwab export
 
-The same Schwab export contains row types that the FIFO cases F01–F10 do not cover. Each needs a rule and a synthetic golden case before gate M1:
+The same Schwab export contains row types that the FIFO cases F01–F12 do not cover. Each needs a rule and a synthetic golden case before gate M1:
 
 | Row type | Effect on lots and returns | Where it belongs |
 | --- | --- | --- |
