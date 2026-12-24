@@ -230,8 +230,8 @@ These apply to API responses. Money, prices, quantities and ratios are JSON stri
 
 | Value | Rule |
 | --- | --- |
-| Quantity | Shares, or contracts for options, never times 100. Negative for a short lot. On a transaction, positive adds to the position and negative removes from it |
-| Price | Per share, also for an option premium. Dollars = quantity × price × multiplier |
+| Quantity | Shares, contracts for options (never times 100), or face value in dollars for bonds. Negative for a short lot. On a transaction, positive adds to the position and negative removes from it |
+| Price | Per share, also for an option premium, and per dollar of face value for a bond ([Bonds](data-model.md#bonds)). Dollars = quantity × price × multiplier |
 | Lot cost and market value | Negative for a short lot, like its quantity |
 | Unrealized P&L | Market value − remaining cost, for long and short lots. The % return divides by the absolute remaining cost |
 | Transaction `amount` | Effect on cash, net of fees: a purchase is negative, a sale positive, and zero when no cash moves |

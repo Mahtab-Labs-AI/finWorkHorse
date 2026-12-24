@@ -79,6 +79,25 @@ Schema conventions are in [ADR-0009](adr/0009-schema-conventions.md). In short: 
 
 `currencies` is keyed by `code`. Every other table has `id` as its primary key. Parent tenant tables (accounts, account\_groups, tags, transactions, lots, trades, option\_strategies) also have `UNIQUE (id, user_id)` as the target of these foreign keys.
 
+### Bonds
+
+A bond follows the same formula as everything else, dollars = quantity × price × multiplier:
+
+| Field | Stored as | Example |
+| --- | --- | --- |
+| Quantity | Face value in dollars, not the number of bonds | 10,000 |
+| Price | Clean price (without accrued interest) as a fraction of face value; screens show it as quoted, 98.50 | 0.985 |
+| Multiplier | Always 1, checked by the database | 1 |
+
+So the example is worth 10,000 × 0.985 × 1 = $9,850.
+
+- **Accrued interest is its own money field,** never part of the price or the lot cost. It arrives with `transactions`.
+- **One tested function converts broker quotes.** A percent-of-par price is divided by 100 there and nowhere else, because a missed conversion is a 100x error. At eight decimals the rounding is at most half a cent per $1 million of face value.
+- **The importer checks every bond trade** against the cash amount, allowing for accrued interest and fees. A row that doesn't match waits for review and is never corrected silently.
+- **Until bonds are fully supported, the importer holds bond rows for review** and marks the account incomplete (FR-45). Full support needs sample files that show each broker's units.
+
+Accrued interest in valuation and returns, coupons and maturity are still to be decided in an ADR. Inflation-linked and mortgage-backed bonds don't fit this formula, because their principal changes.
+
 ### Roles and row-level security
 
 Two roles, set up by `api/db/roles.py` and never by a migration ([ADR-0011](adr/0011-database-access-and-migrations.md)). `fwh_owner` owns the tables and runs migrations. `fwh_app` is what the API and workers use. It has no superuser, `BYPASSRLS`, `CREATEROLE`, `CREATEDB` or `REPLICATION` attribute, belongs to no role and owns nothing. Every table with `user_id` (and `users`, on `id`) has row-level security enabled and forced, with one `tenant_isolation` policy on `NULLIF(current_setting('app.user_id', true), '')::uuid`. So a transaction that hasn't set the user sees no rows.
