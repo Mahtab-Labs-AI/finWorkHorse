@@ -39,9 +39,8 @@ def option_fields(conn: Connection) -> dict[str, object]:
 
 def test_a_stock_gets_the_documented_defaults(conn: Connection) -> None:
     security_id = add(conn, ticker="TEST")
-    row = conn.execute(text("SELECT currency, identifier_status FROM securities")).one()
     assert security_id.version == 7
-    assert tuple(row) == ("USD", "ticker_only")
+    assert conn.execute(text("SELECT currency FROM securities")).scalar_one() == "USD"
 
 
 def test_the_multiplier_has_no_default(conn: Connection) -> None:
@@ -80,8 +79,11 @@ def test_only_an_option_has_option_fields(conn: Connection, field: str) -> None:
     ("column", "value", "constraint"),
     [
         ("asset_type", "other", "asset_type"),
-        ("identifier_status", "other", "identifier_status"),
         ("name", " ", "name_not_blank"),
+        ("ticker", "", "ticker_not_blank"),
+        ("figi", "", "figi_not_blank"),
+        ("occ_symbol", "", "occ_symbol_not_blank"),
+        ("multiplier", 100, "multiplier_one_unless_option"),
         ("multiplier", 0, "multiplier_positive"),
         ("multiplier", Decimal("NaN"), "multiplier_positive"),
         ("strike", 0, "strike_positive"),
@@ -94,5 +96,7 @@ def test_bad_values_are_refused(
     conn: Connection, column: str, value: object, constraint: str
 ) -> None:
     with pytest.raises(DBAPIError, match=f'"securities_{constraint}_ck"'):
-        option = option_fields(conn) if column == "strike" else {}
+        # A stock's multiplier can only be 1, so its lower bound is tested on an option.
+        on_option = column in FIELDS or constraint == "multiplier_positive"
+        option = option_fields(conn) if on_option else {}
         add(conn, **{"asset_type": "option" if option else "stock", **option, column: value})

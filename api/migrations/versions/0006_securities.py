@@ -31,7 +31,6 @@ def upgrade() -> None:
         sa.Column("exchange", sa.Text(), nullable=True),
         *currency(),
         sa.Column("sic_code", sa.Text(), nullable=True),
-        sa.Column("identifier_status", sa.Text(), nullable=False, server_default="ticker_only"),
         # No default: a forgotten 100 would value an option at a hundredth of its worth.
         quantity("multiplier"),
         sa.Column("occ_symbol", sa.Text(), nullable=True),
@@ -42,11 +41,17 @@ def upgrade() -> None:
         sa.Column("expiry", sa.Date(), nullable=True),
         sa.Column("option_right", sa.Text(), nullable=True),
         created_at(),
+        not_blank("ticker"),
+        not_blank("figi"),
         not_blank("name"),
+        not_blank("occ_symbol"),
         one_of("asset_type", "stock", "etf", "fund", "option", "bond", "cash", "crypto"),
-        one_of("identifier_status", "complete", "partial", "ticker_only"),
         one_of("option_right", "C", "P"),
         positive("multiplier"),
+        # A stock saved with an option's 100 would be worth 100 times too much, without an error.
+        sa.CheckConstraint(
+            "asset_type = 'option' OR multiplier = 1", name="multiplier_one_unless_option"
+        ),
         positive("strike"),
         # An option has all five option fields, and nothing else has any.
         sa.CheckConstraint(
