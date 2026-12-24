@@ -73,10 +73,16 @@ def test_lot_values_and_returns_follow_the_sign_rules(scope: str) -> None:
 def test_every_tree_level_adds_up(scope: str) -> None:
     data = load(scope)
     for tree in data["tree"].values():
-        node, children = tree["node"], tree["children"]
+        node: dict[str, Any] = tree["node"]
+        children: list[dict[str, Any]] = tree["children"]
         for field in ("value", "cost", "unrealized_pnl", "weight_of_total"):
             assert abs(total(children, field) - Decimal(node[field])) < ROUNDING, field
-        assert abs(total(children, "weight_of_parent") - 1) < ROUNDING
+        shares = [child["weight_of_parent"] for child in children]
+        if Decimal(node["value"]) > 0:
+            assert abs(sum(map(Decimal, shares), Decimal(0)) - 1) < ROUNDING
+        else:
+            assert set(shares) == {None}
+            assert "denominator_not_positive" in {f["code"] for f in children[0]["flags"]}
         assert {c["id"] for c in children if c["has_children"]} <= data["tree"].keys()
 
 
@@ -86,6 +92,15 @@ def test_cash_is_the_sum_of_the_transactions(scope: str) -> None:
     cash = next(c for c in load(scope)["tree"]["all"]["children"] if c["id"] == "cash")
 
     assert Decimal(cash["value"]) == total(booked, "amount")
+
+
+@pytest.mark.parametrize("scope", SCOPES)
+def test_cash_is_not_part_of_the_cost(scope: str) -> None:
+    data = load(scope)
+    root = data["tree"]["all"]
+
+    assert Decimal(root["node"]["cost"]) == total(data["lots"]["items"], "cost_remaining")
+    assert next(c for c in root["children"] if c["id"] == "cash")["cost"] is None
 
 
 @pytest.mark.parametrize("scope", SCOPES)

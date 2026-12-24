@@ -120,32 +120,35 @@ def _tree(scope: str) -> dict[str, Any]:
     value = {n: _sum(x["value"] for x in own) + extra.get(n, ZERO) for n, own in members.items()}
 
     def describe(name: str) -> dict[str, Any]:
-        own, held = members[name], extra.get(name, ZERO)
-        cost, pnl = _sum(lot["left"] for lot in own) + held, _sum(lot["pnl"] for lot in own)
+        own, whole = members[name], value[parents.get(name, "all")]
+        # Cash has no lots, so it has no cost and isn't part of a group's cost.
+        cost = _sum(lot["left"] for lot in own) if own else None
+        pnl = _sum(lot["pnl"] for lot in own) if own else None
+        flags = _flags(own, "basis_partial")
+        if whole <= 0:
+            flags.append({"code": "denominator_not_positive", "field": "weight_of_parent"})
         leaf = labels[name][1] == "security"
         quality = "stale" if any(lot["stale"] for lot in own) else "close"
         return {
             **{"id": name, "label": labels[name][0], "dimension": labels[name][1]},
             "value": _text(value[name]),
-            "weight_of_parent": _text(value[name] / value[parents.get(name, "all")], 10),
+            "weight_of_parent": _text(value[name] / whole, 10) if whole > 0 else None,
             "weight_of_total": _text(value[name] / value["all"], 10),
             **{"cost": _text(cost), "unrealized_pnl": _text(pnl)},
-            "unrealized_return": _text(pnl / abs(cost), 10) if cost else None,
+            "unrealized_return": _text(pnl / abs(cost), 10) if cost and pnl is not None else None,
             "has_children": name in parents.values(),
             "mark_quality": quality if leaf else None,
-            "flags": _flags(own, "basis_partial"),
+            "flags": flags,
             **_counts(own),
         }
 
-    return {
-        name: {
-            **_envelope(_flags(members[name], "basis_partial")),
-            "node": describe(name),
-            "children": [describe(child) for child, above in parents.items() if above == name],
-        }
-        for name in members
-        if name in parents.values()
-    }
+    trees = {}
+    for name in dict.fromkeys(parents.values()):
+        level = [describe(name), *(describe(n) for n, above in parents.items() if above == name)]
+        flags = [flag for node in level for flag in node["flags"]]
+        unique = [flag for i, flag in enumerate(flags) if flag not in flags[:i]]
+        trees[name] = {**_envelope(unique), "node": level[0], "children": level[1:]}
+    return trees
 
 
 def _envelope(flags: list[dict[str, str]]) -> dict[str, Any]:

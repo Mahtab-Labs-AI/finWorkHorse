@@ -19,9 +19,9 @@
     "value": "51832.350000",
     "weight_of_parent": "1.0000000000",
     "weight_of_total": "1.0000000000",
-    "cost": "45888.950000",
+    "cost": "28322.600000",
     "unrealized_pnl": "5943.400000",
-    "unrealized_return": "0.1295170188",
+    "unrealized_return": "0.2098465536",
     "has_children": true,
     "mark_quality": null,
     "flags": [
@@ -41,9 +41,9 @@
      "value": "17566.350000",
      "weight_of_parent": "0.3389070725",
      "weight_of_total": "0.3389070725",
-     "cost": "17566.350000",
-     "unrealized_pnl": "0.000000",
-     "unrealized_return": "0.0000000000",
+     "cost": null,
+     "unrealized_pnl": null,
+     "unrealized_return": null,
      "has_children": false,
      "mark_quality": null,
      "flags": [],
@@ -299,6 +299,10 @@
     {
      "code": "price_stale",
      "field": "value"
+    },
+    {
+     "code": "denominator_not_positive",
+     "field": "weight_of_parent"
     }
    ],
    "node": {
@@ -328,7 +332,7 @@
      "label": "BRD1 options",
      "dimension": "sector",
      "value": "-80.000000",
-     "weight_of_parent": "1.0000000000",
+     "weight_of_parent": null,
      "weight_of_total": "-0.0015434376",
      "cost": "-197.400000",
      "unrealized_pnl": "117.400000",
@@ -339,6 +343,10 @@
       {
        "code": "price_stale",
        "field": "value"
+      },
+      {
+       "code": "denominator_not_positive",
+       "field": "weight_of_parent"
       }
      ],
      "missing_mark_count": 0,
@@ -356,6 +364,10 @@
     {
      "code": "price_stale",
      "field": "value"
+    },
+    {
+     "code": "denominator_not_positive",
+     "field": "weight_of_parent"
     }
    ],
    "node": {
@@ -363,7 +375,7 @@
     "label": "BRD1 options",
     "dimension": "sector",
     "value": "-80.000000",
-    "weight_of_parent": "1.0000000000",
+    "weight_of_parent": null,
     "weight_of_total": "-0.0015434376",
     "cost": "-197.400000",
     "unrealized_pnl": "117.400000",
@@ -374,6 +386,10 @@
      {
       "code": "price_stale",
       "field": "value"
+     },
+     {
+      "code": "denominator_not_positive",
+      "field": "weight_of_parent"
      }
     ],
     "missing_mark_count": 0,
@@ -385,14 +401,19 @@
      "label": "BRD1 Jan 15 2027 105 put",
      "dimension": "security",
      "value": "-200.000000",
-     "weight_of_parent": "2.5000000000",
+     "weight_of_parent": null,
      "weight_of_total": "-0.0038585941",
      "cost": "-418.700000",
      "unrealized_pnl": "218.700000",
      "unrealized_return": "0.5223310246",
      "has_children": false,
      "mark_quality": "close",
-     "flags": [],
+     "flags": [
+      {
+       "code": "denominator_not_positive",
+       "field": "weight_of_parent"
+      }
+     ],
      "missing_mark_count": 0,
      "stale_mark_count": 0
     },
@@ -401,7 +422,7 @@
      "label": "BRD1 Jan 15 2027 100 put",
      "dimension": "security",
      "value": "120.000000",
-     "weight_of_parent": "-1.5000000000",
+     "weight_of_parent": null,
      "weight_of_total": "0.0023151565",
      "cost": "221.300000",
      "unrealized_pnl": "-101.300000",
@@ -412,6 +433,10 @@
       {
        "code": "price_stale",
        "field": "value"
+      },
+      {
+       "code": "denominator_not_positive",
+       "field": "weight_of_parent"
       }
      ],
      "missing_mark_count": 0,
