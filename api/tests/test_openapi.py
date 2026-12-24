@@ -2,7 +2,6 @@
 
 import importlib
 import pkgutil
-import re
 from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any
@@ -19,12 +18,10 @@ STUBS = {
     "/api/v1/performance/summary": "PerformanceSummary",
     "/api/v1/performance/series": "PerformanceSeries",
 }
+# The only fields that may be an integer or plain text. Anything else must be a decimal string, a
+# date, an id or a fixed set of values, so a money or ratio field can't slip in under a new name.
 INTEGERS = {"missing_mark_count", "stale_mark_count"}
-# A field with one of these words in its name holds money, a price, a quantity, a rate or a ratio.
-DECIMAL_WORDS = re.compile(
-    r"(^|_)(amount|change|contributions|cost|drawdown|fees?|income|index|multiplier|pnl|price"
-    r"|proceeds|qty|quantity|rate|ratio|return|strike|twr|value|weight|xirr)(_|$)"
-)
+TEXT = {"currency", "data_sources", "detail", "field", "group_path", "id", "label", "node", "nodes"}
 FASTAPI_SCHEMAS = {"HTTPValidationError", "ValidationError"}
 
 
@@ -32,19 +29,24 @@ def _bad(node: dict[str, Any], name: str, path: str) -> Iterator[str]:
     """Yield every place under a JSON schema where a number could get in or out."""
     for child, schema in node.get("properties", {}).items():
         yield from _bad(schema, child, f"{path}.{child}")
-    nested = [*node.get("anyOf", []), *node.get("oneOf", []), *node.get("allOf", [])]
+    nested = [
+        part for key in ("anyOf", "oneOf", "allOf", "prefixItems") for part in node.get(key, [])
+    ]
     nested += [node[key] for key in ("items", "additionalProperties") if key in node]
+    nested += node.get("patternProperties", {}).values()
     for schema in nested:
         if isinstance(schema, dict):
             yield from _bad(schema, name, path)
     if nested or "properties" in node or "$ref" in node:
         return
     kind = node.get("type")
-    needs_decimal = DECIMAL_WORDS.search(name) and not name.endswith(("_date", "_count"))
-    if kind is None or kind == "number" or (kind == "integer" and name not in INTEGERS):
+    typed = node.get("format") in {"decimal", "date", "uuid"} or "enum" in node or "const" in node
+    if kind == "string":
+        allowed = typed or name in TEXT
+    else:
+        allowed = kind == "null" or (kind == "integer" and name in INTEGERS)
+    if not allowed:
         yield f"{path}: {kind}"
-    elif needs_decimal and kind != "null" and node.get("format") != "decimal":
-        yield f"{path}: plain {kind}"
 
 
 def _bad_in_model(model: type[BaseModel]) -> list[str]:
@@ -81,7 +83,7 @@ def test_no_number_in_the_openapi_document() -> None:
                 found += _bad(parameter["schema"], parameter["name"], path)
             for body in [operation.get("requestBody", {}), *operation["responses"].values()]:
                 for content in body.get("content", {}).values():
-                    found += _bad(content["schema"], "", path)
+                    found += _bad(content["schema"], "detail", path)
 
     assert found == []
 
@@ -95,10 +97,13 @@ def test_no_number_in_any_schema_model_as_input_or_output() -> None:
 
 @pytest.mark.parametrize(
     "bad_type",
-    [float, int, Decimal, str, Any, float | None, list[float], dict[str, float], MoneyStr | float],
+    [
+        *(float, int, Decimal, str, Any, float | None, MoneyStr | float),
+        *(list[float], list[str], dict[str, float], tuple[float, float]),
+    ],
 )
-def test_the_check_catches_a_bad_money_field(bad_type: Any) -> None:
-    bad = type("Bad", (BaseModel,), {"__annotations__": {"cost_total": bad_type}})
+def test_the_check_catches_a_bad_field(bad_type: Any) -> None:
+    bad = type("Bad", (BaseModel,), {"__annotations__": {"basis": bad_type}})
 
     assert _bad_in_model(bad)
 

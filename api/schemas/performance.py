@@ -1,6 +1,7 @@
 """Responses of /performance/summary and /performance/series.
 
-Every ratio is a signed decimal fraction: 0.05 is 5%.
+Every ratio is a signed decimal fraction: 0.05 is 5%. Net flows are deposits minus withdrawals for
+the portfolio or an account, and buys minus sells for a group or security.
 """
 
 from datetime import date
@@ -19,10 +20,10 @@ class PerformanceSummary(PortfolioResponse):
     period_end: date | None = Field(description="Last day actually used.")
     market_value: MoneyStr | None
     value_change: MoneyStr | None = Field(
-        description="Market value at the end minus the start, including deposits and withdrawals."
+        description="Market value at the end minus the start, including net flows."
     )
     day_change: MoneyStr | None = Field(
-        description="Change on `day_change_date`, excluding deposits and withdrawals."
+        description="Change on `day_change_date`, excluding net flows."
     )
     day_return: RatioStr | None = Field(description="Flow-adjusted return on `day_change_date`.")
     day_change_date: date | None = Field(description="The trading day the day change is for.")
@@ -30,7 +31,8 @@ class PerformanceSummary(PortfolioResponse):
         description="Time-weighted return over the period; cumulative, not annualized."
     )
     xirr_annualized: RatioStr | None = Field(
-        description="Money-weighted return; null with a flag when it can't be solved."
+        description="Money-weighted return; null with the xirr_unavailable flag when it can't be"
+        " solved or is too large for the type, as over a period of a few days."
     )
     total_return_amount: MoneyStr | None = Field(
         description="`unrealized_change` + `realized_pnl` + `income`."
@@ -58,8 +60,8 @@ class SeriesPoint(BaseModel):
     date: date
     value: MoneyStr | None = Field(description="Market value; null for a benchmark.")
     cumulative_net_contributions: MoneyStr | None = Field(
-        description="Deposits minus withdrawals since the start, excluding the starting value;"
-        " null for a benchmark."
+        description="Net flows since the start, excluding the starting value: deposits minus"
+        " withdrawals, or buys minus sells for a group or security. Null for a benchmark."
     )
     twr_index: RatioStr | None = Field(
         description="Growth from time-weighted return; 100 at the close before the period."
