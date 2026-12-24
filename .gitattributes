@@ -1,1 +1,2 @@
 fixtures/demo/responses/*.json linguist-generated
+web/src/api/openapi.json linguist-generated

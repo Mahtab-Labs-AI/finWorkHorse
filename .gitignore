@@ -14,6 +14,8 @@ build/
 # Node
 node_modules/
 web/dist/
+# Written by `pnpm generate`
+web/src/api/schema.d.ts
 *.tsbuildinfo
 
 # Environment and secrets
