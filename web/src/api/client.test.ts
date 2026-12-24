@@ -34,4 +34,18 @@ describe("API client", () => {
     expect(error).toEqual({ detail });
     expect(response.status).toBe(422);
   });
+
+  // The Vite proxy answers like this when the API is down. An empty error would pass `if (error)`.
+  it.each<[string, HeadersInit]>([
+    ["no Content-Length", {}],
+    ["Content-Length: 0", { "Content-Length": "0" }],
+  ])("returns a failure with an empty body as an error (%s)", async (_, headers) => {
+    const client = createApiClient({
+      fetch: () => Promise.resolve(new Response("", { status: 502, headers })),
+    });
+    const { data, error, response } = await client.GET("/api/v1/performance/summary");
+    expect(data).toBeUndefined();
+    expect(error).toEqual({ detail: "The API gave no reason (status 502)" });
+    expect(response.status).toBe(502);
+  });
 });
