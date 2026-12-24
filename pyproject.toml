@@ -42,6 +42,38 @@ markers = [
     "checker: needs the superuser on an empty *_test database; run by make migrations-check",
 ]
 
+# ADR-0010 section 10, default deny: float libraries only in the float zones. Indirect imports count.
+[tool.importlinter]
+root_packages = ["analytics", "api", "workers"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Only the float zones import float libraries or analytics.numeric"
+type = "forbidden"
+source_modules = ["analytics", "api", "workers"]
+forbidden_modules = ["numpy", "pandas", "scipy", "pyxirr", "quantstats", "arch", "analytics.numeric"]
+# The float zones. Adding one needs a change to ADR-0010 section 1.
+allowed_imports = [
+    "analytics.numeric -> *",
+    "analytics.returns.xirr -> **",
+    "analytics.risk -> **",
+    "analytics.risk.** -> **",
+    "analytics.tests.test_numeric -> analytics.numeric",
+]
+
+[[tool.importlinter.contracts]]
+name = "analytics.money imports only the standard library"
+type = "forbidden"
+source_modules = ["analytics.money"]
+forbidden_modules = ["*", "analytics.*"]
+# An allowlist: add standard library modules only.
+allowed_imports = [
+    "analytics.money -> collections",
+    "analytics.money -> dataclasses",
+    "analytics.money -> decimal",
+    "analytics.money -> typing",
+]
+
 [dependency-groups]
 dev = [
     "httpx2>=2.16.2",

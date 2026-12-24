@@ -1,4 +1,4 @@
-"""The import contracts in the root pyproject.toml catch a planted bad module (ADR-0010 section 10)."""
+"""The import contracts in the root pyproject.toml catch a planted bad module (ADR-0010)."""
 
 import shutil
 import subprocess
