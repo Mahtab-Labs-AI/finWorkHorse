@@ -21,7 +21,8 @@ ROWS = list(csv.DictReader(GOLDEN.read_text().splitlines()))
 def pinned_context() -> Iterator[None]:
     """install_context(), undone afterwards: DefaultContext is shared by the whole process."""
     default, names = decimal.DefaultContext, ("prec", "rounding", "traps")
-    saved = {name: getattr(default.copy(), name) for name in names}
+    original = default.copy()  # kept alive: its traps mapping is a view into it
+    saved = {name: getattr(original, name) for name in names}
     with decimal.localcontext():
         install_context()
         yield
