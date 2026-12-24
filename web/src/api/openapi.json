@@ -1555,7 +1555,8 @@
               "option",
               "bond",
               "cash",
-              "crypto"
+              "crypto",
+              "index"
             ],
             "title": "Asset Type"
           },
