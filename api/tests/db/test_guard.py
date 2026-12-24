@@ -18,6 +18,12 @@ EXTRA_POLICIES: set[tuple[str, str, str, bool, str, str | None, str | None]] = s
 SECURITY_DEFINERS: set[str] = set()
 FULL_DML = {"SELECT", "INSERT", "UPDATE", "DELETE"}
 GRANTS: dict[str, set[str]] = {}
+# On functions and the schema itself, PUBLIC's default USAGE included.
+OTHER_GRANTS = {
+    ("function uuidv7()", "EXECUTE"),
+    ("schema public", "USAGE"),
+    ("schema public", "PUBLIC USAGE"),
+}
 ISOLATION = "({} = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid)"
 TENANT_TABLES = """
     SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -174,3 +180,22 @@ def test_only_the_expected_grants_exist(app_engine: Engine) -> None:
     for relation, privilege in rows:
         grants.setdefault(relation, set()).add(privilege)
     assert grants == dict.fromkeys(tenant, FULL_DML) | GRANTS
+
+
+def test_only_the_expected_function_and_schema_grants_exist(app_engine: Engine) -> None:
+    # A null ACL is PostgreSQL's built-in default, which gives PUBLIC EXECUTE on a function.
+    with app_engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                WITH acl AS (
+                    SELECT 'function ' || oid::regprocedure AS object,
+                           coalesce(proacl, acldefault('f', proowner)) AS acl
+                    FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+                    UNION ALL SELECT 'schema ' || nspname, nspacl
+                    FROM pg_namespace WHERE nspname = 'public')
+                SELECT object, CASE grantee WHEN 0 THEN 'PUBLIC ' ELSE '' END || privilege_type
+                       || CASE WHEN is_grantable THEN ' WITH GRANT OPTION' ELSE '' END
+                FROM acl, aclexplode(acl) WHERE grantee IN (0, 'fwh_app'::regrole)
+            """)
+        ).all()
+    assert {tuple(row) for row in rows} == OTHER_GRANTS

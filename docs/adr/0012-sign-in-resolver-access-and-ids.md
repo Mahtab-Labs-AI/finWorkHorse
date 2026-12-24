@@ -21,7 +21,7 @@ ADR-0007 resolves a sign-in with `auth_resolve_user(issuer, subject, email)`: a 
      - `auth_resolver_update` (`FOR UPDATE USING (true) WITH CHECK (true)`) on `user_identities` only. The resolver never updates `users`.
    - **Why it works.** Inside the `SECURITY DEFINER` function, `current_user` is `fwh_owner`, so these policies apply. When `fwh_app` queries directly, only `tenant_isolation` does.
    - **Why it's safe.** `fwh_owner` already owns the tables and could turn RLS off, so this gives it nothing new. `fwh_app` belongs to no role.
-   - **The guard test** allowlists every policy by table, name, command, permissive flag and roles. It allowlists `public.auth_resolve_user(text, text, text)` as the only `SECURITY DEFINER` function.
+   - **The guard test** allowlists every policy by table, name, command, permissive flag, roles and expressions, and every grant to `fwh_app` or PUBLIC on a relation, a function or the `public` schema. It allowlists `public.auth_resolve_user(text, text, text)` as the only `SECURITY DEFINER` function.
 2. **`auth_resolve_user(issuer text, subject text, email text) RETURNS uuid`** is `LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''`, with every user object schema-qualified. Its steps:
    1. **Validate.** It raises if:
       - `issuer` is null or doesn't match `^https://\S+$`;
