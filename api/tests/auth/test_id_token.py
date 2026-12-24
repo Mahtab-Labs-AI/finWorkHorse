@@ -83,6 +83,8 @@ def test_another_keys_signature_is_rejected(
         ({"aud": [CLIENT_ID, "someone-else"]}, "audience"),
         ({"iss": "https://evil.example"}, "issuer"),
         ({"exp": 1_700_000_000}, "expired"),
+        ({"nbf": 4_000_000_000}, "not_yet_valid"),
+        ({"iat": 4_000_000_000}, "not_yet_valid"),
         ({"nonce": "another-nonce"}, "nonce"),
         ({"nonce": None}, "missing_claim"),
         ({"nonce": "\ud800"}, "nonce"),
@@ -151,7 +153,7 @@ def test_provider_outage_is_not_a_bad_token(
         validator.validate(issuer.token(), NONCE)
 
 
-@pytest.mark.parametrize("body", [URLError("down"), IncompleteRead(b""), b"<html>", b"{}"])
+@pytest.mark.parametrize("body", [URLError("down"), IncompleteRead(b""), b"<html>", b"[]", b"{}"])
 def test_outage_during_rotation_spares_cached_keys(
     issuer: MockIssuer,
     validator: IdTokenValidator,
@@ -164,6 +166,39 @@ def test_outage_during_rotation_spares_cached_keys(
 
     with pytest.raises(ProviderUnavailable):
         validator.validate(issuer.token(kid="k2"), NONCE)
+    assert validator.validate(issuer.token(), NONCE).email == EMAIL
+
+
+def test_failed_refresh_is_not_repeated_at_once(
+    issuer: MockIssuer, validator: IdTokenValidator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sign-ins waiting on PyJWT's lock would otherwise each sit through their own timeout."""
+    validator.validate(issuer.token(), NONCE)
+    issuer.published = ["k2"]
+    issuer.responses["/jwks"] = URLError("down")
+    pass_refresh_cooldown(monkeypatch)
+
+    for _ in range(3):
+        with pytest.raises(ProviderUnavailable):
+            validator.validate(issuer.token(kid="k2"), NONCE)
+    assert issuer.fetches["/jwks"] == 2  # the first fetch and one failed refresh
+
+    del issuer.responses["/jwks"]
+    pass_refresh_cooldown(monkeypatch)
+    assert validator.validate(issuer.token(kid="k2"), NONCE).email == EMAIL
+
+
+def test_moved_key_endpoint_is_found_without_a_restart(
+    issuer: MockIssuer, validator: IdTokenValidator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    validator.validate(issuer.token(), NONCE)
+    issuer.jwks_path = "/new-jwks"
+    issuer.responses["/jwks"] = URLError("gone")
+    real = time.monotonic
+    monkeypatch.setattr(time, "monotonic", lambda: real() + 301)  # PyJWT's key cache expires
+
+    with pytest.raises(ProviderUnavailable):
+        validator.validate(issuer.token(), NONCE)
     assert validator.validate(issuer.token(), NONCE).email == EMAIL
 
 

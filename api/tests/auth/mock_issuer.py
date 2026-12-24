@@ -37,6 +37,7 @@ class MockIssuer:
         self.provider = Provider(shape, self.issuer, CLIENT_ID, mfa_capable=True)
         self.shape = SHAPES[shape]
         self.published = ["k1"]
+        self.jwks_path = "/jwks"
         self.fetches: Counter[str] = Counter()
         self.responses: dict[str, bytes | Exception] = {}  # overrides by path
         monkeypatch.setattr(urllib.request.OpenerDirector, "open", self._open)
@@ -47,14 +48,14 @@ class MockIssuer:
         documents = {
             "/.well-known/openid-configuration": {
                 "issuer": self.issuer,
-                "jwks_uri": f"{base}/jwks",
+                "jwks_uri": f"{base}{self.jwks_path}",
             },
-            "/jwks": {"keys": [self._jwk(kid) for kid in self.published]},
+            self.jwks_path: {"keys": [self._jwk(kid) for kid in self.published]},
         }
         path = url.removeprefix(base)
-        assert path in documents, f"unexpected request to {url}"
+        assert path in documents or path in self.responses, f"unexpected request to {url}"
         self.fetches[path] += 1
-        body = self.responses.get(path, json.dumps(documents[path]).encode())
+        body = self.responses.get(path) or json.dumps(documents[path]).encode()
         if isinstance(body, Exception):
             raise body
         return io.BytesIO(body)

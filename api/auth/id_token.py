@@ -3,6 +3,7 @@
 import hmac
 import json
 import logging
+import time
 import urllib.request
 from dataclasses import dataclass
 from http.client import HTTPException
@@ -16,12 +17,14 @@ logger = logging.getLogger(__name__)
 
 CLOCK_SKEW_SECONDS = 60
 FETCH_TIMEOUT_SECONDS = 5
+FETCH_RETRY_SECONDS = 5
 FETCH_ERRORS = (OSError, HTTPException, ValueError)  # unreachable, cut off or not JSON
 REQUIRED_CLAIMS = ["exp", "iat", "iss", "aud", "sub", "nonce", "email"]
 # Google sends either spelling. We store one, so a person can't end up with two users.
 ISSUER_ALIASES = {"https://accounts.google.com": "accounts.google.com"}
 REASONS: dict[type[Exception], str] = {
     jwt.ExpiredSignatureError: "expired",
+    jwt.ImmatureSignatureError: "not_yet_valid",
     jwt.InvalidAlgorithmError: "algorithm",
     jwt.InvalidAudienceError: "audience",
     jwt.InvalidIssuerError: "issuer",
@@ -64,13 +67,40 @@ def fetch_json(url: str) -> Any:
         return json.load(response)
 
 
+class _KeyClient(jwt.PyJWKClient):
+    """PyJWT's key client, with provider faults kept apart from unknown keys."""
+
+    _failed_at: float | None = None
+
+    def fetch_data(self) -> Any:
+        # PyJWT refetches under a lock. Fail fast after a failure, or everyone waiting for the
+        # lock would sit through a timeout of their own, one after another.
+        failed_at = self._failed_at
+        if failed_at is not None and time.monotonic() - failed_at < FETCH_RETRY_SECONDS:
+            raise jwt.PyJWKClientConnectionError("the last key fetch just failed")
+        try:
+            data = super().fetch_data()
+        except Exception:
+            self._failed_at = time.monotonic()
+            raise
+        self._failed_at = None
+        return data
+
+    def get_signing_keys(self, refresh: bool = False) -> list[jwt.PyJWK]:
+        try:
+            return super().get_signing_keys(refresh)
+        except jwt.PyJWKClientError as error:
+            # PyJWT raises the same error for a key set it can't use and for an unknown kid.
+            raise jwt.PyJWKClientConnectionError("no usable key set") from error
+
+
 class IdTokenValidator:
     """Checks one provider's ID tokens. Keep one per provider: it holds the key cache."""
 
     def __init__(self, provider: Provider, *, require_mfa: bool) -> None:
         self._provider = provider
         self._require_mfa = require_mfa
-        self._keys: jwt.PyJWKClient | None = None
+        self._keys: _KeyClient | None = None
 
     def validate(self, token: str, nonce: str) -> VerifiedIdentity:
         # Raised here, outside any except block: a PyJWT error can quote the token, and
@@ -97,6 +127,7 @@ class IdTokenValidator:
             # Look in the cache first: get_signing_key holds a lock while it refetches.
             key = keys.match_kid(keys.get_signing_keys(), kid)
         except (jwt.PyJWTError, *FETCH_ERRORS):
+            self._keys = None  # run discovery again next time: the key endpoint may have moved
             return "provider_unavailable"
         try:
             key = key or keys.get_signing_key(kid)
@@ -144,9 +175,10 @@ class IdTokenValidator:
             auth_time=auth_time if type(auth_time) is int else None,
         )
 
-    def _key_client(self) -> jwt.PyJWKClient:
-        """The provider's key client, found through OIDC discovery on first use."""
-        if self._keys is None:
+    def _key_client(self) -> _KeyClient:
+        """The provider's key client, from OIDC discovery on first use or after a failure."""
+        keys = self._keys  # a local copy, because another thread may clear the attribute
+        if keys is None:
             url = self._provider.issuer.rstrip("/") + "/.well-known/openid-configuration"
             document = fetch_json(url)
             if not isinstance(document, dict) or document.get("issuer") != self._provider.issuer:
@@ -155,5 +187,5 @@ class IdTokenValidator:
             if not isinstance(jwks_uri, str) or not jwks_uri.startswith("https://"):
                 raise ValueError("the discovery document has no https:// jwks_uri")
             # Caches the key set, and refetches it once for an unknown kid, at most every 30 s.
-            self._keys = jwt.PyJWKClient(jwks_uri, timeout=FETCH_TIMEOUT_SECONDS)
-        return self._keys
+            keys = self._keys = _KeyClient(jwks_uri, timeout=FETCH_TIMEOUT_SECONDS)
+        return keys
