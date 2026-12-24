@@ -189,7 +189,7 @@ What IBKR's read tools return, per their tool definitions, and what still needs 
 
 ## API design
 
-REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics call takes the same filter block: `accounts[]` or `account_group`, `from`, `to`, `group_path[]`, `node` (drill-down position), `benchmark`.
+REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics call takes the same filter block: `accounts` or `account_group`, `from`, `to`, `group_path`, `node` (drill-down position), `benchmark`. `accounts` and `group_path` take several values by repeating the parameter (`accounts=A&accounts=B`). An unknown, contradictory or wrongly repeated filter returns 422, so a typo never shows the whole portfolio under one account's label. The published contract is `api/schemas/`; until an endpoint is built, its route returns 501.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -197,10 +197,10 @@ REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics
 | POST | `/imports` | Upload CSV (multipart) → returns batch id + column-mapping guess |
 | POST | `/imports/{id}/mapping` | Confirm mapping; returns preview (new, duplicate, error rows) |
 | POST | `/imports/{id}/commit`, `/imports/{id}/undo` | Apply or roll back a batch |
-| GET | `/transactions`, `/lots`, `/lots/{id}/closures` | Paged lists with filters |
+| GET | `/transactions`, `/lots`, `/lots/{id}/closures` | Paged lists with filters (`cursor`, `limit`); lots are as of the end of the period, even if sold since |
 | GET | `/holdings/tree` | Grouping tree for one level: value, weight, cost, $ and % return per node |
-| GET | `/allocation/history` | Weight (or $) per node per period for a date range |
-| GET | `/performance/series` | TWR index, $ value, drawdown per selected node(s) |
+| GET | `/allocation/history` | Weight and $ per node for a date range, by `interval` (daily, weekly, monthly) |
+| GET | `/performance/series` | TWR index, $ value, net contributions and drawdown for `node`, or for up to 8 `nodes` to compare (FR-11); not both |
 | GET | `/performance/summary` | TWR, XIRR, $ return split (unrealized, realized, income) |
 | GET | `/risk/metrics` | Volatility, Sharpe, Sortino, drawdown, beta, VaR, skew, kurtosis (+ rolling) |
 | GET | `/risk/distribution` | Histogram bins, normal fit, lognormal fit, Q-Q points |
@@ -223,3 +223,23 @@ REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics
 | — | `/mcp` | MCP Streamable HTTP endpoint; `/.well-known/oauth-protected-resource` for discovery |
 
 Responses carry `as_of` (last price date) and `data_sources` so the UI can show where every number came from. Long-running work returns `202` + a job id; the UI polls `/jobs/{id}` or listens on a server-sent-events stream.
+
+### Signs and units
+
+These apply to API responses. Money, prices, quantities and ratios are JSON strings (ADR-0010 section 4 rule 7).
+
+| Value | Rule |
+| --- | --- |
+| Quantity | Shares, or contracts for options, never times 100. Negative for a short lot. On a transaction, positive adds to the position and negative removes from it |
+| Price | Per share, also for an option premium. Dollars = quantity × price × multiplier |
+| Lot cost and market value | Negative for a short lot, like its quantity |
+| Unrealized P&L | Market value − remaining cost, for long and short lots. The % return divides by the absolute remaining cost |
+| Transaction `amount` | Effect on cash, net of fees: a purchase is negative, a sale positive, and zero when no cash moves |
+| Transaction `fees` | A positive cost, already inside `amount` |
+| Ratio | Signed fraction: `0.05` is 5% |
+| Weight | Share of net market value; negative for a short position, so other weights can be above 1 |
+| Missing value | Null with a flag or a count, never zero (FR-45) |
+
+Example: two SPY puts sold to open at 3.00, without fees, give a transaction with quantity −2 and amount +600, and a lot with quantity −2 and cost −600. At a price of 2.00 the lot's market value is −400, so unrealized P&L is −400 − (−600) = +200, a return of 200 / 600 = 33.3%.
+
+**Stored transactions differ.** The lot engine's input keeps `qty` and `amount` positive for `buy` and `sell`, and the type gives the direction (`fixtures/lots/fifo/README.md`). The API converts them. The stored form of types whose direction the name doesn't give, such as `split`, `reorganization` and `other`, is still to be decided in #38.
