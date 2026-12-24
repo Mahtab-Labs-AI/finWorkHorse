@@ -4,7 +4,11 @@ import os
 from functools import lru_cache
 from uuid import UUID
 
-from sqlalchemy import Connection, Engine, create_engine, text
+from psycopg import Connection as PsycopgConnection
+from sqlalchemy import Connection, Engine, create_engine, event, text
+
+# Connections per process. api/db/request.py admits this many requests at a time.
+POOL_SIZE = 15
 
 
 @lru_cache(maxsize=1)
@@ -15,7 +19,18 @@ def app_database() -> Engine:
     if not url:
         raise RuntimeError("DATABASE_URL is not set")
     # hide_parameters: SQLAlchemy would otherwise put values such as an email into error text.
-    return create_engine(url, hide_parameters=True, pool_pre_ping=True)
+    engine = create_engine(
+        url, hide_parameters=True, pool_pre_ping=True, pool_size=POOL_SIZE, max_overflow=0
+    )
+    event.listen(engine, "connect", _require_app_role)
+    return engine
+
+
+def _require_app_role(connection: PsycopgConnection, _record: object) -> None:
+    # Row-level security doesn't hold back a superuser, and fwh_owner has policies of its own.
+    if connection.info.user != "fwh_app":
+        connection.close()
+        raise RuntimeError("The app must connect as fwh_app (ADR-0011): check DATABASE_URL.")
 
 
 def set_current_user(conn: Connection, user_id: UUID) -> None:

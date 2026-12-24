@@ -1,10 +1,12 @@
 """Each request runs in one transaction, scoped to its own user (#38, ADR-0009 rule 3)."""
 
+import asyncio
 import os
 from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
+import httpx2
 import pytest
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.testclient import TestClient
@@ -99,6 +101,18 @@ def test_an_error_rolls_the_request_back(client: TestClient, a_and_b: Headers) -
 def test_a_failed_commit_is_never_reported_as_success(client: TestClient, a_and_b: Headers) -> None:
     a, _ = a_and_b
     assert client.post("/commit-fails", headers=a).status_code == 500
+
+
+def test_a_burst_of_requests_waits_instead_of_failing(client: TestClient, a_and_b: Headers) -> None:
+    # Well above both the pool size and the 40 worker threads that sync handlers share.
+    async def burst() -> list[httpx2.Response]:
+        transport = httpx2.ASGITransport(app=client.app, raise_app_exceptions=False)
+        async with httpx2.AsyncClient(transport=transport, base_url="http://test") as http:
+            return await asyncio.gather(
+                *(http.get("/users", headers=a_and_b[0]) for _ in range(120))
+            )
+
+    assert {response.status_code for response in asyncio.run(burst())} == {200}
 
 
 def test_database_errors_do_not_contain_parameters(database: Engine) -> None:
