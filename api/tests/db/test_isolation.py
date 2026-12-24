@@ -7,25 +7,15 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from api.db.session import set_current_user
+from api.tests.identities import create_person
 
 pytestmark = pytest.mark.db
 
 
-def _create_user(engine: Engine, user_id: UUID) -> None:
-    with engine.begin() as conn:
-        set_current_user(conn, user_id)
-        conn.execute(
-            text("INSERT INTO users (id, email) VALUES (:id, :email)"),
-            {"id": user_id, "email": f"{user_id}@example.test"},
-        )
-
-
 @pytest.fixture
 def users_ab(app_engine: Engine) -> tuple[UUID, UUID]:
-    a, b = uuid4(), uuid4()
-    _create_user(app_engine, a)
-    _create_user(app_engine, b)
-    return a, b
+    with app_engine.begin() as conn:
+        return create_person(conn).user_id, create_person(conn).user_id
 
 
 def test_a_sees_only_own_row(app_engine: Engine, users_ab: tuple[UUID, UUID]) -> None:
@@ -46,7 +36,7 @@ def test_a_cannot_update_or_delete_b(app_engine: Engine, users_ab: tuple[UUID, U
         assert (update.rowcount, delete.rowcount) == (0, 0)
     with app_engine.begin() as conn:
         set_current_user(conn, b)
-        assert conn.execute(text("SELECT email FROM users")).scalar_one() == f"{b}@example.test"
+        assert conn.execute(text("SELECT email FROM users")).scalar_one() != "x@example.test"
 
 
 def test_a_cannot_insert_a_row_for_someone_else(
