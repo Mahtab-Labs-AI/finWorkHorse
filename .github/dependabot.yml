@@ -1,5 +1,5 @@
 # Weekly version updates (#30): minor and patch updates share one pull request per
-# ecosystem; each major gets its own, so a breaking one cannot block the rest.
+# ecosystem; majors come separately, so a breaking one does not hold up the rest.
 # Options: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
 version: 2
 updates:
@@ -24,6 +24,13 @@ updates:
       web:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+      # These majors depend on each other, so each set moves in one pull request.
+      eslint-major:
+        patterns: ["eslint", "@eslint/js"]
+        update-types: ["major"]
+      vite-major:
+        patterns: ["vite", "vitest", "@vitejs/plugin-react"]
+        update-types: ["major"]
     ignore:
       # The stack is React 18 (AGENTS.md); a major upgrade is a deliberate change.
       - dependency-name: "react"
@@ -36,6 +43,9 @@ updates:
       - dependency-name: "@types/react-dom"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # Remove once typescript-eslint supports the next TypeScript major.
+      - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
 
   # "/" makes Dependabot search .github/workflows.
