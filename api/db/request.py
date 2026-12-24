@@ -6,10 +6,14 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, HTTPException
+from psycopg.pq import TransactionStatus
 from sqlalchemy import Connection
 
 from api.db.session import POOL_SIZE, app_database, set_current_user
 
+# After this long a request gets a 503. The pool's own timeout never applies, because only as many
+# requests as it has connections get past the queue.
+SLOT_WAIT_SECONDS = 10.0
 _free_connections = asyncio.Semaphore(POOL_SIZE)
 
 
@@ -24,8 +28,17 @@ async def connection_slot() -> AsyncIterator[None]:
     Waiting inside the pool would hold a worker thread. A burst could then take every thread, and
     the requests that hold the connections could never run and give them back.
     """
-    async with _free_connections:
+    try:
+        async with asyncio.timeout(SLOT_WAIT_SECONDS):
+            await _free_connections.acquire()
+    except TimeoutError:
+        raise HTTPException(
+            status_code=503, detail="The database is busy", headers={"Retry-After": "5"}
+        ) from None
+    try:
         yield
+    finally:
+        _free_connections.release()
 
 
 def tenant_connection(
@@ -36,6 +49,19 @@ def tenant_connection(
     with app_database().begin() as conn:
         set_current_user(conn, user_id)
         yield conn
+        _refuse_lost_writes(conn)
+
+
+def _refuse_lost_writes(conn: Connection) -> None:
+    """Fail a request whose handler caught a database error and carried on.
+
+    The error aborted the transaction, and PostgreSQL answers its COMMIT with a rollback and no
+    error, so the writes would be lost behind a 200. Wrap a statement that may fail in
+    `with conn.begin_nested():`, which keeps the rest of the transaction.
+    """
+    driver = conn.connection.driver_connection
+    if driver is None or driver.info.transaction_status == TransactionStatus.INERROR:
+        raise RuntimeError("A caught database error aborted the transaction: use begin_nested()")
 
 
 # scope="function" ends the transaction before the response is sent. FastAPI's default ends it

@@ -9,6 +9,10 @@ from sqlalchemy import Connection, Engine, create_engine, event, text
 
 # Connections per process. api/db/request.py admits this many requests at a time.
 POOL_SIZE = 15
+# A stalled database must fail requests, not hold their connections forever. A job that needs longer
+# can SET LOCAL statement_timeout.
+CONNECT_TIMEOUT_SECONDS = 5
+STATEMENT_TIMEOUT_SECONDS = 15
 
 
 @lru_cache(maxsize=1)
@@ -20,7 +24,15 @@ def app_database() -> Engine:
         raise RuntimeError("DATABASE_URL is not set")
     # hide_parameters: SQLAlchemy would otherwise put values such as an email into error text.
     engine = create_engine(
-        url, hide_parameters=True, pool_pre_ping=True, pool_size=POOL_SIZE, max_overflow=0
+        url,
+        hide_parameters=True,
+        pool_pre_ping=True,
+        pool_size=POOL_SIZE,
+        max_overflow=0,
+        connect_args={
+            "connect_timeout": CONNECT_TIMEOUT_SECONDS,
+            "options": f"-c statement_timeout={STATEMENT_TIMEOUT_SECONDS}s",
+        },
     )
     event.listen(engine, "connect", _require_app_role)
     return engine

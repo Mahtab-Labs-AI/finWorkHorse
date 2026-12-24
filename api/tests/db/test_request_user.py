@@ -3,6 +3,7 @@
 import asyncio
 import os
 from collections.abc import Iterator
+from contextlib import nullcontext, suppress
 from typing import Annotated
 from uuid import UUID
 
@@ -64,6 +65,13 @@ def client(database: Engine) -> TestClient:
         conn.execute(text("INSERT INTO late VALUES (1), (1)"))
         return "saved"
 
+    @app.post("/caught-error")
+    def caught_error(conn: TenantConnection, savepoint: bool) -> str:
+        conn.execute(text("""UPDATE users SET settings = '{"theme": "dark"}'"""))
+        with suppress(DBAPIError), conn.begin_nested() if savepoint else nullcontext():
+            conn.execute(text("SELECT 1 / 0"))
+        return "saved"
+
     return TestClient(app, raise_server_exceptions=False)
 
 
@@ -103,6 +111,23 @@ def test_a_failed_commit_is_never_reported_as_success(client: TestClient, a_and_
     assert client.post("/commit-fails", headers=a).status_code == 500
 
 
+def test_a_caught_error_that_lost_the_writes_is_not_a_success(
+    client: TestClient, a_and_b: Headers
+) -> None:
+    # PostgreSQL answers COMMIT on an aborted transaction with a rollback and no error.
+    a, _ = a_and_b
+    assert client.post("/caught-error?savepoint=false", headers=a).status_code == 500
+    assert client.get("/users", headers=a).json()["settings"] == [{}]
+
+
+def test_a_savepoint_keeps_the_writes_around_a_caught_error(
+    client: TestClient, a_and_b: Headers
+) -> None:
+    a, _ = a_and_b
+    assert client.post("/caught-error?savepoint=true", headers=a).status_code == 200
+    assert client.get("/users", headers=a).json()["settings"] == [{"theme": "dark"}]
+
+
 def test_a_burst_of_requests_waits_instead_of_failing(client: TestClient, a_and_b: Headers) -> None:
     # Well above both the pool size and the 40 worker threads that sync handlers share.
     async def burst() -> list[httpx2.Response]:
@@ -121,3 +146,8 @@ def test_database_errors_do_not_contain_parameters(database: Engine) -> None:
         resolve(conn, *claims)
     assert "auth_resolve_user: issuer must" in str(error.value)
     assert not [claim for claim in claims if claim in str(error.value)]
+
+
+def test_a_statement_cannot_run_forever(database: Engine) -> None:
+    with database.connect() as conn:
+        assert conn.execute(text("SHOW statement_timeout")).scalar_one() == "15s"
