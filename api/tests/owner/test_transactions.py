@@ -5,104 +5,22 @@ Only fwh_owner can create a security, so the tests commit one as the owner and t
 """
 
 import re
-from collections.abc import Iterator
-from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import get_args
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, text
 from sqlalchemy.exc import DBAPIError
 
-from api.db.session import set_current_user
 from api.schemas.activity import TransactionType
-from api.tests.identities import create_person
+from api.tests.owner.holders import Holder, create_account, insert
 
 pytestmark = pytest.mark.owner
 
 TABLES = ["import_batches", "transactions"]
 TRADE_CHECK, SIGN_CHECK = "transactions_trade_fields_ck", "transactions_trade_signs_ck"
-
-
-def insert(conn: Connection, table: str, values: dict[str, object]) -> UUID:
-    columns, params = ", ".join(values), ", ".join(f":{column}" for column in values)
-    sql = f"INSERT INTO {table} ({columns}) VALUES ({params}) RETURNING id"
-    return UUID(str(conn.execute(text(sql), values).scalar_one()))
-
-
-@dataclass(frozen=True)
-class Holder:
-    """A user with one account and one committed import batch."""
-
-    user_id: UUID
-    account_id: UUID
-    batch_id: UUID
-    security_id: UUID
-
-    def batch(self) -> dict[str, object]:
-        keys = {"user_id": self.user_id, "account_id": self.account_id}
-        return keys | {"file_key": "file", "kind": "transactions", "row_count": 1}
-
-    def buy(self, **changes: object) -> dict[str, object]:
-        """10 shares at 25.50 with a 1.00 fee."""
-        return {
-            "user_id": self.user_id,
-            "account_id": self.account_id,
-            "import_batch_id": self.batch_id,
-            "security_id": self.security_id,
-            "type": "buy",
-            "trade_date": date(2026, 1, 2),
-            "seq": 1,
-            "qty": Decimal(10),
-            "price": Decimal("25.5"),
-            "amount": Decimal(-256),
-            "fees": Decimal(1),
-            "row_hash": str(uuid4()),
-        } | changes
-
-    def rows(self) -> dict[str, dict[str, object]]:
-        return {"import_batches": self.batch(), "transactions": self.buy(seq=2)}
-
-
-def create_account(conn: Connection, user_id: UUID) -> UUID:
-    account = {"user_id": user_id, "name": "Main", "broker": "X", "type": "ira"}
-    return insert(conn, "accounts", account)
-
-
-@pytest.fixture
-def a_and_b(app_engine: Engine, owner_engine: Engine) -> tuple[Holder, Holder]:
-    with owner_engine.begin() as conn:
-        stock = {"name": "T", "asset_type": "stock", "multiplier": 1}
-        security_id = insert(conn, "securities", stock)
-
-    def create(conn: Connection) -> Holder:
-        user_id = create_person(conn).user_id
-        account_id, unset = create_account(conn, user_id), uuid4()
-        batch_id = insert(
-            conn, "import_batches", Holder(user_id, account_id, unset, security_id).batch()
-        )
-        holder = Holder(user_id, account_id, batch_id, security_id)
-        insert(conn, "transactions", holder.buy())
-        return holder
-
-    with app_engine.begin() as conn:
-        return create(conn), create(conn)
-
-
-@pytest.fixture
-def a(a_and_b: tuple[Holder, Holder]) -> Holder:
-    return a_and_b[0]
-
-
-@pytest.fixture
-def conn(app_engine: Engine, a: Holder) -> Iterator[Connection]:
-    """fwh_app, scoped to user A, in a transaction that is always rolled back."""
-    with app_engine.connect() as connection, connection.begin() as transaction:
-        set_current_user(connection, a.user_id)
-        yield connection
-        transaction.rollback()
 
 
 @pytest.mark.parametrize("table", TABLES)
