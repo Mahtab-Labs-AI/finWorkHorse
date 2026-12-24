@@ -45,12 +45,20 @@ def test_an_identity_belongs_to_one_user_only(
         conn.execute(text(INSERT_IDENTITY), params)
 
 
-@pytest.mark.parametrize("claim", ["issuer", "subject"])
-def test_empty_claims_are_refused(conn: Connection, claim: str) -> None:
+@pytest.mark.parametrize(
+    ("claim", "value", "constraint"),
+    [
+        ("subject", "", "subject_not_empty"),
+        ("issuer", "", "issuer_https"),  # CHECKs run in name order, before issuer_not_empty
+        ("issuer", "http://idp.example.test", "issuer_https"),
+        ("issuer", "accounts.example.test", "issuer_https"),
+    ],
+)
+def test_bad_claims_are_refused(conn: Connection, claim: str, value: str, constraint: str) -> None:
     issuer, subject = unique_claims()
     params = {"user_id": create_person(conn).user_id, "issuer": issuer, "subject": subject}
-    with pytest.raises(DBAPIError, match=f'"user_identities_{claim}_not_empty_ck"'):
-        conn.execute(text(INSERT_IDENTITY), params | {claim: ""})
+    with pytest.raises(DBAPIError, match=f'"user_identities_{constraint}_ck"'):
+        conn.execute(text(INSERT_IDENTITY), params | {claim: value})
 
 
 def test_identity_needs_an_existing_user(conn: Connection) -> None:

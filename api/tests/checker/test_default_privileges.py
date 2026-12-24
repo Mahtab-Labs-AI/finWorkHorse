@@ -54,18 +54,23 @@ def custom_default(request: pytest.FixtureRequest, superuser_conninfo: str) -> I
             conn.execute(f"ALTER DEFAULT PRIVILEGES FOR ROLE fwh_owner {remove}")
 
 
-def alembic_as_owner(owner_url: URL, *args: str) -> tuple[int, bool]:
-    """Run alembic as fwh_owner; return its exit code and whether it gave 0003's refusal.
-
-    Only these two values are asserted on, so a failure never prints alembic's own output.
-    """
-    result = subprocess.run(
+def run_alembic(owner_url: URL, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run alembic as fwh_owner."""
+    return subprocess.run(
         [sys.executable, "-m", "alembic", *args],
         env=child_env({"DATABASE_URL": owner_url}),
         capture_output=True,
         text=True,
         check=False,
     )
+
+
+def alembic_as_owner(owner_url: URL, *args: str) -> tuple[int, bool]:
+    """Run alembic as fwh_owner; return its exit code and whether it gave 0003's refusal.
+
+    Only these two values are asserted on, so a failure never prints alembic's own output.
+    """
+    result = run_alembic(owner_url, *args)
     refused = "custom default privileges on functions" in result.stderr or (
         "not the ones 0003 set" in result.stderr
     )
