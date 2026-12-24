@@ -17,7 +17,7 @@
 | API contract | Every endpoint vs OpenAPI schema; tenant isolation (user A can never read user B) | Schemathesis, pytest | Isolation test blocks release |
 | Frontend unit | Chart data transforms, drill-down state, theme switch | Vitest, React Testing Library |  |
 | End to end | Upload CSV → dashboard → drill to lot → change range → switch theme | Playwright | Runs on every PR |
-| Visual | Key screens in light and dark themes | Playwright screenshots | Diff reviewed |
+| Visual | Key screens in light and dark themes | Playwright screenshots (`make test-visual`) | Runs on every PR; any difference fails until the new images are committed and reviewed |
 | Accessibility | Contrast, keyboard navigation, chart table fallback | axe-core in Playwright | WCAG 2.1 AA |
 | Performance | 5 accounts, 500 lots, 3 years of daily data | k6, pytest-benchmark | Dashboard p95 < 1.5 s |
 | Security | Dependency scan, OWASP top 10, secrets scan, RLS policy review | Dependabot, ZAP, gitleaks | No high findings at beta |

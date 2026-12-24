@@ -74,6 +74,8 @@ make mock              # the web app on the demo portfolio (fixtures/demo/) inst
 make down              # stop the stack (make clean also deletes the local database volume)
 make logs              # follow the logs of every service
 make test              # test-python (pytest), then test-web (vitest)
+make test-visual       # compare screenshots of the web app with web/visual/screens/ (needs only Docker)
+make update-visual     # rewrite those reference screenshots
 make golden            # golden-file tests; the FIFO cases fail until the lot engine (#59) lands
 make lint              # lint-python (ruff check, ruff format --check, mypy, lint-imports), then lint-web (eslint, tsc)
 make openapi           # write web/src/api/openapi.json; run it after any change to the API contract
@@ -85,7 +87,9 @@ make migrations-check  # step up, db tests as fwh_app, owner tests as fwh_owner,
 
 Tests that need the database are marked `db` and run as `fwh_app`. Tests of what only the table owner can do are marked `owner` and run as `fwh_owner`; that URL is built inside the checker and never goes in `.env`, compose or CI. Tests of the checker and the role bootstrap are marked `checker` and run as the superuser. `make test` skips all three markers, and `make migrations-check` runs them. `make migrations-check` destroys data, so `MIGRATIONS_DATABASE_URL` must be the superuser URL of a database whose name ends in `_test`, with no query string. To run it locally, create a throwaway database first (`docker compose exec db createdb -U finworkhorse finworkhorse_test`) and set the two `FWH_*` passwords. The database must start empty; after a failed run, drop and recreate it. It fails if there are no migrations, if any test in a pass fails or is skipped, if none pass, if a downgrade doesn't restore the catalog snapshot taken before its migration ran (ADR-0012), or if anything is left behind.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`, as four jobs that call these targets: `python` (`uv sync --locked`, `lint-python`, `test-python`), `web` (`pnpm install --frozen-lockfile`, `lint-web`, `test-web`, `build-web`), `compose-smoke` (`make dev`, `/health`, the web page rendered in headless Chrome, and demo data through `make mock`) and `migrations`. To cover the same ground locally, run `uv sync --locked`, `make lint test build-web` and `make dev`. Branch protection on `main` requires all four.
+**Screenshots.** `make test-visual` runs `web/visual/*.visual.ts` against the production build in Playwright's Docker image, so every machine has the same browser and fonts, and any differing pixel fails. The expected, actual and diff images are in `web/visual/results/`; in CI, download the `screenshot-differences` artifact of the failed run. Run `make update-visual` only for an intended visual change, and commit the new images in the same PR so they are reviewed. An upgrade of `@playwright/test` (pinned to an exact version, which also picks the image) may need it too.
+
+CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`, as four jobs that call these targets: `python` (`uv sync --locked`, `lint-python`, `test-python`), `web` (`pnpm install --frozen-lockfile`, `lint-web`, `test-web`, `build-web`, `test-visual`), `compose-smoke` (`make dev`, `/health`, the web page rendered in headless Chrome, and demo data through `make mock`) and `migrations`. To cover the same ground locally, run `uv sync --locked`, `make lint test build-web test-visual` and `make dev`. Branch protection on `main` requires all four.
 
 **API client.** `web/src/api/client.ts` is typed from the API contract. The contract file `web/src/api/openapi.json` is committed, and a Python test fails when it is out of date. The types, `schema.d.ts`, are git-ignored, so run `pnpm generate` once after a fresh clone for your editor. Vite forwards `/api` to `API_URL` (default `http://localhost:8000`).
 

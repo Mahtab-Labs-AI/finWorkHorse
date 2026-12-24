@@ -14,6 +14,7 @@ build/
 # Node
 node_modules/
 web/dist/
+web/visual/results/
 # Written by `pnpm generate`
 web/src/api/schema.d.ts
 *.tsbuildinfo
