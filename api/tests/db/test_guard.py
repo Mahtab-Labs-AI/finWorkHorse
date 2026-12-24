@@ -22,6 +22,8 @@ EXPECTED = {
     "account_group_members",
     "securities",
     "security_identifiers",
+    "import_batches",
+    "transactions",
 }
 # Everything beyond one tenant_isolation policy per tenant table, full DML for fwh_app on those
 # tables and no SECURITY DEFINER function is listed here on purpose (ADR-0012).
