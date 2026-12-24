@@ -66,6 +66,28 @@ def test_fwh_app_can_use_only_the_public_schema_and_create_none(app_engine: Engi
 @pytest.mark.parametrize(
     "statement",
     [
+        "CREATE TEMPORARY TABLE t (id int)",
+        "CREATE DOMAIN pg_temp.uuid AS pg_catalog.uuid",
+        "CREATE FUNCTION pg_temp.f() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+    ],
+)
+def test_fwh_app_cannot_create_temporary_objects(app_engine: Engine, statement: str) -> None:
+    with (
+        app_engine.connect() as conn,
+        pytest.raises(DBAPIError, match="permission denied to create temporary tables"),
+    ):
+        conn.execute(text(statement))
+
+
+def test_neither_role_may_use_temporary_objects(app_engine: Engine) -> None:
+    allowed = text("SELECT has_database_privilege(:role, current_database(), 'TEMPORARY')")
+    with app_engine.connect() as conn:
+        assert [conn.execute(allowed, {"role": role}).scalar_one() for role in ROLES] == [False] * 2
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
         "SET ROLE fwh_owner",
         "ALTER TABLE users DISABLE ROW LEVEL SECURITY",
         "ALTER TABLE users NO FORCE ROW LEVEL SECURITY",
