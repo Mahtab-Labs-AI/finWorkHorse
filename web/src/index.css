@@ -1,1 +1,87 @@
 @import "tailwindcss";
+
+/* Follow the theme switcher, which sets data-theme on <html>, not only the OS. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  color-scheme: light;
+  --page: #f8fafc;
+  --surface: #ffffff;
+  --ink: #0f172b;
+  --ink-muted: #45556c;
+  --line: #cad5e2;
+  --accent: #1d4ed8;
+  --accent-ink: #ffffff;
+  --focus: #1d4ed8;
+
+  /*
+   * One colour per asset class, the same in both themes and on every chart (docs/ux.md).
+   * For chart marks and swatches (3:1), not text. ETFs take the class of what they hold.
+   * Options is red and cash is green, so never use these two for loss and gain.
+   * tokens.test.ts checks contrast and colour-blind separation.
+   */
+  --asset-equity: #2666de;
+  --asset-fixed-income: #13a28a;
+  --asset-commodity: #bf821a;
+  --asset-crypto: #977ccd;
+  --asset-options: #d61d1a;
+  --asset-cash: #0f7727;
+  --asset-other: #606876;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #020618;
+  --surface: #0f172b;
+  --ink: #f1f5f9;
+  --ink-muted: #90a1b9;
+  --line: #314158;
+  --accent: #93c5fd;
+  --accent-ink: #020618;
+  --focus: #93c5fd;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-focus: var(--focus);
+  --color-asset-equity: var(--asset-equity);
+  --color-asset-fixed-income: var(--asset-fixed-income);
+  --color-asset-commodity: var(--asset-commodity);
+  --color-asset-crypto: var(--asset-crypto);
+  --color-asset-options: var(--asset-options);
+  --color-asset-cash: var(--asset-cash);
+  --color-asset-other: var(--asset-other);
+}
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, sans-serif;
+  --text-title: 1.875rem;
+  --text-title--line-height: 2.25rem;
+  --text-heading: 1.25rem;
+  --text-heading--line-height: 1.75rem;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-label: 0.875rem;
+  --text-label--line-height: 1.25rem;
+
+  /* Named steps on Tailwind's 4px scale: page edge, inside a panel, between stacked items. */
+  --spacing-page: 1.5rem;
+  --spacing-panel: 1rem;
+  --spacing-stack: 0.75rem;
+}
+
+@layer base {
+  body {
+    @apply bg-page text-body text-ink;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-focus;
+  }
+}
