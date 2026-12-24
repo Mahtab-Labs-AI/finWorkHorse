@@ -15,12 +15,20 @@ EXPECTED = {"users", "user_identities"}
 # Everything beyond one tenant_isolation policy per tenant table, full DML for fwh_app on those
 # tables and no SECURITY DEFINER function is listed here on purpose (ADR-0012).
 # (table, policy, command, permissive, roles, USING, WITH CHECK)
-EXTRA_POLICIES: set[tuple[str, str, str, bool, str, str | None, str | None]] = set()
-SECURITY_DEFINERS: set[str] = set()  # "public.name(argument types)"
+EXTRA_POLICIES: set[tuple[str, str, str, bool, str, str | None, str | None]] = {
+    ("users", "auth_resolver_select", "r", True, "fwh_owner", "true", None),
+    ("users", "auth_resolver_insert", "a", True, "fwh_owner", None, "true"),
+    ("user_identities", "auth_resolver_select", "r", True, "fwh_owner", "true", None),
+    ("user_identities", "auth_resolver_insert", "a", True, "fwh_owner", None, "true"),
+    ("user_identities", "auth_resolver_update", "w", True, "fwh_owner", "true", "true"),
+}
+SECURITY_DEFINERS = {"public.auth_resolve_user(text, text, text)"}
 FULL_DML = {"SELECT", "INSERT", "UPDATE", "DELETE"}
-GRANTS: dict[str, set[str]] = {}  # an empty set means fwh_app has no access
+# An empty set means fwh_app has no access.
+GRANTS = {"users": {"SELECT", "UPDATE (settings)"}, "user_identities": {"SELECT"}}
 # On functions and the schema itself, PUBLIC's default USAGE included.
 OTHER_GRANTS = {
+    ("function auth_resolve_user(text,text,text)", "EXECUTE"),
     ("function uuidv7()", "EXECUTE"),
     ("schema public", "USAGE"),
     ("schema public", "PUBLIC USAGE"),
