@@ -1,0 +1,70 @@
+"""The app refuses to start on an unsafe sign-in configuration (ADR-0007, MFA)."""
+
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from api.auth.config import AuthConfigError
+from api.main import app
+
+VALID = {
+    "AUTH_PROVIDERS": "google, auth0",
+    "AUTH_GOOGLE_ISSUER": "https://accounts.google.com",
+    "AUTH_GOOGLE_CLIENT_ID": "google-client",
+    "AUTH_AUTH0_ISSUER": "https://tenant.example.auth0.com/",
+    "AUTH_AUTH0_CLIENT_ID": "auth0-client",
+    "AUTH_AUTH0_MFA_CAPABLE": "true",
+}
+
+
+def start(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> int:
+    for name in [name for name in os.environ if name.startswith("AUTH_")]:
+        monkeypatch.delenv(name)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    with TestClient(app) as client:
+        return client.get("/health").status_code
+
+
+def test_refuses_to_start_if_any_provider_is_not_mfa_capable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(AuthConfigError, match="google"):
+        start(monkeypatch, {**VALID, "AUTH_REQUIRE_MFA": "true"})
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {},
+        VALID,
+        {**VALID, "AUTH_REQUIRE_MFA": "true", "AUTH_GOOGLE_MFA_CAPABLE": "true"},
+    ],
+    ids=["no sign-in", "MFA optional", "all capable"],
+)
+def test_starts_with_a_safe_configuration(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
+) -> None:
+    assert start(monkeypatch, env) == 200
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("AUTH_REQUIRE_MFA", "yes-please"),
+        ("AUTH_GOOGLE_MFA_CAPABLE", "1"),
+        ("AUTH_GOOGLE_CLIENT_ID", " "),
+        ("AUTH_GOOGLE_ISSUER", "http://accounts.google.com"),
+        ("AUTH_PROVIDERS", "google,bad-name"),
+        ("AUTH_PROVIDERS", "google,auth0,google"),
+    ],
+)
+def test_bad_setting_is_named_without_its_value(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    with pytest.raises(AuthConfigError, match=name) as caught:
+        start(monkeypatch, {**VALID, name: value})
+
+    if value.strip():
+        assert value not in str(caught.value)
