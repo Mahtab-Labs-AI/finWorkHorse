@@ -158,6 +158,19 @@ def test_every_flag_names_a_field_of_what_it_describes(scope: str) -> None:
         assert {flag["field"] for flag in flagged["flags"]} <= fields.keys()
 
 
+def test_a_stale_price_is_flagged_on_every_figure_it_affects() -> None:
+    exact = {"realized_pnl", "income"}
+    figures = {
+        *("market_value", "value_change", "day_change", "day_return", "twr", "xirr_annualized"),
+        *("total_return_amount", "unrealized_change"),
+    }
+
+    for scope, expected in {"all": figures, "taxable": figures, "roth": set()}.items():
+        flags = load(scope)["summary"]["flags"]
+        assert {flag["field"] for flag in flags if flag["code"] == "price_stale"} == expected
+        assert not {flag["field"] for flag in flags} & exact
+
+
 @pytest.mark.parametrize("scope", SCOPES)
 def test_xirr_grows_the_opening_value_and_deposits_to_the_closing_value(scope: str) -> None:
     summary = load(scope)["summary"]

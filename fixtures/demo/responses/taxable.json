@@ -9,6 +9,34 @@
    {
     "code": "price_stale",
     "field": "market_value"
+   },
+   {
+    "code": "price_stale",
+    "field": "value_change"
+   },
+   {
+    "code": "price_stale",
+    "field": "day_change"
+   },
+   {
+    "code": "price_stale",
+    "field": "day_return"
+   },
+   {
+    "code": "price_stale",
+    "field": "twr"
+   },
+   {
+    "code": "price_stale",
+    "field": "xirr_annualized"
+   },
+   {
+    "code": "price_stale",
+    "field": "total_return_amount"
+   },
+   {
+    "code": "price_stale",
+    "field": "unrealized_change"
    }
   ],
   "period_start": "2026-01-01",

@@ -171,6 +171,12 @@ def _envelope(flags: list[dict[str, str]]) -> dict[str, Any]:
 
 PERIOD = {"period_start": "2026-01-01", "period_end": END}
 
+# The summary figures that rest on the closing prices; realized P&L and income don't.
+PRICED = (
+    *("market_value", "value_change", "day_change", "day_return", "twr", "xirr_annualized"),
+    *("total_return_amount", "unrealized_change"),
+)
+
 
 def _performance(scope: str) -> tuple[dict[str, Any], dict[str, Any]]:
     index = peak = Decimal(100)
@@ -196,7 +202,7 @@ def _performance(scope: str) -> tuple[dict[str, Any], dict[str, Any]]:
     realized = _sum(lot["realized"] for lot in final)
     income = _booked(scope, {"dividend", "interest"}, START, END)
     summary = {
-        **_envelope(_flags(final, "market_value")),
+        **_envelope([flag for field in PRICED for flag in _flags(final, field)]),
         **{**PERIOD, "market_value": _text(closing), "value_change": _text(closing - opening)},
         **{"day_change": _text(closing - day_before), "day_change_date": END},
         **{"day_return": _text(closing / day_before - 1, 10), "twr": _text(index / 100 - 1, 10)},
