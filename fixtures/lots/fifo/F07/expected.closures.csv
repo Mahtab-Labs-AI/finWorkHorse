@@ -1,0 +1,2 @@
+open_txn_id,close_txn_id,qty,proceeds,cost,realized_pnl,term
+t1,t2,60.00000000,900.000000,600.000000,300.000000,short
