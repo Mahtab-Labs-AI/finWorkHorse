@@ -1,7 +1,7 @@
 """Responses of /performance/summary and /performance/series.
 
 Every ratio is a signed decimal fraction: 0.05 is 5%. Net flows are deposits minus withdrawals for
-the portfolio or an account, and buys minus sells for a group or security.
+the portfolio or an account, and buys minus sells and income for a group or security.
 """
 
 from datetime import date
@@ -28,7 +28,8 @@ class PerformanceSummary(PortfolioResponse, MarkCounts):
     day_return: RatioStr | None = Field(description="Flow-adjusted return on `day_change_date`.")
     day_change_date: date | None = Field(description="The trading day the day change is for.")
     twr: RatioStr | None = Field(
-        description="Time-weighted return over the period; cumulative, not annualized."
+        description="Time-weighted total return over the period, including dividends and interest;"
+        " cumulative, not annualized."
     )
     xirr_annualized: RatioStr | None = Field(
         description="Money-weighted return; null with the xirr_unavailable flag when it can't be"
@@ -64,8 +65,8 @@ class SeriesPoint(MarkCounts):
     date: date
     value: MoneyStr | None = Field(description="Market value; null for a benchmark.")
     cumulative_net_contributions: MoneyStr | None = Field(
-        description="Net flows since the start, excluding the starting value: deposits minus"
-        " withdrawals, or buys minus sells for a group or security. Null for a benchmark."
+        description="Paid in since the start, excluding the starting value: deposits minus"
+        " withdrawals, or buys minus sells (not income) for a group or security. Null for a benchmark."
     )
     twr_index: RatioStr | None = Field(
         description="Growth from time-weighted return; 100 at the close before the period."

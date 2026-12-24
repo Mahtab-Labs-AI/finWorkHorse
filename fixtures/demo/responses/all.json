@@ -46,7 +46,7 @@
   "day_change": "154.000000",
   "day_change_date": "2026-11-30",
   "day_return": "0.0019326084",
-  "twr": "0.0887096024",
+  "twr": "0.0885499852",
   "xirr_annualized": "0.0990770860",
   "total_return_amount": "6459.050000",
   "unrealized_change": "5535.100000",
@@ -101,8 +101,8 @@
       "date": "2026-04-30",
       "value": "74019.800000",
       "cumulative_net_contributions": "5000.000000",
-      "twr_index": "100.9356536999",
-      "drawdown": "-0.0046178252",
+      "twr_index": "100.9208553859",
+      "drawdown": "-0.0047637595",
       "missing_mark_count": 0,
       "stale_mark_count": 0
      },
@@ -110,7 +110,7 @@
       "date": "2026-05-29",
       "value": "75334.800000",
       "cumulative_net_contributions": "5000.000000",
-      "twr_index": "102.7288277508",
+      "twr_index": "102.7137665372",
       "drawdown": "0.0000000000",
       "missing_mark_count": 0,
       "stale_mark_count": 0
@@ -119,7 +119,7 @@
       "date": "2026-06-30",
       "value": "76519.800000",
       "cumulative_net_contributions": "5000.000000",
-      "twr_index": "104.3447298424",
+      "twr_index": "104.3294317191",
       "drawdown": "0.0000000000",
       "missing_mark_count": 0,
       "stale_mark_count": 0
@@ -128,7 +128,7 @@
       "date": "2026-07-31",
       "value": "77609.800000",
       "cumulative_net_contributions": "5000.000000",
-      "twr_index": "105.8310870405",
+      "twr_index": "105.8155710003",
       "drawdown": "0.0000000000",
       "missing_mark_count": 0,
       "stale_mark_count": 0
@@ -137,7 +137,7 @@
       "date": "2026-08-31",
       "value": "76409.800000",
       "cumulative_net_contributions": "5000.000000",
-      "twr_index": "104.1947304921",
+      "twr_index": "104.1794543604",
       "drawdown": "-0.0154619649",
       "missing_mark_count": 0,
       "stale_mark_count": 0
@@ -146,7 +146,7 @@
       "date": "2026-09-30",
       "value": "77038.950000",
       "cumulative_net_contributions": "5000.000000",
-      "twr_index": "105.0526585941",
+      "twr_index": "105.0372566804",
       "drawdown": "-0.0073553855",
       "missing_mark_count": 0,
       "stale_mark_count": 0
@@ -155,7 +155,7 @@
       "date": "2026-10-30",
       "value": "78512.650000",
       "cumulative_net_contributions": "5000.000000",
-      "twr_index": "107.0622407986",
+      "twr_index": "107.0465442573",
       "drawdown": "0.0000000000",
       "missing_mark_count": 0,
       "stale_mark_count": 0
@@ -164,7 +164,7 @@
       "date": "2026-11-30",
       "value": "79839.050000",
       "cumulative_net_contributions": "5000.000000",
-      "twr_index": "108.8709602367",
+      "twr_index": "108.8549985166",
       "drawdown": "0.0000000000",
       "missing_mark_count": 0,
       "stale_mark_count": 1

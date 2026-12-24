@@ -2188,7 +2188,7 @@
               }
             ],
             "title": "Twr",
-            "description": "Time-weighted return over the period; cumulative, not annualized."
+            "description": "Time-weighted total return over the period, including dividends and interest; cumulative, not annualized."
           },
           "xirr_annualized": {
             "anyOf": [
@@ -2365,7 +2365,7 @@
               }
             ],
             "title": "Cumulative Net Contributions",
-            "description": "Net flows since the start, excluding the starting value: deposits minus withdrawals, or buys minus sells for a group or security. Null for a benchmark."
+            "description": "Paid in since the start, excluding the starting value: deposits minus withdrawals, or buys minus sells (not income) for a group or security. Null for a benchmark."
           },
           "twr_index": {
             "anyOf": [

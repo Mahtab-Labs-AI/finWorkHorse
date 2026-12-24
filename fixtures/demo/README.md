@@ -10,8 +10,9 @@ made up, and the digit in each ticker keeps it from matching a real US one. Not 
   `allocation` history by asset class, and `tree`, one response per `node` that has children,
   grouped by asset class, sector and security.
 - The period is 2026-01-01 to 2026-11-30, with one point per month-end, not one per day. Deposits
-  fall on month-ends, so the time-weighted return needs no prices in between.
-- `xirr_annualized` uses the equation proposed in #144. If that is decided differently, rebuild.
+  fall on month-ends, and `prices.csv` has the day before the one in the period (2026-04-29), so the
+  time-weighted return needs no other prices.
+- Returns follow `docs/analytics-methodology.md`: a deposit counts from the start of its day.
 
 `qty` and `amount` are signed as in the API (docs/architecture.md, "Signs and units"), not as in
 `fixtures/lots/fifo/`. `lot` names the lot a row opens or closes, and a sale always closes all of it.
@@ -47,4 +48,6 @@ Docker, run `uv run uvicorn fixtures.demo.server:app --port 8001`, then in `web/
 - ALD1: 50 shares for 7000.00, then a 2:1 split: 100 shares, still 7000.00.
 - Taxable day change on 2026-11-30: ALD1 100 x 1.50, BRY1 100 x -0.60, BRD1 160 x 0.60 and the
   short 105 put 200 x 0.10: 150 - 60 + 96 + 20 = 206.00. The 100 put is stale, so it adds nothing.
+- Taxable gain on 2026-04-30, the day of the 5000 deposit: ALD1 50 x 1.50, BRY1 100 x -0.25, BRD1
+  120 x 0.60 and CED1 100 x 0.20: 75 - 25 + 72 + 20 = 142.00.
 - Taxable realized P&L in the period: 114.80 from the spread and 5200 - 4500 = 700.00 from CED1.

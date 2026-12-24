@@ -1,7 +1,8 @@
 """Build responses/*.json from the CSV files: uv run python -m fixtures.demo.build
 
-Not a calculation engine. Every sale closes a whole lot and every deposit falls on a month-end, so
-plain arithmetic is exact and nothing here decides a rule that belongs to the lot engine (#59).
+Not a calculation engine. Every sale closes a whole lot, and every deposit falls on a month-end with
+prices for the day before, so plain arithmetic is exact and nothing here decides a rule that belongs
+to the lot engine (#59).
 """
 
 import csv
@@ -32,7 +33,8 @@ TRANSACTIONS = _read("transactions")
 PRICES = {row.pop("ticker"): row for row in _read("prices")}
 DAYS = list(PRICES["BRD1"])
 START, PREVIOUS, END = DAYS[0], DAYS[-2], DAYS[-1]
-MONTHS = [day for day in DAYS if day != PREVIOUS]
+BEFORE_DEPOSIT = "2026-04-29"
+MONTHS = [day for day in DAYS if day not in (BEFORE_DEPOSIT, PREVIOUS)]
 
 
 def _id(*parts: str) -> str:
@@ -181,9 +183,12 @@ PRICED = (
 def _performance(scope: str) -> tuple[dict[str, Any], dict[str, Any]]:
     index = peak = Decimal(100)
     points, before = [], _value(scope, START)
-    for last, day in pairwise(MONTHS):
+    for last, day in pairwise(DAYS):
+        # A deposit counts from the start of its day (docs/analytics-methodology.md).
         value, flow = _value(scope, day), _booked(scope, {"deposit"}, last, day)
-        index, before = index * (value - flow) / before, value
+        index, before = index * value / (before + flow), value
+        if day not in MONTHS:
+            continue
         peak = max(peak, index)
         points.append(
             {
