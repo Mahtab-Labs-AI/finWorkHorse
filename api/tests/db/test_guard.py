@@ -7,11 +7,18 @@ from sqlalchemy import Engine, text
 pytestmark = pytest.mark.db
 
 # Tables allowed without user_id (ADR-0009 "Shared"). Market data tables join this list in #38.
-SHARED = {"alembic_version"}
+SHARED = {"alembic_version", "currencies"}
 # Tenant tables keyed by their own id instead of user_id.
 SELF_KEYED = {"users"}
 # Every table the migrations create so far, so a missing migration fails the guard.
-EXPECTED = {"users", "user_identities"}
+EXPECTED = {
+    "users",
+    "user_identities",
+    "currencies",
+    "accounts",
+    "account_groups",
+    "account_group_members",
+}
 # Everything beyond one tenant_isolation policy per tenant table, full DML for fwh_app on those
 # tables and no SECURITY DEFINER function is listed here on purpose (ADR-0012).
 # (table, policy, command, permissive, roles, USING, WITH CHECK)
@@ -25,7 +32,11 @@ EXTRA_POLICIES: set[tuple[str, str, str, bool, str, str | None, str | None]] = {
 SECURITY_DEFINERS = {"public.auth_resolve_user(text, text, text)"}
 FULL_DML = {"SELECT", "INSERT", "UPDATE", "DELETE"}
 # An empty set means fwh_app has no access.
-GRANTS = {"users": {"SELECT", "UPDATE (settings)"}, "user_identities": {"SELECT"}}
+GRANTS = {
+    "users": {"SELECT", "UPDATE (settings)"},
+    "user_identities": {"SELECT"},
+    "currencies": {"SELECT"},
+}
 # On functions and the schema itself, PUBLIC's default USAGE included.
 OTHER_GRANTS = {
     ("function auth_resolve_user(text,text,text)", "EXECUTE"),
