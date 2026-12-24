@@ -53,15 +53,16 @@ def tenant_connection(
 
 
 def _refuse_lost_writes(conn: Connection) -> None:
-    """Fail a request whose handler caught a database error and carried on.
+    """Fail a request whose handler caught a database error, or ended the transaction itself.
 
-    The error aborted the transaction, and PostgreSQL answers its COMMIT with a rollback and no
+    An error aborts the transaction, and PostgreSQL answers its COMMIT with a rollback and no
     error, so the writes would be lost behind a 200. Wrap a statement that may fail in
-    `with conn.begin_nested():`, which keeps the rest of the transaction.
+    `with conn.begin_nested():`, which keeps the rest of the transaction. A handler's own
+    `conn.rollback()` would lose them the same way.
     """
     driver = conn.connection.driver_connection
-    if driver is None or driver.info.transaction_status == TransactionStatus.INERROR:
-        raise RuntimeError("A caught database error aborted the transaction: use begin_nested()")
+    if driver is None or driver.info.transaction_status != TransactionStatus.INTRANS:
+        raise RuntimeError("The request's transaction was aborted or ended: use begin_nested()")
 
 
 # scope="function" ends the transaction before the response is sent. FastAPI's default ends it

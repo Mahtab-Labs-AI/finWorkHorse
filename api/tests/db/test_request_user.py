@@ -72,6 +72,12 @@ def client(database: Engine) -> TestClient:
             conn.execute(text("SELECT 1 / 0"))
         return "saved"
 
+    @app.post("/own-rollback")
+    def own_rollback(conn: TenantConnection) -> str:
+        conn.execute(text("""UPDATE users SET settings = '{"theme": "dark"}'"""))
+        conn.rollback()
+        return "saved"
+
     return TestClient(app, raise_server_exceptions=False)
 
 
@@ -118,6 +124,12 @@ def test_a_caught_error_that_lost_the_writes_is_not_a_success(
     a, _ = a_and_b
     assert client.post("/caught-error?savepoint=false", headers=a).status_code == 500
     assert client.get("/users", headers=a).json()["settings"] == [{}]
+
+
+def test_a_handler_that_rolls_back_itself_is_not_a_success(
+    client: TestClient, a_and_b: Headers
+) -> None:
+    assert client.post("/own-rollback", headers=a_and_b[0]).status_code == 500
 
 
 def test_a_savepoint_keeps_the_writes_around_a_caught_error(
