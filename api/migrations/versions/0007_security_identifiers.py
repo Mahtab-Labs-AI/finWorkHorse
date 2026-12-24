@@ -34,6 +34,7 @@ def upgrade() -> None:
         sa.Column("id_type", sa.Text(), nullable=False),
         sa.Column("value", sa.Text(), nullable=False),
         sa.Column("exchange", sa.Text(), nullable=True),
+        sa.Column("broker", sa.Text(), nullable=True),
         sa.Column("valid_from", sa.Date(), nullable=True),
         sa.Column("valid_to", sa.Date(), nullable=True),  # The first day it no longer applies
         sa.Column("source", sa.Text(), nullable=False),
@@ -56,6 +57,13 @@ def upgrade() -> None:
             "exchange IS NULL OR id_type IN ('TICKER', 'BROKER_SYMBOL')",
             name="exchange_only_on_symbols",
         ),
+        # Two brokers may use one symbol for different securities, so broker is in the overlap key.
+        sa.CheckConstraint(
+            "(id_type = 'BROKER_SYMBOL') = (broker IS NOT NULL)",
+            name="broker_only_on_broker_symbols",
+        ),
+        # One spelling per broker: "Schwab" beside "schwab" would get past the overlap check.
+        sa.CheckConstraint("broker ~ '^[a-z][a-z0-9_]*$'", name="broker_code"),
         # Equal dates make an empty range, which overlaps nothing.
         sa.CheckConstraint("valid_from < valid_to", name="dates"),
         one_of("source", "broker_file", "user", "openfigi", "market_data"),
@@ -69,6 +77,7 @@ def upgrade() -> None:
             f"ALTER TABLE security_identifiers ADD CONSTRAINT "
             f"security_identifiers_{name}_no_overlap_excl EXCLUDE USING gist ({key}"
             "id_type WITH =, value WITH =, (coalesce(exchange, '')) WITH =, "
+            "(coalesce(broker, '')) WITH =, "
             f"daterange(valid_from, valid_to) WITH &&) WHERE ({rows})"
         )
     enable_shared_tenant_rls("security_identifiers")

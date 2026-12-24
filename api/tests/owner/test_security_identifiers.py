@@ -25,6 +25,8 @@ RLS = "new row violates row-level security policy"
 
 def add(conn: Connection, security_id: UUID, **values: object) -> UUID:
     row = {"security_id": security_id, "value": "TEST", "source": "user"} | values
+    if row["id_type"] == "BROKER_SYMBOL":
+        row = {"broker": "schwab"} | row
     columns, params = ", ".join(row), ", ".join(f":{column}" for column in row)
     sql = f"INSERT INTO security_identifiers ({columns}) VALUES ({params}) RETURNING id"
     return UUID(str(conn.execute(text(sql), row).scalar_one()))
@@ -118,6 +120,18 @@ def test_one_occ_symbol_cannot_name_two_securities(owner: Connection, security_i
         add(owner, add_security(owner), id_type="OCC", value="TEST  270115C00110500")
 
 
+def test_two_brokers_may_use_one_symbol_for_different_securities(
+    app: Connection, owner_engine: Engine, security_id: UUID
+) -> None:
+    with owner_engine.begin() as conn:
+        other = add_security(conn)
+    symbol = {"id_type": "BROKER_SYMBOL", "user_id": create_person(app).user_id}
+    add(app, security_id, **symbol, broker="schwab")
+    add(app, other, **symbol, broker="ibkr")
+    with pytest.raises(DBAPIError, match="exclusion constraint"):
+        add(app, other, **symbol, broker="schwab")
+
+
 def test_two_users_hold_the_same_cusip_and_see_only_their_own(
     app: Connection, security_id: UUID
 ) -> None:
@@ -191,6 +205,12 @@ def test_the_type_decides_whether_a_row_is_public(
         ({"value": ""}, "value_trimmed"),
         ({"value": " TEST"}, "value_trimmed"),
         ({"exchange": " "}, "exchange_not_blank"),
+        ({"broker": "schwab"}, "broker_only_on_broker_symbols"),
+        ({"id_type": "CUSIP", "broker": "schwab"}, "broker_only_on_broker_symbols"),
+        ({"id_type": "BROKER_SYMBOL", "broker": None}, "broker_only_on_broker_symbols"),
+        # Another spelling would get past the overlap check.
+        ({"id_type": "BROKER_SYMBOL", "broker": "Schwab"}, "broker_code"),
+        ({"id_type": "BROKER_SYMBOL", "broker": ""}, "broker_code"),
         ({"id_type": "OCC", "exchange": "XNYS"}, "exchange_only_on_symbols"),
         ({"id_type": "FIGI", "exchange": "XNYS"}, "exchange_only_on_symbols"),
         # An empty range overlaps nothing, so equal dates would get past the overlap check.
@@ -199,7 +219,14 @@ def test_the_type_decides_whether_a_row_is_public(
     ],
 )
 def test_bad_values_are_refused(
-    owner: Connection, security_id: UUID, values: dict[str, object], constraint: str
+    owner: Connection,
+    app: Connection,
+    security_id: UUID,
+    values: dict[str, object],
+    constraint: str,
 ) -> None:
+    conn = owner
+    if values.get("id_type") in TENANT:
+        conn, values = app, values | {"user_id": create_person(app).user_id}
     with pytest.raises(DBAPIError, match=f'"security_identifiers_{constraint}_ck"'):
-        add(owner, security_id, **{"id_type": "TICKER"} | values)
+        add(conn, security_id, **{"id_type": "TICKER"} | values)
