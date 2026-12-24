@@ -58,6 +58,13 @@ def test_a_complete_option_is_accepted(conn: Connection) -> None:
     assert str(strike) == "110.50000000"
 
 
+def test_an_index_can_be_the_underlying_of_an_option(conn: Connection) -> None:
+    # SPX options settle in cash on an index, which is not a stock or an ETF.
+    index_id = add(conn, name="Test index", asset_type="index", ticker="TESTX")
+    option = option_fields(conn) | {"underlying_id": index_id}
+    add(conn, asset_type="option", multiplier=100, **option)
+
+
 FIELDS = ["occ_symbol", "underlying_id", "strike", "expiry", "option_right"]
 
 

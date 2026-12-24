@@ -45,7 +45,8 @@ def upgrade() -> None:
         not_blank("figi"),
         not_blank("name"),
         not_blank("occ_symbol"),
-        one_of("asset_type", "stock", "etf", "fund", "option", "bond", "cash", "crypto"),
+        # An index is only an underlying or a benchmark, such as SPX: nobody holds one.
+        one_of("asset_type", "stock", "etf", "fund", "option", "bond", "cash", "crypto", "index"),
         one_of("option_right", "C", "P"),
         positive("multiplier"),
         # A stock saved with an option's 100 would be worth 100 times too much, without an error.
