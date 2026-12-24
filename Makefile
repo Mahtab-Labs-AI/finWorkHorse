@@ -36,10 +36,11 @@ test-web: ## vitest
 
 lint: lint-python lint-web ## ruff, mypy, eslint and tsc
 
-lint-python: ## ruff check, ruff format --check, mypy
+lint-python: ## ruff check, ruff format --check, mypy, import contracts
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run mypy
+	uv run lint-imports --no-cache
 
 lint-web: ## eslint and tsc
 	cd web && pnpm lint && pnpm typecheck

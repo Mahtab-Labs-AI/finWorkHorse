@@ -49,6 +49,7 @@ uv run pytest              # tests
 uv run ruff check .        # lint (analytics/ also bans web, database and network imports)
 uv run ruff format --check .
 uv run mypy                # strict type check of api/, analytics/ and workers/
+uv run lint-imports        # import contracts: float libraries only in the float zones (ADR-0010)
 ```
 
 The web app in `web/` uses pnpm with Node 22.22.2 or later (`web/.nvmrc`; install refuses older versions). Run these inside `web/`:
@@ -70,7 +71,7 @@ make db-migrate        # create or check the roles, then migrate the dev databas
 make down              # stop the stack (make clean also deletes the local database volume)
 make logs              # follow the logs of every service
 make test              # test-python (pytest), then test-web (vitest)
-make lint              # lint-python (ruff check, ruff format --check, mypy), then lint-web (eslint, tsc)
+make lint              # lint-python (ruff check, ruff format --check, mypy, lint-imports), then lint-web (eslint, tsc)
 make build-web         # full Vite and Tailwind production build
 make migrations-check  # step up, db tests as fwh_app, owner tests as fwh_owner, step down, on a *_test database
 ```
