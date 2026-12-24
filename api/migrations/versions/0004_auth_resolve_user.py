@@ -27,13 +27,15 @@ POLICIES = (
 CANONICAL_ISSUER = r"^https://\S+$"
 RESOLVER = "public.auth_resolve_user(text, text, text)"
 # Parameters share their names with columns, so they are qualified with the function's name wherever
-# a column is in scope. Error messages name the rule, never the value.
+# a column is in scope. Types are qualified too: an empty search_path still finds pg_temp's types
+# first, so a caller's temporary domain named uuid could run its CHECK as fwh_owner. Error messages
+# name the rule, never the value.
 CREATE_RESOLVER = rf"""
     CREATE FUNCTION public.auth_resolve_user(issuer text, subject text, email text) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
     AS $$
     DECLARE
-        resolved uuid;
+        resolved pg_catalog.uuid;
     BEGIN
         IF issuer IS NULL OR issuer !~ '{CANONICAL_ISSUER}' THEN
             RAISE EXCEPTION 'auth_resolve_user: issuer must be a canonical https URL'
@@ -56,7 +58,8 @@ CREATE_RESOLVER = rf"""
 
         -- Serializes first sign-ins of one identity. Class 1 is the resolver's own
         -- (docs/data-model.md, "Advisory locks").
-        PERFORM pg_advisory_xact_lock(1, hashtext(jsonb_build_array(issuer, subject)::text));
+        PERFORM pg_advisory_xact_lock(
+            1, hashtext(jsonb_build_array(issuer, subject)::pg_catalog.text));
 
         UPDATE public.user_identities AS i
            SET email = auth_resolve_user.email, email_verified = true, last_login_at = now()
