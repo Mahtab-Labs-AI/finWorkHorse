@@ -148,9 +148,12 @@ def test_database_errors_do_not_contain_parameters(database: Engine) -> None:
     assert not [claim for claim in claims if claim in str(error.value)]
 
 
-def test_a_statement_cannot_run_forever(database: Engine) -> None:
+@pytest.mark.parametrize(
+    ("setting", "value"), [("statement_timeout", "15s"), ("lock_timeout", "3s")]
+)
+def test_a_statement_cannot_wait_forever(database: Engine, setting: str, value: str) -> None:
     with database.connect() as conn:
-        assert conn.execute(text("SHOW statement_timeout")).scalar_one() == "15s"
+        assert conn.execute(text(f"SHOW {setting}")).scalar_one() == value
 
 
 def test_a_dropped_network_is_noticed_on_an_open_connection(database: Engine) -> None:

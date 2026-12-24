@@ -13,6 +13,9 @@ POOL_SIZE = 15
 # can SET LOCAL statement_timeout.
 CONNECT_TIMEOUT_SECONDS = 5
 STATEMENT_TIMEOUT_SECONDS = 15
+# Well below the 10 seconds that requests queue for a connection (request.py), so statements stuck
+# on one user's locked rows give their connections back before other users get a 503.
+LOCK_TIMEOUT_SECONDS = 3
 
 
 @lru_cache(maxsize=1)
@@ -31,7 +34,8 @@ def app_database() -> Engine:
         max_overflow=0,
         connect_args={
             "connect_timeout": CONNECT_TIMEOUT_SECONDS,
-            "options": f"-c statement_timeout={STATEMENT_TIMEOUT_SECONDS}s",
+            "options": f"-c statement_timeout={STATEMENT_TIMEOUT_SECONDS}s"
+            f" -c lock_timeout={LOCK_TIMEOUT_SECONDS}s",
             # statement_timeout is the server's. These notice, within about 15 seconds, that an open
             # connection's network is gone; Linux alone would keep trying for many minutes.
             "tcp_user_timeout": 15_000,  # Milliseconds
