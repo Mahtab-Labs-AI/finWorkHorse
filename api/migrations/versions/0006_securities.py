@@ -9,7 +9,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-from api.db.columns import created_at, currency, id_column, not_blank, one_of, quantity
+from api.db.columns import created_at, currency, id_column, not_blank, one_of, positive, quantity
 from api.db.rls import set_app_grants
 
 revision: str = "0006"
@@ -32,7 +32,8 @@ def upgrade() -> None:
         *currency(),
         sa.Column("sic_code", sa.Text(), nullable=True),
         sa.Column("identifier_status", sa.Text(), nullable=False, server_default="ticker_only"),
-        quantity("multiplier", default="1"),
+        # No default: a forgotten 100 would value an option at a hundredth of its worth.
+        quantity("multiplier"),
         sa.Column("occ_symbol", sa.Text(), nullable=True),
         sa.Column(
             "underlying_id", sa.Uuid(), sa.ForeignKey("securities.id"), nullable=True, index=True
@@ -45,7 +46,8 @@ def upgrade() -> None:
         one_of("asset_type", "stock", "etf", "fund", "option", "bond", "cash", "crypto"),
         one_of("identifier_status", "complete", "partial", "ticker_only"),
         one_of("option_right", "C", "P"),
-        sa.CheckConstraint("multiplier > 0", name="multiplier_positive"),
+        positive("multiplier"),
+        positive("strike"),
         # An option has all five option fields, and nothing else has any.
         sa.CheckConstraint(
             "num_nonnulls(occ_symbol, underlying_id, strike, expiry, option_right)"

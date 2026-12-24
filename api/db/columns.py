@@ -17,9 +17,9 @@ def created_at() -> sa.Column[object]:
     )
 
 
-def quantity(name: str, *, nullable: bool = False, default: str | None = None) -> sa.Column[object]:
+def quantity(name: str, *, nullable: bool = False) -> sa.Column[object]:
     """A price, quantity, strike or multiplier: NUMERIC(20,8) (ADR-0010 section 2)."""
-    return sa.Column(name, sa.Numeric(20, 8), nullable=nullable, server_default=default)
+    return sa.Column(name, sa.Numeric(20, 8), nullable=nullable)
 
 
 def currency() -> tuple[sa.Column[object], sa.CheckConstraint, sa.CheckConstraint]:
@@ -34,6 +34,11 @@ def currency() -> tuple[sa.Column[object], sa.CheckConstraint, sa.CheckConstrain
 def one_of(column: str, *values: str) -> sa.CheckConstraint:
     """A closed set of text values (ADR-0009 rule 7), in a constraint named after the column."""
     return sa.CheckConstraint(f"{column} IN ({', '.join(map(repr, values))})", name=column)
+
+
+def positive(column: str) -> sa.CheckConstraint:
+    """Above zero. NaN needs its own test: PostgreSQL sorts it above every number."""
+    return sa.CheckConstraint(f"{column} > 0 AND {column} <> 'NaN'", name=f"{column}_positive")
 
 
 def not_blank(column: str) -> sa.CheckConstraint:

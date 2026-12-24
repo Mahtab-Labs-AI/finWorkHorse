@@ -21,7 +21,7 @@ def conn(owner_engine: Engine) -> Iterator[Connection]:
 
 
 def add(conn: Connection, **values: object) -> UUID:
-    row = {"name": "Test", "asset_type": "stock"} | values
+    row = {"name": "Test", "asset_type": "stock", "multiplier": 1} | values
     columns, params = ", ".join(row), ", ".join(f":{column}" for column in row)
     statement = text(f"INSERT INTO securities ({columns}) VALUES ({params}) RETURNING id")
     return UUID(str(conn.execute(statement, row).scalar_one()))
@@ -39,9 +39,15 @@ def option_fields(conn: Connection) -> dict[str, object]:
 
 def test_a_stock_gets_the_documented_defaults(conn: Connection) -> None:
     security_id = add(conn, ticker="TEST")
-    row = conn.execute(text("SELECT multiplier, currency, identifier_status FROM securities")).one()
+    row = conn.execute(text("SELECT currency, identifier_status FROM securities")).one()
     assert security_id.version == 7
-    assert (str(row.multiplier), *row[1:]) == ("1.00000000", "USD", "ticker_only")
+    assert tuple(row) == ("USD", "ticker_only")
+
+
+def test_the_multiplier_has_no_default(conn: Connection) -> None:
+    # A default of 1 would value an option at a hundredth of its worth without an error.
+    with pytest.raises(DBAPIError, match='null value in column "multiplier"'):
+        conn.execute(text("INSERT INTO securities (name, asset_type) VALUES ('X', 'stock')"))
 
 
 def test_a_complete_option_is_accepted(conn: Connection) -> None:
@@ -77,6 +83,9 @@ def test_only_an_option_has_option_fields(conn: Connection, field: str) -> None:
         ("identifier_status", "other", "identifier_status"),
         ("name", " ", "name_not_blank"),
         ("multiplier", 0, "multiplier_positive"),
+        ("multiplier", Decimal("NaN"), "multiplier_positive"),
+        ("strike", 0, "strike_positive"),
+        ("strike", Decimal("NaN"), "strike_positive"),
         ("currency", "usd", "currency_format"),
         ("currency", "EUR", "currency_usd_only"),
     ],
@@ -85,4 +94,5 @@ def test_bad_values_are_refused(
     conn: Connection, column: str, value: object, constraint: str
 ) -> None:
     with pytest.raises(DBAPIError, match=f'"securities_{constraint}_ck"'):
-        add(conn, **{column: value})
+        option = option_fields(conn) if column == "strike" else {}
+        add(conn, **{"asset_type": "option" if option else "stock", **option, column: value})
