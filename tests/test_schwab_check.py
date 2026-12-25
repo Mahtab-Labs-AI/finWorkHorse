@@ -268,11 +268,18 @@ def test_a_linked_file_is_refused(folder: Path, name: str) -> None:
         *("transactions (1).csv", "Transactions-2.csv", "average_cost.csv"),
         *("realized-2.csv", "positions (1).csv", "my_average_cost.txt", "avg_cost.txt"),
         *("Individual_XXX123_Transactions_20261204.csv", "Copy of realized.CSV"),
+        *("Individual_Transactions.csv.zip", "Individual_Transactions", "export.xlsx"),
     ],
 )
 def test_a_file_that_would_be_missed_is_refused(folder: Path, name: str) -> None:
     (folder / name).write_bytes(b"")
     with pytest.raises(ImportFileError):
+        read_folder(str(folder))
+
+
+def test_a_folder_in_the_folder_is_refused(folder: Path) -> None:
+    (folder / "2025").mkdir()
+    with pytest.raises(ImportFileError, match="doesn't use"):
         read_folder(str(folder))
 
 
@@ -405,6 +412,8 @@ def test_a_layout_with_unreadable_lines_is_reported(
         *({"date": "3/4/2026"}, {"quantity": "four"}, {"price": ""}),
         *({"amount": "$99.00"}, {"amount": "-$48.00"}),
         {"date": "12/20/26", "action": "Buy to Open"},
+        {"date": "12/02/2026 as of 12/1/26", "action": "Buy to Open"},
+        {"action": ""},
         {"symbol": "ALDX.B"},
         {"action": "Cash Dividend", "price": ""},
     ],

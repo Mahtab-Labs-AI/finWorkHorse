@@ -11,7 +11,7 @@ from functools import partial
 from pathlib import Path
 
 from analytics.money import install_context
-from api.importers.reader import ImportFileError
+from api.importers.reader import ImportFileError, NeedsReviewError, us_date
 from api.importers.rows import ParsedFile, ReviewRow
 from api.importers.schwab import COLUMNS, JOURNAL
 from tools.schwab_check.files import (
@@ -21,7 +21,6 @@ from tools.schwab_check.files import (
     PositionsFile,
     RealizedFile,
     known_headings,
-    posted_day,
     posted_days,
     read_positions,
     read_realized,
@@ -111,13 +110,16 @@ def _has_unread(file: object) -> bool:
 
 def _is_expected(row: ReviewRow) -> bool:
     """Whether the reader leaves such rows for a person. If not, it should have read this one."""
-    if posted_day(row) is None:
+    try:
+        for day in row.cells[0].split(" as of "):
+            us_date(day)
+    except NeedsReviewError:
         return False
     if row.reason == "symbol":  # A bond's CUSIP
         return re.fullmatch(r"[0-9A-Z]{8}[0-9]", row.cells[2]) is not None
     if row.reason == "unexpected_value":  # Shares moved between accounts
         return row.cells[1] == JOURNAL
-    return row.reason in EXPECTED_REVIEW
+    return row.reason in EXPECTED_REVIEW and row.cells[1] != ""
 
 
 def _try[File](read: Callable[[], File]) -> File | None:

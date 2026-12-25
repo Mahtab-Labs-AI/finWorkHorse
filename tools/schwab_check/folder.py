@@ -33,16 +33,17 @@ def read_folder(name: str) -> Exports:
             transactions[int(match[1] or 0), path.name] = path
         elif path.name in KNOWN or name.startswith("."):
             continue
-        elif "average" in name or name.endswith(".txt"):
-            raise ImportFileError(UNUSABLE)
         elif name.startswith("transactions"):
             raise ImportFileError(
                 "Name the transactions files transactions.csv, or transactions-1.csv and so on."
             )
         elif name.startswith(("realized", "positions")):
             raise ImportFileError("Only one realized.csv and one positions.csv can be read.")
-        elif name.endswith(".csv"):
-            raise ImportFileError("The folder has another CSV file. Rename it or move it out.")
+        else:
+            raise ImportFileError(
+                "The folder has a file or folder that the program doesn't use. "
+                "Rename it or move it out."
+            )
     if not transactions:
         raise ImportFileError("The folder has no transactions.csv.")
     average_cost = folder / "average_cost.txt"

@@ -64,7 +64,7 @@ uv run python -m tools.schwab_check compare <folder>             # the counts
 uv run python -m tools.schwab_check compare <folder> --details   # also write details.csv there
 ```
 
-**An unsafe folder is refused.** The program resolves links, then looks for `.git` in the folder and in every folder above it. `.git` can be a folder (a repo) or a file (a worktree). Files in the folder that are links are refused too, and so is any other CSV or text file, because an export that wasn't renamed would be missed. `details.csv` and hidden files are ignored.
+**An unsafe folder is refused.** The program resolves links, then looks for `.git` in the folder and in every folder above it. `.git` can be a folder (a repo) or a file (a worktree). Files in the folder that are links are refused too, and so is any other file or folder in it, because an export that wasn't renamed would be missed. `details.csv` and hidden files are ignored.
 
 ## What to export from Schwab
 
