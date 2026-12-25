@@ -59,6 +59,7 @@ LAYOUT = KnownLayout(
         "Fees & Comm": ("Fees", "Commission", "Commissions", "Fees & Commissions"),
         "Amount": ("Net Amount", "Total Amount"),
     },
+    needs_code=("Trade Date", "Transaction Date", "Effective Date", "As Of Date"),
 )
 TRADES: dict[str, TransactionType] = {"Buy": "buy", "Sell": "sell"}
 # The type decides which part of the return a row belongs to, never its sign
@@ -112,7 +113,10 @@ def read_schwab(data: bytes, mapping: ColumnMap | None = None) -> ParsedFile:
     require_rows(lines)
     renamed = mapping is not None and renames_numbers(LAYOUT, mapping)
     try:
-        _require_newest_first(lines)
+        # A mapped row of the wrong length may have another date in the date's place
+        _require_newest_first(
+            [line for line in lines if mapping is None or len(line.cells) == len(COLUMNS)]
+        )
     except ImportFileError:
         if mapping is None or mapping.columns["Date"] == "Date":
             raise
@@ -161,14 +165,14 @@ def _prove(lines: list[Line]) -> None:
 
 
 def _check_mapped(line: Line, item: ImportedTransaction, renamed: bool) -> None:
-    """What quantity x price can't tell: it is the same with quantity and price swapped, and for a
-    sell also with fees and amount swapped."""
+    """What check_amount can't tell. Quantity x price is the same with the two swapped, amount plus
+    fees is too, and its allowance of one cent can hide a fee of one cent."""
     qty, price, fees, amount = line.cells[4:]
     if renamed and ("$" in qty or any(cell and "$" not in cell for cell in (price, fees, amount))):
         raise NeedsReviewError("unreadable")
-    if renamed and not fees and item.qty is not None and item.price is not None:
+    if item.type in TRADES.values() and item.qty is not None and item.price is not None:
         # One cent off could be a fee that is in another column
-        check_amount(item.amount, item.qty, item.price, tolerance=ZERO)
+        check_amount(item.amount + item.fees, item.qty, item.price, tolerance=ZERO)
     if item.type == "sell" and item.fees > item.amount:
         raise NeedsReviewError("sign")
 

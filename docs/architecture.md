@@ -229,9 +229,9 @@ Responses carry `as_of` (last price date) and `data_sources` so the UI can show 
 Banks rename, move, add and remove columns. The user then says once which column is which (#50, [plan](plans/50-column-mapping.md)). `api/importers/mapping.py` puts the rows in the layout that the bank's code knows, and that code runs unchanged. A file in the known layout needs no mapping.
 
 - **A mapping can** say which column holds each field. A known column name always means its own field.
-- **Only code can** read a separate trade date and posted date (Schwab gives both in one column), pair a split's two rows, order the rows, decide signs, types and which columns are needed, and read dates and numbers.
+- **Only code can** read a separate trade date (Schwab gives both dates in one column, so such a file is stopped), pair a split's two rows, order the rows, decide signs, types and which columns are needed, and read dates and numbers.
 - **Nothing is guessed.** A suggestion does nothing until the user confirms it, a missing column stops the import, and a mapping is only used for exactly the layout it was made for. Columns that aren't matched are ignored.
-- **A wrong match is caught** by more than quantity × price, which stays the same when quantity and price are swapped, and for a sell also when fees and amount are. After a number column was renamed, prices, fees and amounts must have the bank's "$" and quantities must not, and enough trades must pass. A trade without a fee must then match to the cent, because one cent off could be a fee in another column. In every mapped file, a sell with fees above its amount goes to review.
+- **A wrong match is caught** by more than quantity × price, which stays the same when quantity and price are swapped, and for a sell also when fees and amount are. After a number column was renamed, prices, fees and amounts must have the bank's "$" and quantities must not, and enough trades must pass. In every mapped file, a trade must match to the cent, because one cent off could be a fee in another column, and a sell with fees above its amount goes to review.
 - **Not caught:** a date with another meaning, such as the settlement date. Only the preview shows that.
 - **Column names can hold personal details,** so errors and logs name our field, never the file's column.
 

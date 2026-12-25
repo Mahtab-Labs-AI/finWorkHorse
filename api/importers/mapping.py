@@ -28,6 +28,7 @@ class KnownLayout:
     optional: str  # The description, the only one that a file may lack
     numbers: frozenset[str]  # Quantity, price and money: a mix-up here changes amounts
     other_names: Mapping[str, tuple[str, ...]]  # Only for suggestions; each name for one column
+    needs_code: tuple[str, ...]  # Columns that change a result, so they can't just be ignored
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +162,13 @@ def _check_columns(layout: KnownLayout, headings: Sequence[str], mapping: Column
     used = [name for name in mapping.columns.values() if name]
     if len(set(used)) != len(used):
         raise MappingError("One column is matched to two fields.")
+    ignored = {_plain(name) for name in headings if name not in used}
+    for name in layout.needs_code:
+        if _plain(name) in ignored:
+            raise MappingError(
+                f"The app can't read a separate {name} column yet, "
+                "and ignoring it would give wrong results."
+            )
 
 
 def _plain(name: str) -> str:

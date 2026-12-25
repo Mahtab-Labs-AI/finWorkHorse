@@ -128,11 +128,30 @@ def test_trades_that_cannot_be_checked_are_not_called_no_trades() -> None:
         read(renamed(amount="Net Amount"), BOND, columns=RENAMED)
 
 
-def test_a_file_without_fees_can_be_proven() -> None:
-    columns = {**SAME, "Fees & Comm": "Fees"}
-    cent_off = [*BUY[:7], "-$20.01"]  # A fee in another column would look like this
-    parsed = read(renamed(fees="Fees"), BUY, BUY, BUY, cent_off, columns=columns)
-    assert [row.reason for row in parsed.review] == ["amount_mismatch"]
+@pytest.mark.parametrize(
+    ("headings", "columns", "fees", "amount", "last"),
+    [
+        (
+            ["Commission", "Amount", "Reg Fee"],
+            {"Fees & Comm": "Commission"},
+            "$0.00",
+            "$99.99",
+            "$0.01",
+        ),
+        (["Fees & Comm", "Gross", "Net"], {"Amount": "Gross"}, "$0.01", "$100.00", "$99.99"),
+        (["Fees & Comm", "Amount", "Reg Fee"], {}, "", "$99.99", "$0.01"),
+    ],
+)
+def test_a_fee_of_one_cent_is_never_lost(
+    headings: list[str], columns: dict[str, str], fees: str, amount: str, last: str
+) -> None:
+    sell = ["03/02/2026", "Sell", "ALDX", "ALDER INC", "5", "$20.00", fees, amount, last]
+    if columns:
+        with pytest.raises(MappingError, match="Too few"):
+            read([*COLUMNS[:6], *headings], sell, columns={**SAME, **columns})
+    else:
+        parsed = read([*COLUMNS[:6], *headings], sell)
+        assert [row.reason for row in parsed.review] == ["amount_mismatch"]
 
 
 @pytest.mark.parametrize("headings", [[*COLUMNS, "Description"], renamed(description="Text")])
@@ -147,9 +166,16 @@ def test_a_trade_date_is_not_suggested_as_the_posted_date() -> None:
     headings = [*renamed(date="Trade Date"), "Posted Date"]
     assert suggest(LAYOUT, headings).suggested["Date"] == "Posted Date"
     rows = [["07/02/2026", *BUY[1:], "07/07/2026"], ["07/06/2026", *BUY[1:], "07/06/2026"]]
-    assert read(headings, *rows, columns={**SAME, "Date": "Posted Date"}).transactions
     with pytest.raises(MappingError, match="column for Date"):
         read(headings, *rows, columns={**SAME, "Date": "Trade Date"})
+
+
+def test_a_row_of_the_wrong_length_does_not_decide_the_order() -> None:
+    headings = ["Settled", *COLUMNS]
+    good, shifted = ["03/03/2026", *BUY], ["x", "03/01/2026", *BUY]
+    parsed = read(headings, good, shifted, good)
+    assert len(parsed.transactions) == 2
+    assert [row.reason for row in parsed.review] == ["columns"]
 
 
 def test_a_split_row_of_the_wrong_length_keeps_its_day_in_review() -> None:
