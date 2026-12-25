@@ -101,6 +101,7 @@ class _Row:
     price: Decimal | None
     fees: Decimal | None
     amount: Decimal | None
+    extra: tuple[tuple[str, str], ...]
 
 
 def read_schwab(data: bytes, mapping: ColumnMap | None = None) -> ParsedFile:
@@ -222,6 +223,7 @@ def _read(line: Line) -> _Row:
         price=quantity(price),
         fees=money(fees),
         amount=money(amount),
+        extra=line.extra,
     )
 
 
@@ -356,4 +358,5 @@ def _make(
         price=price,
         amount=amount,
         fees=fees,
+        extra=row.extra,
     )

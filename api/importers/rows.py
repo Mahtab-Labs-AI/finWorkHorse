@@ -54,6 +54,8 @@ class ImportedTransaction:
     price: Decimal | None
     amount: Decimal
     fees: Decimal
+    # New columns that the user keeps: (label, text). Shown, never used in a calculation
+    extra: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True, slots=True)

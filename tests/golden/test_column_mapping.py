@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -21,9 +22,14 @@ ASKED = [case for case in CASES if (FIXTURES / case / "open.json").exists()]
 def load(case: str) -> tuple[bytes, ColumnMap]:
     data = (FIXTURES / case / "input.csv").read_bytes()
     headings = next(csv.reader(io.StringIO(data.decode())))
-    return data, ColumnMap(
-        fingerprint(headings), json.loads((FIXTURES / case / "mapping.json").read_text())
-    )
+    columns = json.loads((FIXTURES / case / "mapping.json").read_text())
+    return data, ColumnMap(fingerprint(headings), columns, optional(case, "kept.json", {}))
+
+
+def optional[T](case: str, name: str, default: T) -> T:
+    path = FIXTURES / case / name
+    found: T = json.loads(path.read_text()) if path.exists() else default
+    return found
 
 
 def expected(case: str, name: str) -> list[dict[str, str]]:
@@ -32,13 +38,15 @@ def expected(case: str, name: str) -> list[dict[str, str]]:
 
 
 def test_every_case_is_found() -> None:
-    assert (len(READ), len(STOPPED), len(ASKED)) == (3, 6, 2)
+    assert (len(READ), len(STOPPED), len(ASKED)) == (4, 6, 3)
 
 
 @pytest.mark.parametrize("case", READ)
 def test_mapped_file(case: str) -> None:
     parsed = read_schwab(*load(case))
     assert [as_row(item) for item in parsed.transactions] == expected(case, "transactions")
+    extra = [[list(pair) for pair in item.extra] for item in parsed.transactions]
+    assert extra == optional(case, "extra.json", [[] for _ in extra])
     review = [{"line": str(row.line), "reason": row.reason} for row in parsed.review]
     assert review == expected(case, "review")
 
@@ -52,7 +60,8 @@ def test_it_reads_the_same_as_todays_layout(case: str) -> None:
     for row in csv.DictReader(io.StringIO(data.decode())):
         writer.writerow([row[str(mapping.columns[column])] for column in COLUMNS])
     known = read_schwab(today.getvalue().encode())
-    assert read_schwab(data, mapping).transactions == known.transactions
+    mapped = [replace(item, extra=()) for item in read_schwab(data, mapping).transactions]
+    assert mapped == known.transactions
 
 
 @pytest.mark.parametrize("case", STOPPED)

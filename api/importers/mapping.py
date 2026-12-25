@@ -14,6 +14,11 @@ from hashlib import sha256
 
 from api.importers.reader import ImportFileError, Line, different_columns
 
+MAX_KEPT = 100  # Longer text is a description
+# A column that can't be kept as text: it may describe or name a person, or it identifies a security
+_NOT_KEPT = re.compile(
+    r"description|memo|note|detail|comment|name|account|address|\b(?:cusip|isin)\b", re.IGNORECASE
+)
 _ISO_DATE = re.compile(r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b")
 # An e-mail address, an account number such as 1234-5678, or the end of one, such as ...123
 _PERSONAL = re.compile(r"@|[0-9](?:[ -]?[0-9]){6}|(?:\.{3}|…|[Xx*]{2,}-?)[0-9]{3}")
@@ -38,6 +43,8 @@ class ColumnMap:
     fingerprint: str
     # Our column -> the file's column. None: the user says that the file has no such column
     columns: Mapping[str, str | None] = field(repr=False)
+    # A new column of the file -> the label to show its text under
+    kept: Mapping[str, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +106,7 @@ def map_columns(
     if mapping is None or mapping.fingerprint != fingerprint(headings):
         raise MappingNeededError(layout.export, suggest(layout, headings))
     _check_columns(layout, headings, mapping)
+    _check_kept(headings, lines, mapping)
     places = {name: place for place, name in enumerate(headings)}
     sources = [mapping.columns.get(column) for column in layout.columns]
     mapped = []
@@ -106,7 +114,9 @@ def map_columns(
         cells = dict(enumerate(line.cells))
         row = tuple(cells.get(places[name], "") if name else "" for name in sources)
         wrong_length = ("",) if len(cells) != len(headings) else ()
-        mapped.append(Line(line.number, row + wrong_length, line.cells))
+        kept = ((label, cells.get(places[name], "")) for name, label in mapping.kept.items())
+        extra = tuple((label, text) for label, text in kept if text)
+        mapped.append(Line(line.number, row + wrong_length, line.cells, extra))
     return mapped
 
 
@@ -168,6 +178,26 @@ def _check_columns(layout: KnownLayout, headings: Sequence[str], mapping: Column
             raise MappingError(
                 f"The app can't read a separate {name} column yet, "
                 "and ignoring it would give wrong results."
+            )
+
+
+def _check_kept(headings: Sequence[str], lines: list[Line], mapping: ColumnMap) -> None:
+    labels = [label.strip().casefold() for label in mapping.kept.values()]
+    if len(set(labels)) != len(labels):
+        raise MappingError("Two kept columns have the same label.")
+    for name, label in mapping.kept.items():
+        if headings.count(name) != 1 or name in mapping.columns.values():
+            raise MappingError("A kept column isn't in the file, is there twice or is matched.")
+        place = headings.index(name)
+        texts = {name, label, *(line.cells[place] for line in lines if place < len(line.cells))}
+        if (
+            not label.strip()
+            or any(map(_NOT_KEPT.search, (name, label)))
+            or any(looks_personal(text) or len(text) > MAX_KEPT for text in texts)
+        ):
+            raise MappingError(
+                f"Column {place + 1} can't be kept: it may hold a description, personal details "
+                "or a security's number."
             )
 
 
