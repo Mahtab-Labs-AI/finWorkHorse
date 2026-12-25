@@ -6,7 +6,7 @@ from urllib.error import HTTPError
 
 import pytest
 
-from api.auth.id_token import fetch_json
+from api.auth.discovery import fetch_json
 
 
 class Redirect(BaseHTTPRequestHandler):

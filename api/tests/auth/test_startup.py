@@ -5,16 +5,20 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from api.auth.config import AuthConfigError
+from api.auth.config import AuthConfigError, load_settings
 from api.main import app
 
 VALID = {
     "AUTH_PROVIDERS": "google, auth0",
     "AUTH_GOOGLE_ISSUER": "https://accounts.google.com",
     "AUTH_GOOGLE_CLIENT_ID": "google-client",
+    "AUTH_GOOGLE_CLIENT_SECRET": "google-secret",
     "AUTH_AUTH0_ISSUER": "https://tenant.example.auth0.com/",
     "AUTH_AUTH0_CLIENT_ID": "auth0-client",
+    "AUTH_AUTH0_CLIENT_SECRET": "auth0-secret",
     "AUTH_AUTH0_MFA_CAPABLE": "true",
+    "AUTH_PUBLIC_URL": "https://app.example.com",
+    "AUTH_ALLOWED_EMAILS": "Person@Example.com, second@example.com",
 }
 
 
@@ -40,8 +44,11 @@ def test_refuses_to_start_if_any_provider_is_not_mfa_capable(
         {},
         VALID,
         {**VALID, "AUTH_REQUIRE_MFA": "true", "AUTH_GOOGLE_MFA_CAPABLE": "true"},
+        {**VALID, "AUTH_PUBLIC_URL": "http://localhost:5173"},
+        # What compose passes when .env sets none of them.
+        {"AUTH_PROVIDERS": "", "AUTH_ALLOWED_EMAILS": "", "AUTH_GOOGLE_CLIENT_SECRET": ""},
     ],
-    ids=["no sign-in", "MFA optional", "all capable"],
+    ids=["no sign-in", "MFA optional", "all capable", "local http", "blank values"],
 )
 def test_starts_with_a_safe_configuration(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
@@ -55,7 +62,16 @@ def test_starts_with_a_safe_configuration(
         ("AUTH_REQUIRE_MFA", "yes-please"),
         ("AUTH_GOOGLE_MFA_CAPABLE", "1"),
         ("AUTH_GOOGLE_CLIENT_ID", " "),
+        ("AUTH_GOOGLE_CLIENT_SECRET", " "),
         ("AUTH_GOOGLE_ISSUER", "http://accounts.google.com"),
+        ("AUTH_PUBLIC_URL", ""),
+        ("AUTH_PUBLIC_URL", "http://app.example.com"),
+        ("AUTH_PUBLIC_URL", "http://localhost.example.com"),
+        ("AUTH_PUBLIC_URL", "https://app.example.com/"),
+        ("AUTH_PUBLIC_URL", "https://user@app.example.com"),
+        ("AUTH_ALLOWED_EMAILS", " , "),
+        ("AUTH_ALLOWED_EMAILS", "a@example.com;b@example.com"),
+        ("AUTH_ALLOWED_EMAILS", "example.com"),
         ("AUTH_PROVIDERS", "google,bad-name"),
         ("AUTH_PROVIDERS", "google,auth0,google"),
     ],
@@ -68,3 +84,12 @@ def test_bad_setting_is_named_without_its_value(
 
     if value.strip():
         assert value not in str(caught.value)
+
+
+def test_settings_never_print_a_secret_or_an_address() -> None:
+    settings = load_settings(VALID)
+
+    assert settings.allowed_emails == {"person@example.com", "second@example.com"}
+    assert settings.providers[0].client_secret == "google-secret"
+    for hidden in ("google-secret", "auth0-secret", "example.com, ", "person@", "second@"):
+        assert hidden not in repr(settings)
