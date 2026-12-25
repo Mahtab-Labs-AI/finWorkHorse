@@ -21,7 +21,7 @@ ADR-0007 resolves a sign-in with `auth_resolve_user(issuer, subject, email)`: a 
      - `auth_resolver_update` (`FOR UPDATE USING (true) WITH CHECK (true)`) on `user_identities` only. The resolver never updates `users`.
    - **Why it works.** Inside the `SECURITY DEFINER` function, `current_user` is `fwh_owner`, so these policies apply. When `fwh_app` queries directly, only `tenant_isolation` does.
    - **Why it's safe.** `fwh_owner` already owns the tables and could turn RLS off, so this gives it nothing new. `fwh_app` belongs to no role.
-   - **The guard test** allowlists every policy by table, name, command, permissive flag, roles and expressions, and every grant to `fwh_app` or PUBLIC on a relation, a function or the `public` schema. It allowlists `public.auth_resolve_user(text, text, text)` as the only `SECURITY DEFINER` function.
+   - **The guard test** allowlists every policy by table, name, command, permissive flag, roles and expressions, and every grant to `fwh_app` or PUBLIC on a relation, a function or the `public` schema. It allowlists the `SECURITY DEFINER` functions by name and arguments: `public.auth_resolve_user(text, text, text)` and, since migration 0011, `public.security_for_ticker(text, text, text, date)`.
 2. **`auth_resolve_user(issuer text, subject text, email text) RETURNS uuid`** is `LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''`, with every user object and every named type schema-qualified. An empty `search_path` still finds `pg_temp`'s types first, so without `pg_catalog.` a caller's temporary domain named `uuid` could run its CHECK as `fwh_owner`. Its steps:
    1. **Validate.** It raises if:
       - `issuer` is null or doesn't match `^https://\S+$`;
@@ -69,6 +69,11 @@ ADR-0007 resolves a sign-in with `auth_resolve_user(issuer, subject, email)`: a 
    - **What stays.** Objects in `public` are still written with their schema, because `public` isn't on the path. The two functions also keep their qualified types.
    - **The second layer.** The bootstrap revokes `TEMPORARY` on the database (ADR-0011), so `fwh_app` can't create a temporary type at all.
    - **The guard test** fails for a function without exactly this path.
+9. **An import adds to the shared securities list through one function** (*added with migration 0011, #176*).
+   - **The function.** `security_for_ticker(ticker text, exchange text, asset_type text, trade_date date) RETURNS uuid` finds or creates a stock, ETF or fund. It is `SECURITY DEFINER` and needs no new policy, because `shared_write` (0007) already lets `fwh_owner` write public rows. `fwh_app` still can't write them itself.
+   - **What it accepts.** Every user sees the result, so it takes no name or description and refuses a ticker with digits, which keeps a CUSIP or ISIN off a public row (ADR-0009 rule 10).
+   - **When it isn't sure,** it returns null and adds nothing. The rules are in the [data model](../data-model.md#security-identifiers).
+   - **What it doesn't check.** Any `fwh_app` session can add a well-formed ticker that doesn't exist. The row stays unverified until market data confirms it.
 
 ## Security boundary
 

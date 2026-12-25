@@ -38,7 +38,10 @@ EXTRA_POLICIES: set[tuple[str, str, str, bool, str, str | None, str | None]] = {
     ("user_identities", "auth_resolver_insert", "a", True, "fwh_owner", None, "true"),
     ("user_identities", "auth_resolver_update", "w", True, "fwh_owner", "true", "true"),
 }
-SECURITY_DEFINERS = {"public.auth_resolve_user(text, text, text)"}
+SECURITY_DEFINERS = {
+    "public.auth_resolve_user(text, text, text)",
+    "public.security_for_ticker(text, text, text, date)",
+}
 FULL_DML = {"SELECT", "INSERT", "UPDATE", "DELETE"}
 # An empty set means fwh_app has no access.
 GRANTS = {
@@ -50,6 +53,7 @@ GRANTS = {
 # On functions and the schema itself, PUBLIC's default USAGE included.
 OTHER_GRANTS = {
     ("function auth_resolve_user(text,text,text)", "EXECUTE"),
+    ("function security_for_ticker(text,text,text,date)", "EXECUTE"),
     ("function uuidv7()", "EXECUTE"),
     ("schema public", "USAGE"),
     ("schema public", "PUBLIC USAGE"),

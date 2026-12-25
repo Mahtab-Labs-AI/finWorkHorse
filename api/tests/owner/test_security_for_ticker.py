@@ -1,0 +1,60 @@
+"""security_for_ticker against rows that only fwh_owner can write, as market data will (#176)."""
+
+from collections.abc import Iterator
+from datetime import date
+from typing import Any
+
+import pytest
+from sqlalchemy import Connection, Engine
+
+from api.tests.owner.holders import insert
+from api.tests.ticker_calls import DAY, assert_needs_review, find, new_ticker
+
+pytestmark = pytest.mark.owner
+
+
+@pytest.fixture
+def owner(owner_engine: Engine) -> Iterator[Connection]:
+    """fwh_owner, in a transaction that is always rolled back."""
+    with owner_engine.connect() as conn, conn.begin() as transaction:
+        yield conn
+        transaction.rollback()
+
+
+def add(conn: Connection, ticker: str, asset_type: str = "stock", **values: Any) -> Any:
+    security = {"name": "T", "asset_type": asset_type, "multiplier": 1}
+    security_id = insert(conn, "securities", security)
+    row = {"security_id": security_id, "id_type": "TICKER", "value": ticker}
+    insert(conn, "security_identifiers", row | {"source": "market_data"} | values)
+    return security_id
+
+
+def test_a_ticker_known_only_for_other_dates_needs_review(owner: Connection) -> None:
+    ticker = new_ticker()
+    security_id = add(owner, ticker, valid_from=date(2020, 1, 1), valid_to=DAY)
+    assert find(owner, ticker, None, "stock", date(2026, 1, 1)) == security_id
+    assert_needs_review(owner, ticker, None, "stock", DAY)  # valid_to is the first day without it
+    assert_needs_review(owner, ticker, None, "stock", date(2019, 12, 31))
+
+
+def test_a_reused_ticker_goes_by_the_trade_date(owner: Connection) -> None:
+    ticker = new_ticker()
+    old = add(owner, ticker, valid_to=date(2020, 1, 1))
+    new = add(owner, ticker, valid_from=date(2020, 1, 1))
+    assert find(owner, ticker, None, "stock", date(2019, 12, 31)) == old
+    assert find(owner, ticker, None, "stock", date(2020, 1, 1)) == new
+
+
+def test_several_matches_need_an_exact_exchange(owner: Connection) -> None:
+    ticker = new_ticker()
+    add(owner, ticker)
+    nasdaq = add(owner, ticker, exchange="XNAS")
+    assert find(owner, ticker, "XNAS") == nasdaq
+    assert_needs_review(owner, ticker, "XNYS")
+    assert_needs_review(owner, ticker, None)
+
+
+def test_an_index_is_never_returned(owner: Connection) -> None:
+    ticker = new_ticker()
+    add(owner, ticker, "index")
+    assert_needs_review(owner, ticker)
