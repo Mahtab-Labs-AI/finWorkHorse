@@ -209,6 +209,17 @@ def test_an_assignment_closes_on_the_date_of_its_stock_trade(
     assert tuple(conn.execute(text(sql)).one()) == (date(2026, 2, 23), date(2026, 2, 20))
 
 
+def test_one_assignment_can_close_a_lot_on_two_dates(
+    conn: Connection, a: Holder, sold: tuple[UUID, UUID]
+) -> None:
+    """Its stock trades can have different dates; each part closes on its own (ADR-0014)."""
+    for day, qty in ((20, 1), (23, 2)):
+        part = closure(a, *sold, close_date=date(2026, 2, day), qty=Decimal(-qty))
+        insert(conn, "lot_closures", part)
+    with pytest.raises(DBAPIError, match='"lot_closures_lot_id_close_txn_id_close_date_uq"'):
+        insert(conn, "lot_closures", part)
+
+
 def test_a_closure_needs_a_date(conn: Connection, a: Holder, sold: tuple[UUID, UUID]) -> None:
     with pytest.raises(DBAPIError, match='null value in column "close_date"'):
         insert(conn, "lot_closures", closure(a, *sold, close_date=None))
@@ -294,7 +305,7 @@ def test_bad_rows_are_refused(
 @pytest.mark.parametrize(
     ("table", "key", "changes"),
     [
-        ("lot_closures", "lot_id_close_txn_id", {}),
+        ("lot_closures", "lot_id_close_txn_id_close_date", {}),
         ("lot_flags", "txn_id_security_id_reason", {}),
         ("lot_flags", "txn_id_security_id_reason", UNNAMED),
     ],

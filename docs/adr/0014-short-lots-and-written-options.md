@@ -76,7 +76,7 @@ Closures are economic records on the trade date, not Form 1099-B lines. For shor
 **Pairing.** The event is two or more transactions: the option closing and the stock trade. Brokers may report several rows for either side.
 
 - Rows are grouped by account, contract, direction and strike. They pair when the shares equal contracts × multiplier in total. The premium is split across the stock rows by quantity, and the last takes the remainder.
-- The dates may differ by a few days. The limit is set per broker from samples. Once paired, both sides take effect on the stock trade's date. Until then the option lot stays open at zero value, so the P&L still ties to cash.
+- The dates may differ by a few days. The limit is set per broker from samples. Once paired, both sides take effect on the stock trade's date. If one assignment or exercise pairs with stock trades on different dates, each part closes on its own stock trade's date (*added in #195*). Until then the option lot stays open at zero value, so the P&L still ties to cash.
 - If the totals don't agree, or more than one grouping fits, the engine doesn't guess. The option closes with a null P&L. The stock rows that could belong to it are flagged too: a lot they open has `basis_status = unknown`, and a closure has a null P&L. Totals show as incomplete until the user links the rows. The link is a user fix in `row_overrides` (FR-52, #55), keyed by `row_hash`, so it survives rebuilds and re-imports.
 - If the option lot's own basis is unknown, so is the basis of the stock.
 

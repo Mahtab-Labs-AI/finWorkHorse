@@ -69,8 +69,9 @@ def upgrade() -> None:
             ["transactions.id", "transactions.account_id", "transactions.user_id"],
             ondelete="CASCADE",
         ),
-        # Two rebuilds that overlap would otherwise store every closure twice.
-        sa.UniqueConstraint("lot_id", "close_txn_id"),
+        # Two rebuilds that overlap would otherwise store every closure twice. The date too: one
+        # assignment can pair with stock trades on different dates (ADR-0014 section 3).
+        sa.UniqueConstraint("lot_id", "close_txn_id", "close_date"),
         one_of("term", "short", "long"),
         one_of("basis_status", "known", "seeded_from_snapshot", "unknown"),
         sa.CheckConstraint("calc_version > 0", name="calc_version_positive"),
