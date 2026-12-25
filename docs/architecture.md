@@ -110,7 +110,7 @@ Benchmarks are ordinary securities in the shared price table, synced nightly lik
 
 - **Contracts.** Stored as securities with OCC symbol, underlying, expiry, strike, call/put, multiplier (100). Massive options data comes from OPRA and includes Greeks, IV and open interest ([Massive options](https://massive.com/options)).
 - **Plan.** Options data is a separate Massive subscription from Stocks; price to confirm on Massive's pricing page.
-- **Lots.** Buy-to-open and sell-to-open create lots (short lots carry negative quantity); closes, expirations (close at 0), assignments and exercises close the option lot and open or close a stock lot at the strike.
+- **Lots.** Buy-to-open and sell-to-open create lots (short lots carry negative quantity). Closes, expirations (close at 0), assignments and exercises close the option lot. An assignment or exercise that delivers shares also opens or closes a stock lot, and the option's premium moves into the shares' cost or proceeds ([ADR-0014](adr/0014-short-lots-and-written-options.md)).
 - **Grouping.** An option rolls up under its underlying's sector and industry; an "Options" asset class is also available. Exposure views show notional and (v1) delta-adjusted exposure.
 - **Strategies (v1).** Legs opened together on one underlying are grouped as a strategy (vertical, iron condor, covered call); P&L reported per strategy and per leg.
 
@@ -233,7 +233,7 @@ These apply to API responses. Money, prices, quantities and ratios are JSON stri
 | Quantity | Shares, contracts for options (never times 100), or face value in dollars for bonds. Negative for a short lot. On a transaction, positive adds to the position and negative removes from it |
 | Price | Per share, also for an option premium, and per dollar of face value for a bond ([Bonds](data-model.md#bonds)). Dollars = quantity × price × multiplier |
 | Lot cost and market value | Negative for a short lot, like its quantity |
-| Unrealized P&L | Market value − remaining cost, for long and short lots. The % return divides by the absolute remaining cost |
+| Unrealized P&L | Market value − remaining cost, for long and short lots. The % return divides by the absolute remaining cost. It is null with a flag for a short lot whose fees were at least the premium or sale price ([ADR-0014](adr/0014-short-lots-and-written-options.md)) |
 | Transaction `amount` | Effect on cash, net of fees: a purchase is negative, a sale positive, and zero when no cash moves |
 | Transaction `fees` | A positive cost, already inside `amount` |
 | Ratio | Signed fraction: `0.05` is 5% |

@@ -1,6 +1,6 @@
 # ADR-0014: Short lots and written options
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-25
 
 ## Context
@@ -8,7 +8,7 @@
 FR-22 needs long and short option lots, expiry, assignment and exercise, and #62 builds them in S3. The FIFO engine (#59) is long-only. Three things aren't settled:
 
 1. **What a short lot's cost means.** A short sale or a written option brings money in first; the cost comes when it is closed. The API contract and migration 0009 already store a short lot's quantity and cost as negative numbers ([Signs and units](../architecture.md#signs-and-units)). The engine works in positive numbers: `allocate()` in `analytics/money.py` refuses a quantity that isn't above zero.
-2. **What happens to the premium on assignment or exercise.** [architecture.md](../architecture.md#options-data) opens or closes the stock lot "at the strike", which leaves the premium out. #62 says "premium-adjusted cost". They disagree.
+2. **What happens to the premium on assignment or exercise.** Until this ADR, [architecture.md](../architecture.md#options-data) opened or closed the stock lot "at the strike", which left the premium out, while #62 said "premium-adjusted cost".
 3. **When a sale opens a short.** Selling more than the lots we know about can be a short sale, or it can be missing history. ADR-0010 section 6 never creates a negative stock lot from an oversell.
 
 ## Decision
@@ -160,7 +160,7 @@ All amounts are USD, with a multiplier of 100. Every case becomes a golden file,
 - #59 stays long-only and isn't affected.
 - Short shares (#190) add work to S3, on the path to gate M1.
 - #62 is probably more than one pull request. A natural split is short lots and expiry first, then assignment and exercise.
-- When this ADR is accepted, the same change updates the Lots line and the % return rule in `architecture.md`, `lot_closures` and `position_snapshots` ("used only to reconcile") in `data-model.md`, and the flows and the lot engine paragraph in `analytics-methodology.md`.
+- The same pull request updates the Lots line and the % return rule in `architecture.md`, `lot_closures` and `position_snapshots` ("used only to reconcile") in `data-model.md`, and the flows and the lot engine paragraph in `analytics-methodology.md`.
 
 ## Open questions
 
@@ -169,7 +169,7 @@ All amounts are USD, with a multiplier of 100. Every case becomes a golden file,
 | Q1 | Are short **shares** in the MVP? FR-22 covers short options only | Yes, decided by the maintainer on 2026-12-25. FR-05 now says so, and #190 builds them |
 | Q2 | How do Schwab, IBKR and Fidelity show short positions, opening sales, trades that cross zero, and assignment rows? | Anonymized samples, #53, #54, #62 |
 | Q3 | Are the assignment and exercise rules right for tax? | They match [IRS Publication 550 (2025)](https://www.irs.gov/publications/p550), "Puts and Calls" and Table 4-3, checked on 2026-12-25. A CPA should still confirm them before anything is labelled "tax" |
-| Q4 | (Doesn't block this ADR.) What is the % return of a group that holds both long and short lots? Today it is P&L / \|net cost\|. With a long lot costing 5,001 and now worth 5,500, and a short of −4,999 now at −4,500, that is 998 / 2 = 49,900%. Dividing by the sum of each lot's \|remaining cost\| gives 9.98% | Maintainer. Proposed: the sum. It changes the API contract, so it needs its own issue |
+| Q4 | (Doesn't block this ADR.) What is the % return of a group that holds both long and short lots? Today it is P&L / \|net cost\|. With a long lot costing 5,001 and now worth 5,500, and a short of −4,999 now at −4,500, that is 998 / 2 = 49,900%. Dividing by the sum of each lot's \|remaining cost\| gives 9.98% | Maintainer. Proposed: the sum. It changes the API contract, so #191 settles it |
 | Q5 | With HIFO, which short lot closes first: the one with the highest or the lowest proceeds per share? | #60 |
 
 ## Alternatives considered
