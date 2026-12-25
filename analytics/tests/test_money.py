@@ -15,6 +15,8 @@ from analytics.money import Money, Qty, Ratio, allocate, install_context
 
 GOLDEN = Path(__file__).parents[2] / "fixtures" / "golden" / "money" / "allocation.csv"
 ROWS = list(csv.DictReader(GOLDEN.read_text().splitlines()))
+# Read at collection: later, a test that starts the API may have pinned the context itself.
+PINNED = [c.traps[decimal.FloatOperation] for c in (decimal.DefaultContext, decimal.getcontext())]
 
 
 @pytest.mark.parametrize("row", ROWS, ids=lambda row: f"{row['case']}-{row['lots']}")
@@ -105,6 +107,7 @@ def check_pinned() -> None:
 
 
 def test_the_test_session_starts_pinned() -> None:
+    assert PINNED == [True, True]
     check_pinned()
     with ThreadPoolExecutor(1) as pool:  # new threads copy DefaultContext
         pool.submit(check_pinned).result()
@@ -113,6 +116,8 @@ def test_the_test_session_starts_pinned() -> None:
 @pytest.mark.usefixtures("unpinned_context")
 def test_install_context_blocks_decimal_from_float() -> None:
     assert Decimal(0.5) == Decimal("0.5")  # noqa: RUF032 (what a float-zone test may do)
+    for context in (decimal.DefaultContext, decimal.getcontext()):  # not Python's defaults
+        context.prec, context.rounding = 5, decimal.ROUND_UP
     install_context()
     check_pinned()
     with ThreadPoolExecutor(1) as pool:

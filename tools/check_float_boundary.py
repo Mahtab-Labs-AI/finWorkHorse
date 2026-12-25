@@ -35,7 +35,8 @@ SQL_CALL = r"(?:ln|exp|pow|power|percentile_cont)"
 SQL_CAST = r"\bfloat[48]\s*\("
 SQL_FLOAT = r"(?:float\d?|real|double\s+precision)\b"
 SQL = re.compile(
-    rf"\b{SQL_CALL}\s*\(|{SQL_CAST}|::\s*{SQL_FLOAT}|\bcast\s*\(.*?\bas\s+{SQL_FLOAT}",
+    # No space before the parenthesis: "buying power (cash)" is English, not SQL.
+    rf"\b{SQL_CALL}\(|\bpercentile_cont\s*\(|{SQL_CAST}|::\s*{SQL_FLOAT}|\bcast\s*\(.*?\bas\s+{SQL_FLOAT}",
     re.IGNORECASE | re.DOTALL,
 )
 Finding = tuple[int, str, str]  # line, name, message
@@ -48,16 +49,21 @@ def _aliases(tree: ast.AST) -> dict[str, str]:
         if isinstance(node, ast.Import):
             names.update({a.asname: a.name for a in node.names if a.asname})
         elif isinstance(node, ast.ImportFrom):
-            names.update({a.asname or a.name: f"{node.module}.{a.name}" for a in node.names})
+            module = "." * node.level + (node.module or "")  # .json is not the json module
+            names.update({a.asname or a.name: f"{module}.{a.name}" for a in node.names})
     return names
 
 
 def _is_float(node: ast.AST) -> bool:
-    """A float literal, or arithmetic on one."""
+    """A float literal, arithmetic on one, or an expression that can fall back to one."""
     if isinstance(node, ast.UnaryOp):
         return _is_float(node.operand)
     if isinstance(node, ast.BinOp):
         return _is_float(node.left) or _is_float(node.right)
+    if isinstance(node, ast.BoolOp):
+        return any(map(_is_float, node.values))
+    if isinstance(node, ast.IfExp):
+        return _is_float(node.body) or _is_float(node.orelse)
     if isinstance(node, ast.Tuple | ast.List | ast.Set):
         return any(map(_is_float, node.elts))
     return isinstance(node, ast.Constant) and isinstance(node.value, float)
@@ -115,6 +121,10 @@ class _Scan:
                 skip.update(part for part in node.values if isinstance(part, ast.Constant))
             elif isinstance(node, ast.Call) and self.name(node.func) in TYPE_CHECKS:
                 skip.update(name for types in node.args[1:] for name in self.type_floats(types))
+            elif isinstance(node, ast.MatchClass):
+                skip.update(self.type_floats(node.cls))
+            elif isinstance(node, ast.TypeAlias):
+                skip.update(self.type_floats(node.value))
             if isinstance(node, ast.Call):
                 self.checked_calls.add(node.func)
                 if self.parses_decimals(node):  # partial(json.loads, parse_float=Decimal)
@@ -189,9 +199,11 @@ class _Scan:
             yield name, "pass coerce_float=False, or Decimals become floats"
         if last in REDUCTIONS and "." in name and not name.startswith("statistics."):
             yield name, "pandas returns a float for this"
-        reads_json = name in JSON_READERS or (last == "json" and "." in name)
-        if reads_json and not self.parses_decimals(call):
-            yield name, "pass parse_float=Decimal, or JSON numbers become floats"
+        if not self.parses_decimals(call):
+            if name in JSON_READERS:
+                yield name, "pass parse_float=Decimal, or JSON numbers become floats"
+            elif last == "json" and "." in name:
+                yield name, "use json.loads(body, parse_float=Decimal), or numbers become floats"
         if self.is_false(options.get("asdecimal")):
             yield "asdecimal", "asdecimal=False returns floats"
 
@@ -200,7 +212,7 @@ class _Scan:
         return isinstance(node, ast.Constant) and node.value is False
 
 
-def scan(source: str) -> list[Finding]:
+def scan(source: str | bytes) -> list[Finding]:
     return sorted(set(_Scan(ast.parse(source)).findings()))
 
 
@@ -218,7 +230,7 @@ def main(root: Path = ROOT, allowed: Mapping[tuple[str, str], str] = ALLOWED) ->
     problems, used, files = [], set(), 0
     for path in money_zone_files(root):
         files += 1
-        for line, name, message in scan((root / path).read_text(encoding="utf-8")):
+        for line, name, message in scan((root / path).read_bytes()):
             if (str(path), name) in allowed:
                 used.add((str(path), name))
             else:

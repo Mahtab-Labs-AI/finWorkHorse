@@ -65,6 +65,25 @@ RULES = [
     ("frame.astype({'amount': 'float64'})", "frame.astype({'float64': 'string'})"),
     ("read(f, dtype={'amount': 'float64'})", "read(f, dtype={'amount': 'string'})"),
     ("Decimal(value=0.1)", "Decimal(value='0.1')"),
+    ("text('SELECT exp(rate)')", "Field(description='Buying power (cash plus margin)')"),
+    ("sql = 'SELECT pow(x, 2)'", "raise ValueError('token exp (expiry) is in the past')"),
+    ('sql = "CAST(x\\n AS real)"', 'sql = "CAST(x\\n AS numeric)"'),
+    ("sql = 'SELECT float4(x)'", "sql = 'SELECT float_count'"),
+    ("case = float()", "match x:\n    case float():\n        raise TypeError"),
+    ("CONVERT = float", "type Seconds = float"),
+    ("Decimal(raw or 0.0)", "Decimal(raw or '0')"),
+    ("x == (0.1 if y else 1)", "x == (1 if y else 2)"),
+    ("Decimal(1.0 * 2)", "Decimal(1 * 2)"),
+    ("x not in [0.5]", "x not in [5]"),
+    ("int(x) / 2", "int(x) // 2"),
+    ("import json\njson.loads(x)", "from .json import loads\nloads(x)"),
+    ("import pandas as pd\npd.read_sql_query(q, c)", "pd.read_sql_query(q, c, coerce_float=False)"),
+    ("frame.median()", "frame.max()"),
+    (
+        "from sqlalchemy.dialects import postgresql as pg\npg.DOUBLE_PRECISION()",
+        "from sqlalchemy.dialects import postgresql as pg\npg.JSONB()",
+    ),
+    ("import sqlalchemy as sa\nsa.REAL", "import sqlalchemy as sa\nsa.BigInteger"),
 ]
 
 
@@ -108,6 +127,17 @@ def test_an_allowed_use_passes_and_an_unused_entry_fails(tmp_path: Path) -> None
     assert main(tmp_path, allowed) == 1
     write(tmp_path, "api/keys.py", "")
     assert main(tmp_path, allowed) == 1
+
+
+def test_a_byte_order_mark_is_accepted(tmp_path: Path) -> None:
+    (tmp_path / "api").mkdir()
+    (tmp_path / "api" / "bom.py").write_bytes(b"\xef\xbb\xbfx = 1\n")
+    assert main(tmp_path, {}) == 0
+
+
+def test_the_advice_for_a_json_method_can_be_followed() -> None:
+    [(_, _, message)] = scan("request.json()")  # Starlette's takes no parse_float
+    assert "json.loads(body, parse_float=Decimal)" in message
 
 
 def test_an_empty_tree_fails(tmp_path: Path) -> None:
