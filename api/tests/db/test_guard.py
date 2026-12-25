@@ -2,7 +2,7 @@
 columns, id defaults, and allowlists of policies, SECURITY DEFINER functions and grants."""
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 pytestmark = pytest.mark.db
 
@@ -105,38 +105,44 @@ def test_only_shared_tenant_tables_allow_a_null_user_id(app_engine: Engine) -> N
         assert set(rows) == SHARED_TENANT
 
 
+def float_columns(conn: Connection) -> list[str]:
+    """api/tests/owner/test_guard_seeds.py proves that this finds a bad column."""
+    rows = conn.execute(
+        text("""
+            SELECT c.relname || '.' || a.attname
+            FROM pg_attribute a
+            JOIN pg_class c ON c.oid = a.attrelid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND a.attnum > 0 AND NOT a.attisdropped
+              AND a.atttypid = ANY('{real,real[],double precision,double precision[],money,money[]}'
+                                   ::regtype[])
+        """)
+    )
+    return list(rows.scalars())
+
+
+def missing_calc_version(conn: Connection) -> list[str]:
+    rows = conn.execute(
+        text("""
+            SELECT c.relname, EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
+                   AND a.attname = 'calc_version' AND a.attnotnull AND NOT a.atthasdef)
+            FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace
+              AND c.relkind IN ('r', 'p') AND c.relname = ANY(:derived)
+        """),
+        {"derived": list(DERIVED)},
+    ).all()
+    assert rows, "lots should exist"
+    return [table for table, required in rows if not required]
+
+
 def test_no_float_or_money_columns(app_engine: Engine) -> None:
     with app_engine.connect() as conn:
-        rows = (
-            conn.execute(
-                text("""
-                SELECT c.relname || '.' || a.attname
-                FROM pg_attribute a
-                JOIN pg_class c ON c.oid = a.attrelid
-                JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname = 'public' AND a.attnum > 0 AND NOT a.attisdropped
-                  AND a.atttypid IN ('real'::regtype, 'double precision'::regtype, 'money'::regtype)
-            """)
-            )
-            .scalars()
-            .all()
-        )
-    assert rows == []
+        assert float_columns(conn) == []
 
 
 def test_every_derived_table_has_a_calc_version(app_engine: Engine) -> None:
     with app_engine.connect() as conn:
-        rows = conn.execute(
-            text("""
-                SELECT c.relname, EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
-                       AND a.attname = 'calc_version' AND a.attnotnull AND NOT a.atthasdef)
-                FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace
-                  AND c.relkind IN ('r', 'p') AND c.relname = ANY(:derived)
-            """),
-            {"derived": list(DERIVED)},
-        ).all()
-    assert rows, "lots should exist"
-    assert [table for table, required in rows if not required] == []
+        assert missing_calc_version(conn) == []
 
 
 def test_every_id_defaults_to_uuidv7(app_engine: Engine) -> None:
