@@ -28,6 +28,7 @@ from tools.schwab_check.files import (
     same_account,
 )
 from tools.schwab_check.folder import read_folder
+from tools.schwab_check.ours import join_files
 
 ROOT = Path(__file__).resolve().parents[2]
 OK, REFUSED, CRASHED = 0, 2, 5
@@ -88,6 +89,7 @@ def _check_together(
     transactions: Sequence[ParsedFile], realized: RealizedFile | None, positions: PositionsFile
 ) -> None:
     """Refuse files that can't belong together, and say what only a person can check."""
+    join_files(transactions)  # Refuses dates that overlap
     posted = [day for file in transactions for day in posted_days(file)]
     if (
         realized
