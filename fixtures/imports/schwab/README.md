@@ -18,3 +18,4 @@ row, amount or company comes from a real account. A golden file changes only wit
 | S06 | Several trades on one day |
 | S07 | Reorganizations, a bond, and an action the importer doesn't know |
 | S08 | Forward and reverse splits, two on one day, a trade on the day of a split, and a split without its second row |
+| S09 | Amounts checked against quantity x price and fees: a half-cent, one cent off (read), two cents off (review) |

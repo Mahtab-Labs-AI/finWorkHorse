@@ -9,6 +9,7 @@ from api.schemas.activity import TransactionType
 
 # Why a row needs a person. The text for each is in MESSAGES.
 Reason = Literal[
+    "amount_mismatch",
     "columns",
     "corporate_action",
     "missing",
@@ -23,6 +24,7 @@ Reason = Literal[
 
 # Never quote the file here: messages reach logs, and a cell can hold anything.
 MESSAGES: dict[Reason, str] = {
+    "amount_mismatch": "The amount doesn't match the quantity, price and fees.",
     "columns": "The row has too few or too many columns.",
     "corporate_action": "Mergers, spin-offs and other reorganizations need to be entered by hand.",
     "missing": "A value that this kind of row needs is empty.",
