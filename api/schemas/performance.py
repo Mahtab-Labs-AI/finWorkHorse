@@ -1,8 +1,8 @@
 """Responses of /performance/summary and /performance/series.
 
 Every ratio is a signed decimal fraction: 0.05 is 5%. Net flows are deposits minus withdrawals for
-the portfolio or an account, and buys minus sells and income, plus linked fees, for a group
-or security.
+the portfolio or an account. For a group or security they are buys minus sells, returns of capital
+and income, plus linked fees.
 """
 
 from datetime import date

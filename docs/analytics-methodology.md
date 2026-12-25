@@ -11,13 +11,13 @@ Every metric is computed from one daily valuation series per node (portfolio, ac
 | Node | Money in | Money out |
 | --- | --- | --- |
 | Portfolio, account | Deposits | Withdrawals |
-| Asset, or a group without cash | Buys | Sells, and income less fees linked to it |
-| Cash holding | Deposits, and sells and income from assets | Withdrawals, buys, dividends owed on short positions, and fees linked to an asset |
+| Asset, or a group without cash | Buys | Sells, returns of capital, and income less fees linked to it |
+| Cash holding | Deposits, and sells, returns of capital and income from assets | Withdrawals, buys, dividends owed on short positions, and fees linked to an asset |
 
 - **Income** is dividends and interest after withholding tax. It leaves an asset for cash, so it is a flow for the asset but not for the account, which holds the cash. A dividend owed on a short position is negative income. Interest on the cash balance, and fees not linked to an asset, are the cash holding's own return, not flows.
 - **Securities transferred in or out** count at market value on that day. The part of their gain from before the transfer is open (#171).
 - `valuation_daily` therefore needs money in and money out as separate columns, not one net figure (#69).
-- **Open:** whether a dividend counts from its ex-date or its pay date.
+- **Open (#71):** whether a dividend counts from its ex-date or its pay date, and how to count income or a linked fee booked after the position is closed. That day has no base, so the rule below would leave the TWR of the whole period null.
 - **Open (#71):** a swap inside a group on one day. Counting the sale and the purchase in full makes the base too large: 100 moved from A to B, with B ending at 110, gives 5%, not 10%.
 
 **Time-weighted return** (manager skill, removes the effect of deposit timing). Money in counts at the start of the day and money out at the end. Daily sub-period return, then chain-linked:
@@ -41,7 +41,7 @@ Check: start 100, deposit 100, end 200 earns nothing, and r = 0 solves it. When 
 
 **$ return** = MV(end) − MV(start) − ΣCF. Nothing is added for income: an account already holds it as cash, and for an asset it is in CF. Example: a stock goes from 1,000 to 1,010 and pays a dividend of 20, and 100 is deposited. The account gains 30 (1,130 − 1,000 − 100) and so does the stock (1,010 − 1,000 + 20).
 
-It splits into four parts, which always add up to it: the change in unrealized P&L (open lots), realized P&L (closed lots), income, and account costs. The transaction type decides the part, never the sign, so a refund or a correction lands with what it corrects.
+It splits into four parts, which always add up to it: the change in unrealized P&L (open lots), realized P&L (closed lots), income, and account costs. The transaction type decides the part, never the sign, so a refund or a correction lands with what it corrects. One exception, when a broker reports a single net interest row for a month: a net charge is stored as a `fee` and a net credit as `interest`. A reversal always takes the type of the row it reverses.
 
 | Transaction type | Part |
 | --- | --- |
