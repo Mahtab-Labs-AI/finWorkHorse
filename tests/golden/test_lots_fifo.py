@@ -1,20 +1,21 @@
-"""FIFO golden files F01-F13 (ADR-0010). Conventions: fixtures/lots/fifo/README.md.
-
-#59 connects the lot engine in run_engine and removes the xfail mark on test_fifo_golden.
-`make test` reports the cases as expected failures; `make golden` shows them as real failures.
-"""
+"""FIFO golden files F01-F16 (ADR-0010). Conventions: fixtures/lots/fifo/README.md."""
 
 import csv
 import re
+from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
+from typing import cast
 
 import pytest
+
+from analytics.lots import Side, Trade, match_fifo
+from analytics.money import Money, Qty
 
 type Row = dict[str, str]
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "lots" / "fifo"
-CASES = [f"F{n:02d}" for n in range(1, 14)]
+CASES = [f"F{n:02d}" for n in range(1, 17)]
 
 TRANSACTION_COLUMNS = "txn_id,seq,trade_date,type,symbol,qty,price,amount,fees,currency"
 EXPECTED_COLUMNS = {
@@ -36,13 +37,33 @@ SCALES = {
 }
 
 
-class EngineNotImplementedError(Exception):
-    """The lot engine (#59) is not connected to this harness yet."""
-
-
 def run_engine(account: Row, transactions: list[Row]) -> dict[str, list[Row]]:
-    """Return the engine's "lots", "closures" and "flags" as rows of strings at storage scale."""
-    raise EngineNotImplementedError("lot engine not implemented yet: see #59")
+    """Return the engine's "lots", "closures" and "flags" as rows of strings, never rounded here."""
+    assert account["lot_method"] == "FIFO"
+    book = match_fifo(
+        Trade(
+            txn_id=row["txn_id"],
+            security_id=row["symbol"],
+            trade_date=date.fromisoformat(row["trade_date"]),
+            seq=int(row["seq"]),
+            side=cast(Side, row["type"]),
+            qty=Qty(Decimal(row["qty"])),
+            net_amount=Money(Decimal(row["amount"])),
+        )
+        for row in transactions
+    )
+    results = {"lots": book.lots, "closures": book.closures, "flags": book.flags}
+    return {
+        name: [
+            {column: as_text(getattr(item, column)) for column in EXPECTED_COLUMNS[name].split(",")}
+            for item in items
+        ]
+        for name, items in results.items()
+    }
+
+
+def as_text(value: object) -> str:
+    return f"{value:f}" if isinstance(value, Decimal) else str(value)
 
 
 def read_csv(path: Path, columns: str) -> list[Row]:
@@ -82,7 +103,6 @@ def total(rows: list[Row], column: str) -> Decimal:
     return sum((Decimal(row[column]) for row in rows), Decimal(0))
 
 
-@pytest.mark.xfail(raises=EngineNotImplementedError, strict=True, reason="lot engine: #59")
 @pytest.mark.parametrize("case", CASES)
 def test_fifo_golden(case: str) -> None:
     expected = read_expected(case)

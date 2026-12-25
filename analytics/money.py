@@ -79,8 +79,9 @@ def allocate(total: Money, qtys: Sequence[Qty], whole: Qty) -> list[Money]:
     """Split `total` (at money scale) by quantity, in order: a lot's closes, or a sell's lots.
 
     Each piece is a share of the original total, so it doesn't depend on the pieces before it. The
-    piece that completes `whole` takes the remainder, so a full split sums exactly to `total`. On
-    totals of a few millionths, earlier pieces that round up can leave a negative remainder.
+    piece that completes `whole` takes the remainder, so a full split sums exactly to `total`.
+    Earlier pieces that round up can leave a remainder of the wrong sign, at any total: the lot
+    engine caps each piece at what is left (ADR-0010 section 5).
     """
     if not whole.is_finite() or whole <= 0 or any(q <= 0 for q in qtys):
         raise ValueError("quantities must be positive and finite")

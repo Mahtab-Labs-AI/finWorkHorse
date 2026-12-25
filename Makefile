@@ -56,9 +56,8 @@ test-visual: ## compare screenshots of the web app with web/visual/screens/ (nee
 update-visual: ## rewrite the reference screenshots after an intended visual change
 	$(VISUAL) --update-snapshots=all
 
-# The FIFO cases are marked xfail until the lot engine lands (#59); --runxfail shows the failures.
-golden: ## golden-file tests; the FIFO cases fail until #59
-	uv run pytest tests/golden --runxfail -vv
+golden: ## golden-file tests only
+	uv run pytest tests/golden -vv
 
 lint: lint-python lint-web ## ruff, mypy, eslint and tsc
 

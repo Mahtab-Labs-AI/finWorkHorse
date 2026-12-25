@@ -65,9 +65,11 @@ FX tables arrive in v2 (USD-only MVP), but the type is fixed now so v2 needs no 
 | --- | --- |
 | Per transaction | The broker's `amount` and `fees` are the source of truth, stored as given; never rebuilt from qty x price. Buy fees are part of the lot's `cost_total`; a sell's proceeds are the broker's net amount after fees. A bond's accrued interest is in neither ([ADR-0013](0013-bond-transactions.md)) |
 | Storage | `ROUND_HALF_EVEN` when quantizing: money 6 places, prices and quantities 8, FX rates 12, ratios 10. Intermediate math keeps full precision |
-| Lot cost on a close | A partial close takes `cost_total x q / qty_open`. The close that empties the lot takes `cost_total` minus the sum of earlier closure costs. Splitting from the original cost, not the remaining cost, keeps every result independent of the order of earlier partial sells |
+| Lot cost on a close | A partial close takes `cost_total x q / qty_open`. The close that empties the lot takes `cost_total` minus the sum of earlier closure costs. Splitting from the original cost, not the remaining cost, keeps every result independent of the order of earlier partial sells, except where the cap below applies |
+| Cost cap | A partial close never takes more than the cost the lot has left, so closed cost plus remaining cost is always `cost_total` and neither is ever negative. Without the cap, shares that round up can add up to more than the lot cost: 3 shares for 2.00, sold 1, 1 and 0.99999999, would leave -0.000001 (*added in #59*) |
 | Proceeds across lots | A sell's net proceeds are split by quantity across the lots it closes; the last lot matched takes the remainder |
-| Proceeds on an oversell | The matched lots together get net proceeds x matched qty / sold qty, rounded to storage scale. Each lot except the last gets net proceeds x its qty / sold qty, computed from the full net proceeds, not from the rounded matched share; the last lot matched takes the matched share minus the other lots. The unmatched share is not booked as proceeds or P&L |
+| Proceeds on an oversell | The matched lots together get net proceeds x matched qty / sold qty, rounded to storage scale. Each lot except the last gets net proceeds x its qty / sold qty, computed from the full net proceeds, not from the rounded matched share; the last lot matched takes the matched share minus the other lots. The unmatched share is not booked as proceeds or P&L; the "insufficient lots" flag keeps it with the unmatched quantity (*added in #59*) |
+| Proceeds cap | No lot takes more than what is left of the matched share, for the same reason as the cost cap: 2.00 over lots of 1, 1, 0.99999999 and 0.00000001 shares would give the last one -0.000001 (*added in #59*) |
 | Broker matching (gate M1) | Round each closure line to the currency's minor unit, then compare with the broker statement or 1099-B within one minor unit per line. Differences beyond that carry a reason code (for example wash-sale basis adjustment, which is out of scope for MVP lots) |
 | Display | `ROUND_HALF_UP` to the currency's minor unit from `currencies`, never a fixed 2 |
 | Analytics totals | Sum unrounded stored values |
@@ -79,12 +81,12 @@ Checked on Nov 28, 2026 against an anonymized Schwab transactions export (76 row
 - **Order within a trade date:** broker execution time when the file has one, else `transactions.seq`. The Schwab export has a date only, no execution time, so Schwab always uses `seq`. `seq` is assigned at import in chronological order for that broker's file layout (Schwab exports are newest first, so they are reversed) and is kept when a re-import dedupes a row by `row_hash`.
 - A split comes before every other row of its trade date, because it takes effect before the market opens (*added in #181*).
 - A sell matches only lots opened before it in that order, never a buy later the same day.
-- **Oversell:** close the quantity available, book only its share of the proceeds (section 5), record the unmatched quantity in `data_health_issues` ("insufficient lots"), and continue the rebuild; never create a negative stock lot and never stop the whole account.
+- **Oversell:** close the quantity available, book only its share of the proceeds (section 5), record the unmatched quantity and its share of the net proceeds in `data_health_issues` ("insufficient lots"), and continue the rebuild; never create a negative stock lot and never stop the whole account.
 - **History before the import window:** opening lots are seeded from the positions snapshot (`basis_status = seeded_from_snapshot`, FR-02) so sells of older shares have lots to match.
 
 ### 7. Holding period
 
-Long term means held more than one year, counted from the day after the trade date. The anniversary is computed with an add-one-year helper (`date.replace(year=...)` raises on Feb 29). A lot bought Feb 29, 2024 has its anniversary on Feb 28, 2025: a sale on Feb 28 is short term and a sale on Mar 1 is long term. This follows the IRS "more than one year" rule as we read it; it is descriptive, not tax advice.
+Long term means held more than one year, counted from the day after the trade date: a sale is long term from one year after that day. If that day is Feb 29, the next year has none, so long term starts on Mar 1. A lot bought Feb 29, 2024 is counted from Mar 1, 2024: a sale on Feb 28, 2025 is short term and a sale on Mar 1 is long term. A lot bought Feb 28, 2023 is also counted from Mar 1, so a sale on Feb 29, 2024 is short term. *Corrected in #59:* the rule used the anniversary of the trade date, which made that last sale long term; [Rev. Rul. 66-7](https://www.bradfordtaxinstitute.com/Endnotes/Rev_Rul_66-7.pdf) counts an asset bought on the last day of a month from the first of the next. This follows the IRS "more than one year" rule as we read it; it is descriptive, not tax advice.
 
 ### 8. Recomputing stored results
 
@@ -114,7 +116,7 @@ Money-zone golden files compare exactly, as strings at storage scale. Float-zone
 
 ## FIFO golden files for #59
 
-Synthetic cases in `fixtures/lots/fifo/<case-id>/`, committed and failing before the engine PR. Column lists are provisional until the lot-engine interface is settled in #59.
+Synthetic cases in `fixtures/lots/fifo/<case-id>/`, committed and failing before the engine PR. F14 to F16 came with the engine itself.
 
 ```
 README.md               what the case proves; reason for any golden change
@@ -142,6 +144,9 @@ Lots are keyed by `open_txn_id` from `transactions.csv`, not by a database id. E
 | F11 | Two sells, each spanning three lots | The last lot matched takes the proceeds remainder, even when it stays open; rounding is half-even |
 | F12 | Two symbols in one account | A sell matches only lots of its own symbol |
 | F13 | Sell more shares than held, across two lots | Matched share split from the full net proceeds; the last lot matched takes the remainder |
+| F14 | 10 shares for 0.000002, sold 3 at a time | A close never takes more cost than the lot has left; the close that empties the lot takes the rest |
+| F15 | One sell over lots of 1, 1, 0.99999999 and 0.00000001 shares, in full and as an oversell | No lot takes more proceeds than are left of the matched share |
+| F16 | Lots bought Feb 28, 2023 and Feb 28, 2024, sold around the next Feb 28 to Mar 1 | The holding period is counted from the day after the trade date |
 
 **F04:** buy 100 at 10.00 on 2025-01-02 (cost 1000.00); buy 50 at 12.00 on 2025-03-03 (cost 600.00); sell 120 at 15.00 on 2026-02-02 (net 1800.00).
 
@@ -181,7 +186,7 @@ Out of scope for #59: other lot methods, splits (FR-06), options lots (FR-22), t
 
 ## Open items from the Schwab export
 
-The same Schwab export contains row types that the FIFO cases F01–F13 do not cover. Each needs a rule and a synthetic golden case before gate M1:
+The same Schwab export contains row types that the FIFO cases F01–F16 do not cover. Each needs a rule and a synthetic golden case before gate M1:
 
 | Row type | Effect on lots and returns | Where it belongs |
 | --- | --- | --- |
