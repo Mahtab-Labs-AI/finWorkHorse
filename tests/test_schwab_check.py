@@ -105,7 +105,8 @@ def test_a_lot_without_history_has_no_cost_and_no_opened_date() -> None:
 )
 def test_a_line_that_cannot_be_read_is_kept_apart(cells: dict[str, str]) -> None:
     file = read_realized(realized({}, cells))
-    assert (len(file.lots), [line.number for line in file.unread]) == (1, [3])
+    assert (len(file.lots), [line.number for line in file.unread]) == (1, [4])
+    assert file.lots[0].line == 3  # Under the title and the headings
 
 
 def test_a_total_line_is_not_a_lot() -> None:
@@ -137,6 +138,8 @@ def test_the_older_name_of_the_cost_column_is_known() -> None:
         realized().replace(b'"Name","Closed Date"', b'"Closed Date","Name"'),
         realized().replace(b'"Term",', b""),
         b"\r\n".join(realized().split(b"\r\n")[:2]),  # Headings only
+        realized({"Symbol": "Total", "Closed Date": ""}),  # No lots
+        realized(title=TITLE.replace("Individual XXXX-0123", "All Accounts") + RANGE),
     ],
 )
 def test_an_unknown_realized_layout_is_refused(data: bytes) -> None:
@@ -152,6 +155,7 @@ def test_a_holding_is_read_and_cash_is_not() -> None:
     file = read_positions(positions(HELD, cash, ["Account Total", "--", "--", "$60.00", ""]))
     (held,) = file.holdings
     assert (held.symbol, held.qty, held.cost) == ("ALDX", 6, 60)
+    assert held.line == 4  # Under the title, a blank line and the headings
     assert (file.day, file.unread) == (date(2026, 12, 4), [])
 
 
@@ -169,10 +173,12 @@ def test_the_columns_can_be_in_another_order() -> None:
         ("Individual XXXX-0123", "Individual ...123", True),
         ("Individual XXXX-0123", "Individual ...9123", False),
         ("Individual ...123", "Individual ...456", False),
-        ("Individual ...123", "Nickname", True),  # Nothing to compare
+        ("Individual ...123", "Nickname", None),  # Nothing to compare
     ],
 )
-def test_account_endings_are_compared_as_far_as_both_go(one: str, other: str, same: bool) -> None:
+def test_account_endings_are_compared_as_far_as_both_go(
+    one: str, other: str, same: bool | None
+) -> None:
     assert same_account(one, other) is same
 
 
@@ -188,6 +194,7 @@ def test_a_holding_can_lack_a_cost_but_not_a_quantity() -> None:
     [
         b"",
         positions(who="All-Accounts").replace(b"account All", b"All"),
+        positions(who="All Accounts"),
         positions(day="yesterday"),
         positions().replace(b'"Cost Basis"', b'"Basis"'),
         positions().replace(b'"Description"', b'"Cost Basis"'),  # Twice
@@ -233,13 +240,27 @@ def test_a_linked_file_is_refused(folder: Path, name: str) -> None:
     "name",
     [
         *("transactions (1).csv", "Transactions-2.csv", "average_cost.csv"),
-        *("realized-2.csv", "positions (1).csv"),
+        *("realized-2.csv", "positions (1).csv", "my_average_cost.txt"),
+        *("Individual_XXX123_Transactions_20261204.csv", "Copy of realized.CSV"),
     ],
 )
 def test_a_file_that_would_be_missed_is_refused(folder: Path, name: str) -> None:
     (folder / name).write_bytes(b"")
     with pytest.raises(ImportFileError):
         read_folder(str(folder))
+
+
+def test_our_own_details_and_hidden_files_are_no_exports(folder: Path) -> None:
+    (folder / "details.csv").write_bytes(b"")
+    (folder / "._transactions.csv").write_bytes(b"")
+    assert len(read_folder(str(folder)).transactions) == 1
+
+
+def test_transactions_files_are_in_the_order_of_their_numbers(folder: Path) -> None:
+    (folder / "transactions.csv").unlink()
+    for number in (10, 2, 1):
+        (folder / f"transactions-{number}.csv").write_text(str(number))
+    assert read_folder(str(folder)).transactions == [b"1", b"2", b"10"]
 
 
 def test_the_average_cost_list_is_never_named(folder: Path) -> None:
@@ -299,8 +320,35 @@ def test_an_unknown_heading_is_shown_by_its_place(
     code, out = run(capsys, "columns", str(folder))
     assert code == 2
     assert "Unknown heading in column 14" in out
-    assert "Layout: not known" in out
+    assert "Can't be used: This is not a Schwab realized gain/loss export" in out
     assert SECRET not in out
+
+
+def test_without_a_known_heading_the_title_is_not_taken_for_headings(
+    folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    title = positions().split(b"\r\n")[0] + b"\r\n"
+    (folder / "positions.csv").write_bytes(title + text(["A", "B", "C"], ["ALDX", "", ""]))
+    _, out = run(capsys, "columns", str(folder))
+    assert [f"Unknown heading in column {n}" in out for n in (1, 2, 3, 4)] == [True] * 3 + [False]
+
+
+def test_a_refused_file_with_a_known_layout_is_not_called_unknown(
+    folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (folder / "transactions.csv").write_bytes(transactions(BUY, SELL))  # Oldest first
+    code, out = run(capsys, "columns", str(folder))
+    assert (code, "not known" in out) == (2, False)
+    assert "Can't be used: The rows must be newest first" in out
+
+
+def test_accounts_that_cannot_be_compared_are_reported(
+    folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (folder / "positions.csv").write_bytes(positions(who="Nickname"))
+    code, out = run(capsys, "columns", str(folder))
+    assert (code, "Check that realized.csv and positions.csv are of the same" in out) == (0, True)
+    assert "Nickname" not in out
 
 
 def test_a_layout_with_unreadable_lines_is_reported(
@@ -312,7 +360,13 @@ def test_a_layout_with_unreadable_lines_is_reported(
     assert "Some lines can't be read" in out
 
 
-@pytest.mark.parametrize("cells", [{"date": "3/4/2026"}, {"quantity": "four"}])
+@pytest.mark.parametrize(
+    "cells",
+    [
+        *({"date": "3/4/2026"}, {"quantity": "four"}, {"price": ""}),
+        *({"amount": "$99.00"}, {"amount": "-$48.00"}),
+    ],
+)
 def test_unreadable_transactions_are_reported(
     folder: Path, capsys: pytest.CaptureFixture[str], cells: dict[str, str]
 ) -> None:

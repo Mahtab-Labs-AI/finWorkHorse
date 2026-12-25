@@ -6,6 +6,8 @@ from pathlib import Path
 
 from api.importers.reader import ImportFileError
 
+# details.csv is our own output (#206)
+KNOWN = {"realized.csv", "positions.csv", "average_cost.txt", "details.csv"}
 # Never names the average cost list: the output is public, and that the list exists is private.
 UNUSABLE = "A file in the folder can't be used. See the guide."
 
@@ -24,24 +26,28 @@ def read_folder(name: str) -> Exports:
         raise ImportFileError("The folder is inside a git repo or worktree. Move it out.")
     if not folder.is_dir():
         raise ImportFileError("There is no such folder.")
-    transactions = []
-    for path in sorted(folder.iterdir()):
-        if re.fullmatch(r"transactions(-[0-9]+)?\.csv", path.name):
-            transactions.append(_read(path))
-        elif path.name.lower().startswith("transactions"):  # It would be missed silently
+    transactions: dict[tuple[int, str], Path] = {}
+    for path in sorted(folder.iterdir()):  # A file that would be missed silently is refused
+        name = path.name.lower()
+        if match := re.fullmatch(r"transactions(?:-([0-9]+))?\.csv", path.name):
+            transactions[int(match[1] or 0), path.name] = path
+        elif path.name in KNOWN or name.startswith("."):
+            continue
+        elif "average" in name:
+            raise ImportFileError(UNUSABLE)
+        elif name.startswith("transactions"):
             raise ImportFileError(
                 "Name the transactions files transactions.csv, or transactions-1.csv and so on."
             )
-        elif path.name.lower().startswith(("realized", "positions")):
-            if path.name not in ("realized.csv", "positions.csv"):
-                raise ImportFileError("Only one realized.csv and one positions.csv can be read.")
-        elif path.name.lower().startswith("average") and path.name != "average_cost.txt":
-            raise ImportFileError(UNUSABLE)
+        elif name.startswith(("realized", "positions")):
+            raise ImportFileError("Only one realized.csv and one positions.csv can be read.")
+        elif name.endswith(".csv"):
+            raise ImportFileError("The folder has another CSV file. Rename it or move it out.")
     if not transactions:
         raise ImportFileError("The folder has no transactions.csv.")
     average_cost = folder / "average_cost.txt"
     return Exports(
-        transactions=transactions,
+        transactions=[_read(path) for _, path in sorted(transactions.items())],
         realized=_read(folder / "realized.csv"),
         positions=_read(folder / "positions.csv"),
         average_cost=_read(average_cost) if average_cost.exists(follow_symlinks=False) else b"",

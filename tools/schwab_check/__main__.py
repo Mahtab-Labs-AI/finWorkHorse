@@ -30,6 +30,9 @@ from tools.schwab_check.folder import read_folder
 
 ROOT = Path(__file__).resolve().parents[2]
 OK, REFUSED, CRASHED = 0, 2, 5
+# The reader knows these rows and leaves them for a person. Any other reason is a row that it
+# expected to read, such as a trade without a price.
+EXPECTED_REVIEW = {"corporate_action", "option", "split", "symbol", "unknown_action"}
 
 
 def main(args: Sequence[str] | None = None) -> int:
@@ -73,11 +76,14 @@ def columns(name: str) -> int:
     positions = _try(partial(read_positions, exports.positions))
     if not (all(transactions) and realized and positions):
         return REFUSED
-    if not same_account(realized.account, positions.account):
+    same = same_account(realized.account, positions.account)
+    if same is False:
         raise ImportFileError("realized.csv and positions.csv are of different accounts.")
     posted = [day for file in transactions if file for day in posted_days(file)]
     if posted and positions.day < max(posted):
         raise ImportFileError("positions.csv is older than the last transaction.")
+    if same is None:
+        print("\nCheck that realized.csv and positions.csv are of the same account.")
     return REFUSED if any(map(_has_unread, (*transactions, realized, positions))) else OK
 
 
@@ -91,8 +97,8 @@ def _show(name: str, headings: list[str | None]) -> None:
 
 def _has_unread(file: object) -> bool:
     match file:
-        case ParsedFile():  # Rows such as options also wait for review, but were read
-            return any(row.reason in ("unreadable", "columns") for row in file.review)
+        case ParsedFile():
+            return any(row.reason not in EXPECTED_REVIEW for row in file.review)
         case RealizedFile() | PositionsFile():
             return bool(file.unread)
     return False
@@ -102,7 +108,7 @@ def _try[File](read: Callable[[], File]) -> File | None:
     try:
         file = read()
     except ImportFileError as error:
-        print(f"  Layout: not known. {error}")
+        print(f"  Can't be used: {error}")
         return None
     print("  Layout: known")
     if _has_unread(file):

@@ -8,7 +8,7 @@ can't be read is kept apart, never skipped.
 import csv
 import re
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 
@@ -58,6 +58,7 @@ _REALIZED_TITLE = re.compile(
 _POSITIONS_TITLE = re.compile(
     rf"Positions for account (.+) as of .+, ({_DAY}|[0-9]{{4}}/[0-9]{{2}}/[0-9]{{2}})"
 )
+_ALL_ACCOUNTS = re.compile(r"all[ -]?accounts", re.IGNORECASE)
 CUT_OFF = {1_500, 10_000}  # The limits per export that guides give
 
 
@@ -124,10 +125,12 @@ def posted_days(file: ParsedFile) -> Iterator[date]:
 
 def read_realized(data: bytes) -> RealizedFile:
     export = "Schwab realized gain/loss export with lot details"
-    title, headings, table = _open(data, _REALIZED_TITLE, export)
+    title, headings, above = _open(data, _REALIZED_TITLE, export)
     old = tuple(OLD_COST if name == "Cost Basis (CB)" else name for name in REALIZED)
-    lines = read_lines(table, old if headings == old else REALIZED, export)
+    lines = _lines(data, above, old if headings == old else REALIZED, export)
     lines = [line for line in lines if line.cells[0] != "Total"]
+    if not lines:
+        raise ImportFileError("The file has no closed lots.")
     _refuse_cut_off(len(lines))
     lots, unread = [], []
     for line in lines:
@@ -140,7 +143,7 @@ def read_realized(data: bytes) -> RealizedFile:
 
 def read_positions(data: bytes) -> PositionsFile:
     export = "Schwab positions export of one account"
-    title, headings, table = _open(data, _POSITIONS_TITLE, export)
+    title, headings, above = _open(data, _POSITIONS_TITLE, export)
     places = [
         [place for place, name in enumerate(headings) if name in names]
         for names in (("Symbol",), QUANTITIES, ("Cost Basis",))
@@ -149,7 +152,7 @@ def read_positions(data: bytes) -> PositionsFile:
         raise ImportFileError(f"This is not a {export}: the column names are different.")
     [symbol], [qty], [cost] = places
     holdings, unread = [], []
-    for line in read_lines(table, headings, export):
+    for line in _lines(data, above, headings, export):
         cells = line.cells
         try:
             if len(cells) != len(headings) or not cells[symbol]:
@@ -175,7 +178,12 @@ def known_headings(data: bytes, known: Sequence[str] | set[str]) -> list[str | N
     except ImportFileError:
         return []
     found = [[name if not name or name in known else None for name in row] for row in rows]
-    return max(found, key=lambda names: sum(map(bool, names)), default=[])
+    # If none is known, a title has fewer cells with text than the headings
+    return max(
+        found,
+        key=lambda names: (sum(map(bool, names)), sum(name != "" for name in names)),
+        default=[],
+    )
 
 
 def _refuse_cut_off(rows: int) -> None:
@@ -186,25 +194,36 @@ def _refuse_cut_off(rows: int) -> None:
         )
 
 
-def same_account(one: str, other: str) -> bool:
-    """False if both names end in digits that differ. Schwab shows the last three or four."""
-    endings = [re.search(r"[0-9]{3,}$", name.strip()) for name in (one, other)]
-    first, second = (ending[0] if ending else "" for ending in endings)
-    return first.endswith(second) or second.endswith(first)
+def same_account(one: str, other: str) -> bool | None:
+    """Whether the digits that both names end in agree. Schwab shows the last three or four.
+    None if a name has none, such as a nickname."""
+    first, second = (re.search(r"[0-9]{3,}$", name.strip()) for name in (one, other))
+    if not first or not second:
+        return None
+    return first[0].endswith(second[0]) or second[0].endswith(first[0])
 
 
 def _open(
     data: bytes, title: re.Pattern[str], export: str
-) -> tuple[re.Match[str], tuple[str, ...], bytes]:
-    """The title, the headings, and the table that starts with them."""
+) -> tuple[re.Match[str], tuple[str, ...], int]:
+    """The title, the headings, and how many bytes are above the headings."""
     first, _, table = data.partition(b"\n")
     if not first.strip():
         raise ImportFileError("The file is empty.")
     match = title.fullmatch(" ".join(_cells(first)[0].split()))
     if not match:
         raise ImportFileError(f"This is not a {export}: the title line is different.")
+    if _ALL_ACCOUNTS.search(match[1]):
+        raise ImportFileError("The file is of all accounts. Export one account.")
     table = table.lstrip(b"\r\n")
-    return match, _cells(table.partition(b"\n")[0]), table
+    return match, _cells(table.partition(b"\n")[0]), len(data) - len(table)
+
+
+def _lines(data: bytes, above: int, columns: Sequence[str], export: str) -> list[Line]:
+    """The rows under the headings, numbered from the top of the file."""
+    skipped = data[:above].count(b"\n")
+    lines = read_lines(data[above:], columns, export)
+    return [replace(line, number=line.number + skipped) for line in lines]
 
 
 def _cells(line: bytes) -> tuple[str, ...]:
