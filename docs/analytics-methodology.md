@@ -42,7 +42,8 @@ Check: start 100, deposit 100, end 200 earns nothing, and r = 0 solves it. The e
 - **Yearly rate** (`xirr_annualized`) = r from the equation above, gaps included, only when D below is 365 or more.
 - **Days held, D** (`xirr_days`): the calendar days in the period with a position at the previous close (a weekend day uses Friday's). A cash balance other than zero is a position for a node that holds cash, and so is a security priced at zero.
 - **Period rate** (`xirr_period`) = (1 + h)^(D/365) − 1, cumulative like TWR. h solves the same equation on a clock that stops on days with nothing held: T is D, and t is the number of days held up to the flow. A flow in a gap or after the last sale counts at the last day held, and one before the first purchase at 0.
-- **Without a gap** h = r, so the two rates convert into each other and are equal at D = 365. **With a gap** they don't.
+- **Gap** = days with nothing held that have an opening value or a flow before them and a flow after them. Empty days before the first purchase, or after the last sale when no flow follows, are not a gap: they lower D but leave h = r.
+- **Without a gap** h = r, so the two rates convert into each other and are equal at D = 365. **With a gap** they generally don't. Example without one: in a period of 800 days, 100 bought on day 100 is worth 120 at the end. D is 700, the period rate is 20% and the yearly rate is 9.97%, which is 20% over 700 days.
 - **Capital share** = the average capital at work over the days held ÷ the highest. Capital at work on a day is MV(start) plus the flows before that day, each discounted to the start at h on the stopped clock, so growth cancels out and a holding without flows is always at 100%.
 
 The stopped clock, the capital share and its cutoff are our own conventions, not a published standard. A broker's figure can differ, also because some use another method.

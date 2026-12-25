@@ -46,8 +46,10 @@ class PerformanceSummary(PortfolioResponse, MarkCounts):
     )
     xirr_days: int | None = Field(
         description="Calendar days in the period with a holding, or cash for a node that holds"
-        " cash, at the previous close. Fewer than the period's days means there were days with"
-        " nothing held; then the two rates don't convert into each other."
+        " cash, at the previous close. Links the two rates, unless there is a gap: days"
+        " with nothing held, after an opening value or a flow and before a later flow. Fewer"
+        " days than the period doesn't by itself mean a gap;"
+        " docs/analytics-methodology.md defines it."
     )
     total_return_amount: MoneyStr | None = Field(
         description="`unrealized_change` + `realized_pnl` + `income` + `account_costs`."
