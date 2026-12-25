@@ -78,6 +78,9 @@ def build_lots(transactions: Iterable[StoredTransaction]) -> LotRows:
     A security with an unsupported row gets flags only: its lots could look right and be wrong. A
     flag without a security warns about the account and withholds nothing.
     """
+    transactions = list(transactions)
+    if len({(row.trade_date, row.seq) for row in transactions}) < len(transactions):
+        raise ValueError("two transactions of the account have the same date and seq")
     rows = {row.txn_id: row for row in transactions}
     flags = [flag for row in rows.values() for flag in _unsupported(row)]
     withheld = {flag.security_id for flag in flags}

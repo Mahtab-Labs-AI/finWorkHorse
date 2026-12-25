@@ -79,3 +79,9 @@ def test_a_sale_that_costs_more_than_it_brings_in_keeps_its_sign() -> None:
     sale = row("sell", seq=2, qty=Decimal(-10), amount=Decimal("-4.95"))
     [closure] = build_lots([row("buy"), sale]).closures
     assert (closure.proceeds, closure.realized_pnl) == (Decimal("-4.95"), Decimal("-104.95"))
+
+
+def test_rows_whose_order_is_unknown_are_refused() -> None:
+    """`seq` is unique per account and date, so a tie means rows of two accounts, or one twice."""
+    with pytest.raises(ValueError, match="same date and seq"):
+        build_lots([row("buy"), row("deposit", txn_id="other", security_id=None, qty=None)])
