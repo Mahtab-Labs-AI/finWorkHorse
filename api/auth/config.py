@@ -66,7 +66,7 @@ def _required(env: Mapping[str, str], name: str) -> str:
 def _public_url(env: Mapping[str, str]) -> str:
     # The session cookie is Secure. Browsers accept that over plain http only for this machine.
     url = env.get("AUTH_PUBLIC_URL", "")
-    host = r"(?:https://[^\s/?#@:]+|http://(?:localhost|127\.0\.0\.1))"
+    host = r"(?:https://(?:\[[0-9A-Fa-f:.]+\]|[^\s/?#@:\[\]]+)|http://(?:localhost|127\.0\.0\.1))"
     match = re.fullmatch(host + r"(?::([0-9]{1,5}))?", url)
     if not match or (match[1] and not 0 < int(match[1]) < 65536):
         raise AuthConfigError(

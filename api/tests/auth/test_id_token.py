@@ -226,6 +226,17 @@ def test_an_unknown_key_makes_the_next_sign_in_look_for_moved_keys(
     assert validator.validate(issuer.token(kid="k2"), NONCE).email == EMAIL
 
 
+def test_a_discovery_outage_spares_cached_keys(
+    issuer: MockIssuer, validator: IdTokenValidator
+) -> None:
+    validator.validate(issuer.token(), NONCE)
+    assert rejection(validator, issuer.token(kid="k2")) == "unknown_key"  # forgets discovery
+    issuer.responses["/.well-known/openid-configuration"] = URLError("down")
+
+    assert validator.validate(issuer.token(), NONCE).email == EMAIL
+    assert validator.validate(issuer.token(), NONCE).email == EMAIL
+
+
 def test_cached_key_does_not_wait_for_a_hanging_refresh(
     issuer: MockIssuer, validator: IdTokenValidator, monkeypatch: pytest.MonkeyPatch
 ) -> None:
