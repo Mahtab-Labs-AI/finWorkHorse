@@ -20,6 +20,13 @@ ALLOWED = {
 
 INTEGER_MATH = {f"math.{name}" for name in ("comb", "factorial", "gcd", "isqrt", "lcm", "perm")}
 FROM_SQL = {"read_sql", "read_sql_query", "read_sql_table", "from_records"}
+JSON_READERS = {"json.load", "json.loads", "json.JSONDecoder"}
+# The rest of the statistics module keeps Decimals.
+FLOAT_STATISTICS = {
+    f"statistics.{name}"
+    for name in ("correlation", "covariance", "fmean", "geometric_mean", "kde", "linear_regression")
+}
+TYPE_CHECKS = {"isinstance", "issubclass"}
 REDUCTIONS = {"mean", "median", "std", "var"}
 SQL_TYPES = {"Float", "FLOAT", "REAL", "Double", "DOUBLE", "DOUBLE_PRECISION"}
 SQL_CALL = r"(?:ln|exp|pow|power|percentile_cont)"
@@ -59,6 +66,12 @@ def _is_int(node: ast.AST) -> bool:
     return isinstance(node, ast.Constant) and isinstance(node.value, int)
 
 
+def _floats(node: ast.AST | None) -> list[ast.AST]:
+    """Every use of the name float under this node."""
+    under = ast.walk(node) if node else ()
+    return [n for n in under if isinstance(n, ast.Name) and n.id == "float"]
+
+
 class _Scan:
     def __init__(self, tree: ast.AST) -> None:
         self.tree, self.aliases = tree, _aliases(tree)
@@ -70,12 +83,17 @@ class _Scan:
         return f"{self.name(node.value)}.{node.attr}" if isinstance(node, ast.Attribute) else "?"
 
     def findings(self) -> Iterator[Finding]:
-        skip = set()  # docstrings, and the pieces of an f-string that is checked as a whole
+        # Docstrings, the pieces of an f-string that is checked as a whole, and float as a type.
+        skip: set[ast.AST] = set()
         for node in ast.walk(self.tree):
             if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
                 skip.add(node.value)
             elif isinstance(node, ast.JoinedStr):
                 skip.update(part for part in node.values if isinstance(part, ast.Constant))
+            elif isinstance(node, ast.Call) and self.name(node.func) in TYPE_CHECKS:
+                skip.update(name for types in node.args[1:] for name in _floats(types))
+            for field in ("annotation", "returns"):
+                skip.update(_floats(getattr(node, field, None)))
         for node in ast.walk(self.tree):
             if node not in skip:
                 for name, message in self.check(node):
@@ -87,7 +105,11 @@ class _Scan:
         elif isinstance(node, ast.Name | ast.Attribute):
             name = self.name(node)
             last = name.rpartition(".")[2]
-            if name.startswith("math.") and name not in INTEGER_MATH:
+            if name in ("float", "builtins.float") or last == "__float__":
+                yield name, "only analytics/numeric.py turns a Decimal into a float"
+            elif name in FLOAT_STATISTICS:
+                yield name, "this function always returns a float"
+            elif name.startswith("math.") and name not in INTEGER_MATH:
                 yield name, "math functions turn a Decimal into a float"
             elif last == "from_float":
                 yield name, 'build a Decimal from a string, such as Decimal("0.1")'
@@ -103,6 +125,9 @@ class _Scan:
                 yield "float comparison", "comparing a Decimal with a float is silently wrong"
         elif isinstance(node, ast.Subscript) and _is_float(node.slice):
             yield "float lookup", "a float key never matches the Decimal it looks like"
+        elif isinstance(node, ast.Subscript) and self.name(node.value).endswith("Mapped"):
+            if _floats(node.slice):
+                yield "Mapped[float]", "SQLAlchemy reads this column as a float"
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             if _is_int(node.left) and _is_int(node.right):
                 yield "int / int", "dividing two ints makes a float"
@@ -120,13 +145,7 @@ class _Scan:
         last = name.rpartition(".")[2]
         options = {keyword.arg: keyword.value for keyword in call.keywords}
         values = [*call.args, *options.values()]
-        if name == "float":
-            yield name, "only analytics/numeric.py turns a Decimal into a float"
-        elif name not in ("isinstance", "issubclass") and any(
-            self.name(v) == "float" for v in values
-        ):
-            yield "float", "passing float converts to float"
-        elif last == "Decimal" and any(map(_is_float, call.args)):
+        if last == "Decimal" and any(map(_is_float, call.args)):
             yield name, 'build a Decimal from a string, such as Decimal("0.1")'
         elif last == "get" and call.args and _is_float(call.args[0]):
             yield "float lookup", "a float key never matches the Decimal it looks like"
@@ -139,7 +158,8 @@ class _Scan:
         if last in REDUCTIONS and "." in name and not name.startswith("statistics."):
             yield name, "pandas returns a float for this"
         parser = self.name(options.get("parse_float", call)).rpartition(".")[2]
-        if name in ("json.load", "json.loads") and parser != "Decimal":
+        reads_json = name in JSON_READERS or (last == "json" and "." in name)
+        if reads_json and parser != "Decimal":
             yield name, "pass parse_float=Decimal, or JSON numbers become floats"
         if self.is_false(options.get("asdecimal")):
             yield "asdecimal", "asdecimal=False returns floats"
