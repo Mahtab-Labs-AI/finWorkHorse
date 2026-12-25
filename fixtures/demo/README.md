@@ -53,4 +53,8 @@ Docker, run `uv run uvicorn fixtures.demo.server:app --port 8001`, then in `web/
   short 105 put 200 x 0.10: 150 - 60 + 96 + 20 = 206.00. The 100 put is stale, so it adds nothing.
 - Taxable gain on 2026-04-30, the day of the 5000 deposit: ALD1 50 x 1.50, BRY1 100 x -0.25, BRD1
   120 x 0.60 and CED1 100 x 0.20: 75 - 25 + 72 + 20 = 142.00.
+- Days held: 2025-12-31 to 2026-11-30 is 334, under a year, so there is no yearly rate.
+- Money-weighted return for the period, from the yearly rate r as `(1 + r)^(334/365) - 1`: all
+  9.95% to 9.07%, taxable 12.79% to 11.64%, Roth 5.23% to 4.77%. Roth has no deposits, so it equals
+  the time-weighted return.
 - Taxable realized P&L in the period: 114.80 from the spread and 5200 - 4500 = 700.00 from CED1.

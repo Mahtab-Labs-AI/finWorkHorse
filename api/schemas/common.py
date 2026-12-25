@@ -18,6 +18,7 @@ FlagCode = Literal[
     "price_missing",
     "price_stale",
     "xirr_unavailable",
+    "period_under_one_year",  # explains a missing yearly rate; not a data problem
     "denominator_not_positive",
     "recomputing",
 ]

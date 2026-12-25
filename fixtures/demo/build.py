@@ -187,10 +187,12 @@ def _envelope(flags: list[dict[str, str]]) -> dict[str, Any]:
 
 
 PERIOD = {"period_start": "2026-01-01", "period_end": END}
+# Every scope holds something on every day, so the days held are the whole period.
+HELD = (date.fromisoformat(END) - date.fromisoformat(START)).days
 
 # The summary figures that rest on the closing prices; realized P&L, income and costs don't.
 PRICED = (
-    *("market_value", "value_change", "day_change", "day_return", "twr", "xirr_annualized"),
+    *("market_value", "value_change", "day_change", "day_return", "twr", "xirr_period"),
     *("total_return_amount", "unrealized_change"),
 )
 
@@ -223,12 +225,14 @@ def _performance(scope: str) -> tuple[dict[str, Any], dict[str, Any]]:
     # The type decides the part, never the sign (docs/analytics-methodology.md).
     income = _booked(scope, {"dividend", "interest"}, START, END)
     costs = _booked(scope, {"fee"}, START, END)
+    under_a_year = {"code": "period_under_one_year", "field": "xirr_annualized"}
     summary = {
-        **_envelope([flag for field in PRICED for flag in _flags(final, field)]),
+        **_envelope([*(f for field in PRICED for f in _flags(final, field)), under_a_year]),
         **{**PERIOD, "market_value": _text(closing), "value_change": _text(closing - opening)},
         **{"day_change": _text(closing - day_before), "day_change_date": END},
         **{"day_return": _text(closing / day_before - 1, 10), "twr": _text(index / 100 - 1, 10)},
-        "xirr_annualized": _text(_xirr(scope, opening, closing), 10),
+        "xirr_period": _text(_xirr_period(scope, opening, closing), 10),
+        **{"xirr_annualized": None, "xirr_days": HELD},
         "total_return_amount": _text(unrealized + realized + income + costs),
         **{"unrealized_change": _text(unrealized), "realized_pnl": _text(realized)},
         **{"income": _text(income), "account_costs": _text(costs), **_counts(final)},
@@ -237,8 +241,12 @@ def _performance(scope: str) -> tuple[dict[str, Any], dict[str, Any]]:
     return summary, {**_envelope([]), **PERIOD, "series": [line]}
 
 
-def _xirr(scope: str, opening: Decimal, closing: Decimal) -> Decimal:
-    """Solve opening + deposits - closing = 0 at rate r, as proposed in #144, by bisection."""
+def _xirr_period(scope: str, opening: Decimal, closing: Decimal) -> Decimal:
+    """Solve opening + deposits - closing = 0 at yearly rate r by bisection, then take HELD days.
+
+    The demo has one small deposit and is never short or empty, so none of the cases without a
+    period rate (docs/analytics-methodology.md) can occur; they belong to the engine (#71).
+    """
 
     def years(day: str) -> Decimal:
         return Decimal((date.fromisoformat(END) - date.fromisoformat(day)).days) / 365
@@ -249,7 +257,7 @@ def _xirr(scope: str, opening: Decimal, closing: Decimal) -> Decimal:
         rate = (low + high) / 2
         grown = opening * (1 + rate) ** years(START) + _sum(f * (1 + rate) ** t for t, f in flows)
         low, high = (low, rate) if grown > closing else (rate, high)
-    return low
+    return (1 + low) ** (Decimal(HELD) / 365) - 1
 
 
 def _allocation(scope: str) -> dict[str, Any]:

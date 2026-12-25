@@ -25,7 +25,7 @@
 
 | Chart | Question it answers | Page | Mode |
 | --- | --- | --- | --- |
-| KPI tiles: value, day change, $ and % return, TWR, XIRR | How am I doing? | Overview | Simple |
+| KPI tiles: value, day change, $ and % return, TWR, money-weighted return | How am I doing? | Overview | Simple |
 | Sunburst for the top two levels, then icicle or treemap + table | Where is my money, level by level? | Overview, Allocation | Simple |
 | Treemap, size = value, colour = return | Which slices drive gains and losses? | Allocation | Simple |
 | 100% stacked area over time | How has my mix shifted over the range? | Allocation | Simple |
@@ -72,6 +72,15 @@
 The chart shows actual weight as a line over month-ends, with the target as a stepped line and the min–max band shaded behind it; the band steps when a target version changes, and month-ends outside the band are marked.
 
 **Simple vs Advanced.** Simple mode is laid out as the weekly review and shows plain-language labels ("Worst drop from a high", "Return per unit of downside risk" from Sortino) and at most four numbers per panel, each with an ⓘ explanation. Advanced mode shows every metric, formulas on hover, return frequency (daily, weekly, monthly), raw tables and export.
+
+**Money-weighted return tile.** The label is "Money-weighted return", not XIRR. The main figure is the return for the period. When some days had nothing held, it adds "held 60 of 365 days". "XIRR: x% a year" is a second line, only when the API gives a yearly rate; its explanation says that it counts calendar days, including any with nothing held between a sale and a later purchase. Fewer days held than the period doesn't by itself mean there was such a gap: the holding may only have been bought or sold partway. The API can give a yearly rate without a rate for the period; the yearly line then stays, below the text for the missing figure. A missing figure says why, in these words:
+
+| Flag | Text |
+| --- | --- |
+| `period_under_one_year` | No second line, and no warning: nothing is wrong with the data |
+| `price_missing` | "A price is missing, so this can't be calculated" |
+| `denominator_not_positive` | "Not available because the value was below zero on at least one day in this period, such as for a short position" |
+| `xirr_unavailable` | "Not available for this period. See the $ return" (the flag has several causes, so the text names none) |
 
 **Themes.** Design tokens as CSS variables; registered ECharts light and dark themes; "follow system" default via `prefers-color-scheme`. One colour per asset class, fixed across every chart, from a colour-blind-safe palette validated in both themes. The seven classes are equity, fixed income, commodity, crypto, options, cash and other; an ETF or fund takes the class of what it holds. Every chart offers a "view as table" toggle.
 

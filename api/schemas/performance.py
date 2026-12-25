@@ -32,9 +32,25 @@ class PerformanceSummary(PortfolioResponse, MarkCounts):
         description="Time-weighted total return over the period, including dividends and interest;"
         " cumulative, not annualized."
     )
+    xirr_period: RatioStr | None = Field(
+        description="Money-weighted return over the days held; cumulative like `twr`, not"
+        " annualized. Days with nothing held don't count. Null with price_missing,"
+        " denominator_not_positive (value below zero) or xirr_unavailable;"
+        " docs/analytics-methodology.md lists the cases."
+    )
     xirr_annualized: RatioStr | None = Field(
-        description="Money-weighted return; null with the xirr_unavailable flag when it can't be"
-        " solved or is too large for the type, as over a period of a few days."
+        description="Ordinary XIRR on calendar days, as a yearly rate. Null with price_missing,"
+        " denominator_not_positive or xirr_unavailable, or with period_under_one_year when"
+        " `xirr_days` is under 365 and there is enough data for a period rate. Can be given while"
+        " `xirr_period` is null; docs/analytics-methodology.md lists the cases."
+    )
+    xirr_days: int | None = Field(
+        description="Calendar days in the period with a holding, or cash for a node that holds"
+        " cash, at the previous close. Links the two rates, unless there is a gap: days"
+        " with nothing held, after an opening value or a flow and before a later flow. Fewer"
+        " days than the period doesn't by itself mean a gap;"
+        " docs/analytics-methodology.md defines it. 0 when nothing was held; null only when the"
+        " holdings haven't been calculated yet, never because a rate is missing."
     )
     total_return_amount: MoneyStr | None = Field(
         description="`unrealized_change` + `realized_pnl` + `income` + `account_costs`."
