@@ -82,13 +82,15 @@ It splits into four parts, which always add up to it: the change in unrealized P
 | Transaction type | Part |
 | --- | --- |
 | `buy`, `sell`, `buy_to_open`, `sell_to_open`, `buy_to_close`, `sell_to_close`, `option_expiration`, `option_assignment`, `option_exercise`, `redemption` | Unrealized and realized P&L, with the trade's own fees. A bond trade's accrued interest is income instead ([ADR-0013](adr/0013-bond-transactions.md)) |
-| `dividend`, `interest` | Income, of either sign: also a dividend owed on a short position, and tax withheld, which is a negative row of the same type |
+| `dividend`, `interest` | Income, of either sign: also a payment in lieu of a dividend, negative when paid on short shares and positive when received, and tax withheld, which is a negative row of the same type |
 | `fee` | Account costs, of either sign: account, advisory, ADR and stock borrow fees, margin interest, and refunds |
 | `dividend_reinvestment` | A purchase. The dividend it uses is a `dividend` row of its own |
 | `return_of_capital` | Lowers the lot's cost; anything above the cost is realized |
 | `deposit`, `withdrawal` | None: flows |
 | `split` | None: no money moves |
 | `transfer_in`, `transfer_out`, `reorganization`, `other` | Open (#71, and #171 for transfers). An amount that fits no part must be flagged, never dropped |
+
+**A payment in lieu of a dividend is not a qualified dividend,** although its type is `dividend`. The type never says whether a dividend is qualified; the broker's own label is kept in `transactions.broker_label`. Tax withheld is always a row of its own, never netted into the dividend.
 
 Example with fees: a stock goes from 1,000 to 1,010, pays a dividend of 20 and has a fee of 5 linked to it, and the account pays a fee of 25. The stock gains 25 and cash loses 25, so the account gains 0: unrealized 10 + income 20 − costs 30.
 

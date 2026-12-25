@@ -1,1 +1,1 @@
-lines,trade_date,seq,posted_date,type,symbol,qty,price,amount,fees
+lines,trade_date,seq,posted_date,type,broker_label,symbol,qty,price,amount,fees

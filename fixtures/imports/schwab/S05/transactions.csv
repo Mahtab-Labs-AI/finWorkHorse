@@ -1,4 +1,4 @@
-lines,trade_date,seq,posted_date,type,symbol,qty,price,amount,fees
-4,2026-07-02,1,2026-07-02,buy,ALDX,2,10.00,-20.00,0
-2,2026-07-02,2,2026-07-06,dividend,ALDX,,,2.00,0
-3,2026-07-03,1,2026-07-03,buy,ALDX,1,10.00,-10.00,0
+lines,trade_date,seq,posted_date,type,broker_label,symbol,qty,price,amount,fees
+4,2026-07-02,1,2026-07-02,buy,Buy,ALDX,2,10.00,-20.00,0
+2,2026-07-02,2,2026-07-06,dividend,Cash Dividend,ALDX,,,2.00,0
+3,2026-07-03,1,2026-07-03,buy,Buy,ALDX,1,10.00,-10.00,0

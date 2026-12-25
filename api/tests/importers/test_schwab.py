@@ -97,6 +97,19 @@ def test_a_cash_row_with_trade_values_needs_review(cells: dict[str, str]) -> Non
     assert reasons(changed(DIVIDEND, **cells)) == ["unexpected_value"]
 
 
+def test_the_label_is_the_action_and_never_the_description() -> None:
+    parsed = read_schwab(file(changed(DIVIDEND, description="SECRET12345678")))
+    assert [item.broker_label for item in parsed.transactions] == ["Cash Dividend"]
+    assert "SECRET12345678" not in repr(parsed)
+
+
+def test_tax_is_never_netted_into_the_dividend() -> None:
+    tax = changed(DIVIDEND, action="NRA Tax Adj", amount="-$0.15")
+    parsed = read_schwab(file(tax, DIVIDEND))
+    assert [item.amount for item in parsed.transactions] == [Decimal("1.00")]
+    assert [(row.reason, row.cells) for row in parsed.review] == [("unknown_action", tuple(tax))]
+
+
 def test_a_journal_that_moves_shares_needs_review() -> None:
     assert reasons(changed(DIVIDEND, action="Journal")) == ["unexpected_value"]
 
@@ -139,6 +152,13 @@ def test_splits_of_one_fund_company_are_never_mixed_up() -> None:
     assert reasons(gold, old_oil) == ["split"] * 2
     assert reasons(gold, old_gold, oil, changed(old_oil, quantity="60")) == ["split"] * 4
     assert reasons(gold, oil, old_oil) == ["split"] * 3  # One row is missing, so none is trusted
+
+
+def test_a_split_keeps_the_new_shares_label() -> None:
+    new = changed(NEW, action="Stock Split")
+    old = changed(OLD, action="Stock Split Adj", description="ALDER FORWARD SPLIT", quantity="-1")
+    (item,) = read_schwab(file(new, old)).transactions
+    assert (item.type, item.broker_label) == ("split", "Stock Split")
 
 
 def test_a_split_comes_before_that_days_trades() -> None:

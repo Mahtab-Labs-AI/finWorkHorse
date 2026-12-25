@@ -84,13 +84,14 @@ def test_numbers_are_exact_and_defaults_apply(conn: Connection, a: Holder) -> No
     row = a.buy(seq=2, qty=Decimal("0.12345678"), amount=Decimal("-3.148148"))
     del row["fees"]
     txn_id = insert(conn, "transactions", row)
-    sql = text("""SELECT qty, price, amount, fees, currency, accrued_interest, executed_at
+    sql = text("""SELECT qty, price, amount, fees, currency, accrued_interest, executed_at,
+                         broker_label
                   FROM transactions WHERE id = :id""")
     saved = conn.execute(sql, {"id": txn_id}).one()
     assert [str(value) for value in saved[:5]] == [
         *("0.12345678", "25.50000000", "-3.148148", "0.000000", "USD")
     ]
-    assert (tuple(saved[5:]), txn_id.version) == ((None, None), 7)
+    assert (tuple(saved[5:]), txn_id.version) == ((None, None, None), 7)
     status = conn.execute(text("SELECT status FROM import_batches")).scalar_one()
     assert status == "preview"
 
@@ -138,6 +139,39 @@ def test_valid_rows_are_accepted(conn: Connection, a: Holder, changes: dict[str,
     insert(conn, "transactions", a.buy(seq=2, **changes))
 
 
+NO_TRADE = {"qty": None, "price": None, "fees": Decimal(0)}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"type": "dividend", "amount": Decimal(-9), "broker_label": "NRA Tax Adj", **NO_TRADE},
+        # Tax withheld on bank interest.
+        {"type": "interest", "amount": Decimal("-0.24"), "broker_label": "NRA Tax Adj", **CASH},
+        # Paid on short shares, then received. The label is made up: no sample shows Schwab's.
+        {"type": "dividend", "amount": Decimal(-20), "broker_label": "Payment In Lieu", **NO_TRADE},
+        {"type": "dividend", "amount": Decimal(20), "broker_label": "Payment In Lieu", **NO_TRADE},
+    ],
+)
+def test_tax_and_payments_in_lieu_keep_their_sign_and_label(
+    conn: Connection, a: Holder, changes: dict[str, object]
+) -> None:
+    txn_id = insert(conn, "transactions", a.buy(seq=2, **changes))
+    sql = text("SELECT type, amount, broker_label FROM transactions WHERE id = :id")
+    saved = conn.execute(sql, {"id": txn_id}).one()
+    assert tuple(saved) == (changes["type"], changes["amount"], changes["broker_label"])
+
+
+def test_tax_withheld_is_a_row_of_its_own(conn: Connection, a: Holder) -> None:
+    day = {"type": "dividend", "trade_date": date(2026, 1, 5), **NO_TRADE}
+    paid = {"amount": Decimal(60), "broker_label": "Cash Dividend"}
+    tax = {"amount": Decimal(-9), "broker_label": "NRA Tax Adj"}
+    insert(conn, "transactions", a.buy(seq=1, **day, **paid))
+    insert(conn, "transactions", a.buy(seq=2, **day, **tax))
+    sql = text("SELECT amount FROM transactions WHERE trade_date = :day ORDER BY seq")
+    assert conn.execute(sql, {"day": day["trade_date"]}).scalars().all() == [60, -9]
+
+
 NAN = Decimal("NaN")
 
 
@@ -146,6 +180,8 @@ NAN = Decimal("NaN")
     [
         ({"type": "other_type"}, "transactions_type_ck"),
         ({"row_hash": " "}, "transactions_row_hash_not_blank_ck"),
+        ({"broker_label": " "}, "transactions_broker_label_not_blank_ck"),
+        ({"broker_label": "x" * 101}, "transactions_broker_label_length_ck"),
         ({"currency": "EUR"}, "transactions_currency_usd_only_ck"),
         ({"price": Decimal(-1)}, "transactions_price_not_negative_ck"),
         ({"fees": Decimal(-1)}, "transactions_fees_not_negative_ck"),

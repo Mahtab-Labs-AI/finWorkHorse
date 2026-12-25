@@ -44,6 +44,7 @@ class ImportedTransaction:
 
     lines: tuple[int, ...]  # The lines of the file it came from; a split has two
     type: TransactionType
+    broker_label: str  # The broker's own row type, as it came; never the description
     trade_date: date  # The effective date, when the broker gives two
     posted_date: date
     seq: int  # Order within the trade date, from 1
