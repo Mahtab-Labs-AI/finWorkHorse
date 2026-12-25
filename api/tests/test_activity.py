@@ -72,6 +72,26 @@ def test_a_cash_row_needs_no_instrument_quantity_or_price() -> None:
     assert Transaction.model_validate_json(json.dumps(row)).instrument is None
 
 
+@pytest.mark.parametrize(
+    ("kind", "amount"),
+    [
+        ("dividend", "-9.000000"),  # Tax withheld
+        ("interest", "-0.240000"),  # Tax withheld on bank interest
+        ("dividend", "-20.000000"),  # In lieu of a dividend, paid on short shares
+        ("dividend", "20.000000"),  # In lieu of a dividend, received
+    ],
+)
+def test_a_dividend_or_interest_keeps_its_sign(kind: str, amount: str) -> None:
+    row = {
+        **{"id": ID, "account_id": ID, "import_batch_id": None, "instrument": None},
+        **{"type": kind, "trade_date": "2026-12-01", "qty": None, "price": None},
+        **{"amount": amount, "fees": "0", "currency": "USD"},
+    }
+
+    out = json.loads(Transaction.model_validate_json(json.dumps(row)).model_dump_json())
+    assert (out["type"], out["amount"]) == (kind, amount)
+
+
 def test_a_seeded_lot_may_lack_its_date_term_and_cost() -> None:
     nullable = {
         name
