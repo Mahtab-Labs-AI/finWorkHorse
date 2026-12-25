@@ -20,6 +20,7 @@ finWorkHorse is a multi-user web app that imports broker transactions and positi
 api/              FastAPI app: routers, services, SQLAlchemy models, Alembic migrations
   schemas/        request and response models: the API contract (docs/architecture.md, API design)
   importers/      broker CSV templates, mapping wizard, import batches
+  lots/           stored transactions through the lot engine, and back
   market_data/    Massive client, Yahoo fallback, market calendar
   identifiers/    CUSIP, ISIN, FIGI, OCC symbol handling
   connectors/     broker connectors (IBKR MCP client, Flex)

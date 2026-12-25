@@ -1,0 +1,10 @@
+# Golden files from stored transactions
+
+Hand-computed, synthetic cases that start from transactions as the database keeps them and end in the
+rows to save (#196). They check `api/lots/stored.py`; the lot rules themselves are in
+[fifo](../fifo/README.md). Run them with `make golden`. A golden file changes only with a reason in its
+case README and the PR.
+
+- `qty` and `amount` are signed as stored: a buy is `10` and `-100.00`, a sale `-10` and `100.00`.
+- An empty cell is null. `trade_date` and `seq` are unique together, as in the database.
+- Row order in the expected files has no meaning.

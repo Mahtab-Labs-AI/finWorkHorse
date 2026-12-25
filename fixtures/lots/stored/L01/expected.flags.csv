@@ -1,0 +1,2 @@
+txn_id,security_id,reason,row_type,qty_unmatched,proceeds_unmatched
+t3,TEST,insufficient_lots,sell,1.00000000,33.333333

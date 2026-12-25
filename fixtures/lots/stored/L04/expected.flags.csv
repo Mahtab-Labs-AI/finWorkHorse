@@ -1,0 +1,4 @@
+txn_id,security_id,reason,row_type,qty_unmatched,proceeds_unmatched
+t1,XYZ-P50,unsupported_type,sell_to_open,,
+t2,XYZ-P50,unsupported_type,option_assignment,,
+t2,XYZ,unsupported_type,option_assignment,,

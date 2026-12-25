@@ -1,0 +1,80 @@
+"""Stored transactions to lots, closures and flags, L01-L05 (#196).
+
+Conventions: fixtures/lots/stored/README.md.
+"""
+
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from api.lots.stored import StoredTransaction, build_lots
+from api.schemas.activity import TransactionType
+from tests.golden import test_lots_fifo as fifo
+
+FIXTURES = Path(__file__).parents[2] / "fixtures" / "lots" / "stored"
+CASES = [f"L{n:02d}" for n in range(1, 6)]
+TRANSACTION_COLUMNS = (
+    "txn_id,trade_date,executed_at,seq,type,security_id,asset_type,underlying_id,qty,amount,"
+    "accrued_interest"
+)
+EXPECTED_COLUMNS = {
+    "lots": fifo.EXPECTED_COLUMNS["lots"],
+    "closures": "open_txn_id,close_txn_id,close_date,qty,proceeds,cost,premium_carried,"
+    "realized_pnl,term",
+    "flags": "txn_id,security_id,reason,row_type,qty_unmatched,proceeds_unmatched",
+}
+
+
+def read_transactions(case: str) -> list[StoredTransaction]:
+    return [
+        StoredTransaction(
+            txn_id=row["txn_id"],
+            trade_date=date.fromisoformat(row["trade_date"]),
+            executed_at=datetime.fromisoformat(at) if (at := row["executed_at"]) else None,
+            seq=int(row["seq"]),
+            type=cast(TransactionType, row["type"]),
+            security_id=row["security_id"] or None,
+            asset_type=row["asset_type"] or None,
+            underlying_id=row["underlying_id"] or None,
+            qty=Decimal(row["qty"]) if row["qty"] else None,
+            amount=Decimal(row["amount"]),
+            accrued_interest=Decimal(due) if (due := row["accrued_interest"]) else None,
+        )
+        for row in fifo.read_csv(FIXTURES / case / "transactions.csv", TRANSACTION_COLUMNS)
+    ]
+
+
+def read_expected(case: str) -> dict[str, list[fifo.Row]]:
+    return {
+        name: fifo.read_csv(FIXTURES / case / f"expected.{name}.csv", columns)
+        for name, columns in EXPECTED_COLUMNS.items()
+    }
+
+
+def in_order(rows: list[fifo.Row]) -> list[fifo.Row]:
+    return sorted(rows, key=lambda row: list(row.values()))
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_stored_golden(case: str) -> None:
+    results = build_lots(read_transactions(case))
+    for name, rows in read_expected(case).items():
+        actual = [
+            {
+                column: "" if (value := getattr(item, column)) is None else fifo.as_text(value)
+                for column in EXPECTED_COLUMNS[name].split(",")
+            }
+            for item in getattr(results, name)
+        ]
+        assert in_order(actual) == in_order(rows), f"{case}: {name} differ"
+
+
+def test_l01_expects_what_the_engine_case_expects() -> None:
+    stored, engine = read_expected("L01"), fifo.read_expected("F13")
+    for name, columns in fifo.EXPECTED_COLUMNS.items():
+        shared = [column for column in columns.split(",") if column != "flag"]
+        rows = [{column: row[column] for column in shared} for row in stored[name]]
+        assert rows == [{column: row[column] for column in shared} for row in engine[name]]
