@@ -239,7 +239,7 @@ Tests: `tests/golden/test_schwab_check.py` (run by `make golden`) and `tests/tes
 
 One issue per PR, created as sub-issues of #5 once this plan is confirmed. Each PR says "Closes" its own issue and "Refs #186". The sizes leave out the golden case files and this plan, as those are data to check, not code. With its cases, PR 2 comes to about 600 lines, like #189.
 
-**PR 1: read the files (#205, `e4/schwab-check-files`, about 740 lines).** `folder.py`, `files.py`, the `columns` command, the safe errors and this plan. Its tests are written first:
+**PR 1: read the files (#205, `e4/schwab-check-files`, about 850 lines).** `folder.py`, `files.py`, the `columns` command, the safe errors and this plan. Its tests are written first:
 - known and unknown layouts, unreadable cells, empty files, and files with exactly 1,500 and 10,000 rows (and 1,499 and 1,501, which are accepted)
 - a folder in a repo, in a worktree and in a folder below one; linked files
 - the marker words

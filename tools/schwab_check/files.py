@@ -7,7 +7,7 @@ can't be read is kept apart, never skipped.
 
 import csv
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -112,16 +112,25 @@ def read_transactions(data: bytes) -> ParsedFile:
     return file
 
 
+def posted_days(file: ParsedFile) -> Iterator[date]:
+    """The days that Schwab posted the rows on, also those of rows that wait for review."""
+    yield from (item.posted_date for item in file.transactions)
+    for row in file.review:
+        try:
+            yield us_date(row.cells[0].partition(" as of ")[0])
+        except NeedsReviewError:
+            continue
+
+
 def read_realized(data: bytes) -> RealizedFile:
     export = "Schwab realized gain/loss export with lot details"
     title, headings, table = _open(data, _REALIZED_TITLE, export)
     old = tuple(OLD_COST if name == "Cost Basis (CB)" else name for name in REALIZED)
     lines = read_lines(table, old if headings == old else REALIZED, export)
+    lines = [line for line in lines if line.cells[0] != "Total"]
     _refuse_cut_off(len(lines))
     lots, unread = [], []
     for line in lines:
-        if line.cells[0] == "Total":
-            continue
         try:
             lots.append(_closed_lot(line))
         except NeedsReviewError:
@@ -142,11 +151,11 @@ def read_positions(data: bytes) -> PositionsFile:
     holdings, unread = [], []
     for line in read_lines(table, headings, export):
         cells = line.cells
-        if cells[0] in NOT_HOLDINGS:
-            continue
         try:
             if len(cells) != len(headings) or not cells[symbol]:
                 raise NeedsReviewError("columns")
+            if cells[symbol] in NOT_HOLDINGS:
+                continue
             held = _needed(quantity(_value(cells[qty])))
             holdings.append(Holding(line.number, cells[symbol], held, money(_value(cells[cost]))))
         except NeedsReviewError:
@@ -179,8 +188,9 @@ def _refuse_cut_off(rows: int) -> None:
 
 def same_account(one: str, other: str) -> bool:
     """False if both names end in digits that differ. Schwab shows the last three or four."""
-    endings = [re.search(r"[0-9]{3}$", name.strip()) for name in (one, other)]
-    return len({ending[0] for ending in endings if ending}) < 2
+    endings = [re.search(r"[0-9]{3,}$", name.strip()) for name in (one, other)]
+    first, second = (ending[0] if ending else "" for ending in endings)
+    return first.endswith(second) or second.endswith(first)
 
 
 def _open(
@@ -213,15 +223,14 @@ def _closed_lot(line: Line) -> ClosedLot:
         raise NeedsReviewError("unexpected_value")
     if row["Wash Sale?"] not in WASH_SALE:
         raise NeedsReviewError("unexpected_value")
-    try:
-        opened = us_date(row["Opened Date"])
-    except NeedsReviewError:
-        opened = None  # "Various", or no history
+    if not row["Symbol"]:
+        raise NeedsReviewError("missing")
+    opened = row["Opened Date"]
     return ClosedLot(
         line=line.number,
         symbol=row["Symbol"],
         closed=us_date(row["Closed Date"]),
-        opened=opened,
+        opened=None if opened in MISSING or opened == "Various" else us_date(opened),
         qty=_needed(quantity(_value(row["Quantity"]))),
         proceeds=money(_value(row["Proceeds"])),
         cost=money(_value(row["Cost Basis (CB)"])),

@@ -10,7 +10,13 @@ import pytest
 from api.importers.reader import ImportFileError
 from api.importers.schwab import COLUMNS
 from tools.schwab_check import __main__ as program
-from tools.schwab_check.files import REALIZED, read_positions, read_realized, read_transactions
+from tools.schwab_check.files import (
+    REALIZED,
+    read_positions,
+    read_realized,
+    read_transactions,
+    same_account,
+)
 from tools.schwab_check.folder import read_folder
 
 SECRET = "SECRET98765432"
@@ -89,6 +95,8 @@ def test_a_lot_without_history_has_no_cost_and_no_opened_date() -> None:
     "cells",
     [
         {"Closed Date": "2026-03-04"},
+        {"Opened Date": "2026-03-02"},
+        {"Symbol": ""},
         {"Quantity": "--"},
         {"Proceeds": "($1,200.00)"},
         {"Term": "Medium Term"},
@@ -103,6 +111,13 @@ def test_a_line_that_cannot_be_read_is_kept_apart(cells: dict[str, str]) -> None
 def test_a_total_line_is_not_a_lot() -> None:
     file = read_realized(realized({}, {"Symbol": "Total", "Closed Date": "", "Term": ""}))
     assert (len(file.lots), len(file.unread)) == (1, 0)
+
+
+def test_a_total_line_does_not_count_as_a_row() -> None:
+    total = {"Symbol": "Total", "Closed Date": ""}
+    assert len(read_realized(realized(*[{}] * 1499, total)).lots) == 1499
+    with pytest.raises(ImportFileError, match="cut off"):
+        read_realized(realized(*[{}] * 1500, total))
 
 
 def test_the_older_name_of_the_cost_column_is_known() -> None:
@@ -138,6 +153,27 @@ def test_a_holding_is_read_and_cash_is_not() -> None:
     (held,) = file.holdings
     assert (held.symbol, held.qty, held.cost) == ("ALDX", 6, 60)
     assert (file.day, file.unread) == (date(2026, 12, 4), [])
+
+
+def test_the_columns_can_be_in_another_order() -> None:
+    title = positions().split(b"\r\n")[0] + b"\r\n"
+    names = ["Description", "Symbol", "Quantity", "Cost Basis"]
+    cash = ["--", "Cash & Cash Investments", "--", "--"]
+    file = read_positions(title + text(names, ["ALDER", "ALDX", "6", "$60.00"], cash))
+    assert ([held.symbol for held in file.holdings], file.unread) == (["ALDX"], [])
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "same"),
+    [
+        ("Individual XXXX-0123", "Individual ...123", True),
+        ("Individual XXXX-0123", "Individual ...9123", False),
+        ("Individual ...123", "Individual ...456", False),
+        ("Individual ...123", "Nickname", True),  # Nothing to compare
+    ],
+)
+def test_account_endings_are_compared_as_far_as_both_go(one: str, other: str, same: bool) -> None:
+    assert same_account(one, other) is same
 
 
 def test_a_holding_can_lack_a_cost_but_not_a_quantity() -> None:
@@ -193,10 +229,22 @@ def test_a_linked_file_is_refused(folder: Path, name: str) -> None:
         read_folder(str(folder))
 
 
-@pytest.mark.parametrize("name", ["transactions (1).csv", "Transactions-2.csv", "average_cost.csv"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("transactions (1).csv", "Transactions-2.csv", "average_cost.csv"),
+        *("realized-2.csv", "positions (1).csv"),
+    ],
+)
 def test_a_file_that_would_be_missed_is_refused(folder: Path, name: str) -> None:
     (folder / name).write_bytes(b"")
     with pytest.raises(ImportFileError):
+        read_folder(str(folder))
+
+
+def test_the_average_cost_list_is_never_named(folder: Path) -> None:
+    (folder / "average_cost.txt").mkdir()
+    with pytest.raises(ImportFileError, match=r"^A file in the folder can't be used\."):
         read_folder(str(folder))
 
 
@@ -262,6 +310,24 @@ def test_a_layout_with_unreadable_lines_is_reported(
     code, out = run(capsys, "columns", str(folder))
     assert (code, SECRET in out) == (2, False)
     assert "Some lines can't be read" in out
+
+
+@pytest.mark.parametrize("cells", [{"date": "3/4/2026"}, {"quantity": "four"}])
+def test_unreadable_transactions_are_reported(
+    folder: Path, capsys: pytest.CaptureFixture[str], cells: dict[str, str]
+) -> None:
+    (folder / "transactions.csv").write_bytes(transactions(changed(SELL, **cells), BUY))
+    code, out = run(capsys, "columns", str(folder))
+    assert (code, "Some lines can't be read" in out) == (2, True)
+
+
+def test_a_row_for_review_also_shows_that_the_positions_are_old(
+    folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    late = changed(BUY, date="12/20/2026 as of 12/18/2026", action="Reinvest Shares")
+    (folder / "transactions.csv").write_bytes(transactions(late, SELL, BUY))
+    code, out = run(capsys, "columns", str(folder))
+    assert (code, "older than the last transaction" in out) == (2, True)
 
 
 def test_a_history_with_only_review_rows_is_no_crash(

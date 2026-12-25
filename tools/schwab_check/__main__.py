@@ -11,6 +11,7 @@ from pathlib import Path
 
 from analytics.money import install_context
 from api.importers.reader import ImportFileError
+from api.importers.rows import ParsedFile
 from api.importers.schwab import COLUMNS
 from tools.schwab_check.files import (
     OLD_COST,
@@ -19,6 +20,7 @@ from tools.schwab_check.files import (
     PositionsFile,
     RealizedFile,
     known_headings,
+    posted_days,
     read_positions,
     read_realized,
     read_transactions,
@@ -73,10 +75,10 @@ def columns(name: str) -> int:
         return REFUSED
     if not same_account(realized.account, positions.account):
         raise ImportFileError("realized.csv and positions.csv are of different accounts.")
-    posted = [item.posted_date for file in transactions if file for item in file.transactions]
+    posted = [day for file in transactions if file for day in posted_days(file)]
     if posted and positions.day < max(posted):
         raise ImportFileError("positions.csv is older than the last transaction.")
-    return REFUSED if realized.unread or positions.unread else OK
+    return REFUSED if any(map(_has_unread, (*transactions, realized, positions))) else OK
 
 
 def _show(name: str, headings: list[str | None]) -> None:
@@ -87,6 +89,15 @@ def _show(name: str, headings: list[str | None]) -> None:
             print(f"  {'Unknown' if heading is None else 'Empty'} heading in column {column}")
 
 
+def _has_unread(file: object) -> bool:
+    match file:
+        case ParsedFile():  # Rows such as options also wait for review, but were read
+            return any(row.reason in ("unreadable", "columns") for row in file.review)
+        case RealizedFile() | PositionsFile():
+            return bool(file.unread)
+    return False
+
+
 def _try[File](read: Callable[[], File]) -> File | None:
     try:
         file = read()
@@ -94,7 +105,7 @@ def _try[File](read: Callable[[], File]) -> File | None:
         print(f"  Layout: not known. {error}")
         return None
     print("  Layout: known")
-    if isinstance(file, RealizedFile | PositionsFile) and file.unread:
+    if _has_unread(file):
         print("  Some lines can't be read. Tell the developer, but don't paste the lines.")
     return file
 

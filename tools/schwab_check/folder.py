@@ -32,6 +32,9 @@ def read_folder(name: str) -> Exports:
             raise ImportFileError(
                 "Name the transactions files transactions.csv, or transactions-1.csv and so on."
             )
+        elif path.name.lower().startswith(("realized", "positions")):
+            if path.name not in ("realized.csv", "positions.csv"):
+                raise ImportFileError("Only one realized.csv and one positions.csv can be read.")
         elif path.name.lower().startswith("average") and path.name != "average_cost.txt":
             raise ImportFileError(UNUSABLE)
     if not transactions:
@@ -46,8 +49,8 @@ def read_folder(name: str) -> Exports:
 
 
 def _read(path: Path) -> bytes:
-    if path.is_symlink():  # It could lead into a repo
-        raise ImportFileError(UNUSABLE)
-    if not path.is_file():
+    if not path.exists(follow_symlinks=False):
         raise ImportFileError(f"The folder has no {path.name}.")
+    if path.is_symlink() or not path.is_file():  # A link could lead into a repo
+        raise ImportFileError(UNUSABLE)
     return path.read_bytes()
