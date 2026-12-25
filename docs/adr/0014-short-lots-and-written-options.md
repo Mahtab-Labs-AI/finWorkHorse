@@ -98,7 +98,7 @@ Realized P&L = the lot's share of its opening proceeds − the cost to close, fe
 | Shares sold through assignment or exercise | By days the shares were held |
 | Short shares bought back | `short`. The tax rule looks at how long the delivered shares were held ([26 CFR 1.1233-1](https://www.law.cornell.edu/cfr/text/26/1.1233-1)), and shares bought to cover are normally delivered at once |
 
-**Not calculated in the MVP:** wash sales, constructive sales, substantially identical property (including the rule that buying a put can restart the holding period of shares), and the 60/40 rule for section 1256 contracts such as broad index options. The app must not call these figures tax results.
+**Not calculated in the MVP:** wash sales, constructive sales, dividends paid on a short that closes within 45 days, which the IRS adds to its cost, substantially identical property (including the rule that buying a put can restart the holding period of shares), and the 60/40 rule for section 1256 contracts such as broad index options. The app must not call these figures tax results.
 
 ## Worked examples
 
@@ -130,16 +130,17 @@ All amounts are USD, with a multiplier of 100. Every case becomes a golden file,
 - **P&L by contract** shows zero for an assigned option. P&L by underlying is complete, because it includes the stock.
 - Linking rows by hand needs `row_overrides` from #55. Until then, unmatched rows stay flagged.
 - #59 stays long-only and isn't affected.
+- Short shares (#190) add work to S3, on the path to gate M1.
 - #62 is probably more than one pull request. A natural split is short lots and expiry first, then assignment and exercise.
 - When this ADR is accepted, the same change updates the Lots line in `architecture.md`, `lot_closures` in `data-model.md` and the lot engine paragraph in `analytics-methodology.md`.
 
 ## Open questions
 
-| # | Question | Settled by |
+| # | Question | Answer, or who settles it |
 | --- | --- | --- |
-| Q1 | Are short **shares** in the MVP? FR-22 covers short options only, and no issue covers short shares. Until there is one, these rows should be flagged (SH01 to SH03, OP04) | Maintainer |
+| Q1 | Are short **shares** in the MVP? FR-22 covers short options only | Yes, decided by the maintainer on 2026-12-25. FR-05 now says so, and #190 builds them |
 | Q2 | How do Schwab, IBKR and Fidelity show short positions, opening sales, trades that cross zero, and assignment rows? | Anonymized samples, #53, #54, #62 |
-| Q3 | Are the assignment and exercise rules right for tax? They rest on [Schwab's summary](https://www.schwab.com/learn/story/how-are-options-taxed), not on the text of IRS Publication 550, which we haven't checked | A CPA, before anything is labelled "tax" |
+| Q3 | Are the assignment and exercise rules right for tax? | They match [IRS Publication 550 (2025)](https://www.irs.gov/publications/p550), "Puts and Calls" and Table 4-3, checked on 2026-12-25. A CPA should still confirm them before anything is labelled "tax" |
 
 ## Alternatives considered
 
@@ -147,5 +148,5 @@ All amounts are USD, with a multiplier of 100. Every case becomes a golden file,
 | --- | --- |
 | A `side` column in the database and API, with positive numbers | Clearer to read, but it changes migration 0009, the API contract, the demo data and the sign rules that were just merged. A query that forgets `side` adds shorts to longs without an error, whereas signed numbers add up correctly |
 | Signed numbers in the engine too | No conversion, but `allocate()`, the matching and the rounding rules would each need a second form for negative numbers |
-| Stock lot at the strike, premium as option P&L on assignment | Totals are right in the end, but the shares' cost leaves out the premium, unlike the rule in Schwab's summary (Q3), and the profit shows too early |
+| Stock lot at the strike, premium as option P&L on assignment | Totals are right in the end, but the shares' cost leaves out the premium, unlike the rule in IRS Publication 550 (Q3), and the profit shows too early |
 | Open a short lot on every oversell | Turns missing history into a position that doesn't exist |
