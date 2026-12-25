@@ -89,7 +89,7 @@ MVP = must ship first; v1 = next release; v2 = later.
 | FR-06 | Lots | Corporate actions adjust lots: splits, reverse splits, symbol changes and delistings (MVP, see FR-47); spin-offs (v1) | MVP / v1 |
 | FR-07 | Grouping | Group by asset class, sector, industry, account, country, market cap, underlying, custom tag; any grouping nested under another | MVP |
 | FR-08 | Drill-down | Click any group to drill to the next level, down to asset and lot; breadcrumb back up; sunburst for the top two levels, icicle/treemap + table below | MVP |
-| FR-09 | Returns | $ and % return for every position and group: unrealized, realized, income, total; TWR and MWR (XIRR) for any date range | MVP |
+| FR-09 | Returns | $ and % return for every position and group: unrealized, realized, income, account costs, total; TWR and MWR (XIRR) for any date range | MVP |
 | FR-10 | Allocation history | Allocation by any grouping over a selectable range, daily / weekly / monthly; trades and deposits marked on the timeline | MVP |
 | FR-11 | Compare groups | Line chart of cumulative return for 2–8 selected groups over time, rebased to 100 | MVP |
 | FR-12 | Risk | Volatility, Sortino, max drawdown, skew, Sharpe (Advanced), Calmar, beta, alpha, VaR/CVaR; rolling versions in v1 | MVP / v1 |

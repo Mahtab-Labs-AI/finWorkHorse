@@ -41,6 +41,21 @@ def _id(*parts: str) -> str:
     return str(uuid5(NAMESPACE_URL, "/".join(("finworkhorse-demo", *parts))))
 
 
+def _transaction_ids() -> list[str]:
+    """One id per row. A second row of the same account, day, type and ticker adds its number."""
+    ids: list[str] = []
+    for row in TRANSACTIONS:
+        parts = [row["account"], row["date"], row["type"], row["ticker"]]
+        if row["type"] in OPENING:
+            parts = [row["lot"], "open"]
+        name, again = _id("transaction", *parts), 1
+        while name in ids:
+            again += 1
+            name = _id("transaction", *parts, str(again))
+        ids.append(name)
+    return ids
+
+
 def _text(value: Decimal | None, places: int = 6) -> str | None:
     return None if value is None else f"{quantize(value, places):f}"
 
@@ -173,7 +188,7 @@ def _envelope(flags: list[dict[str, str]]) -> dict[str, Any]:
 
 PERIOD = {"period_start": "2026-01-01", "period_end": END}
 
-# The summary figures that rest on the closing prices; realized P&L and income don't.
+# The summary figures that rest on the closing prices; realized P&L, income and costs don't.
 PRICED = (
     *("market_value", "value_change", "day_change", "day_return", "twr", "xirr_annualized"),
     *("total_return_amount", "unrealized_change"),
@@ -205,16 +220,18 @@ def _performance(scope: str) -> tuple[dict[str, Any], dict[str, Any]]:
         x["value"] - (x["left"] or ZERO) for x in first
     )
     realized = _sum(lot["realized"] for lot in final)
+    # The type decides the part, never the sign (docs/analytics-methodology.md).
     income = _booked(scope, {"dividend", "interest"}, START, END)
+    costs = _booked(scope, {"fee"}, START, END)
     summary = {
         **_envelope([flag for field in PRICED for flag in _flags(final, field)]),
         **{**PERIOD, "market_value": _text(closing), "value_change": _text(closing - opening)},
         **{"day_change": _text(closing - day_before), "day_change_date": END},
         **{"day_return": _text(closing / day_before - 1, 10), "twr": _text(index / 100 - 1, 10)},
         "xirr_annualized": _text(_xirr(scope, opening, closing), 10),
-        "total_return_amount": _text(unrealized + realized + income),
+        "total_return_amount": _text(unrealized + realized + income + costs),
         **{"unrealized_change": _text(unrealized), "realized_pnl": _text(realized)},
-        **{"income": _text(income), **_counts(final)},
+        **{"income": _text(income), "account_costs": _text(costs), **_counts(final)},
     }
     line = {"kind": "node", "id": "all", "label": "All", "points": points}
     return summary, {**_envelope([]), **PERIOD, "series": [line]}
@@ -302,9 +319,7 @@ def _pages(scope: str) -> tuple[dict[str, Any], dict[str, Any]]:
     ]
     booked = [
         {
-            "id": _id("transaction", row["lot"], "open")
-            if row["type"] in OPENING
-            else _id("transaction", row["account"], row["date"], row["type"], row["ticker"]),
+            "id": name,
             **{"account_id": _id("account", row["account"]), "import_batch_id": None},
             "instrument": _instrument(row["ticker"]) if row["ticker"] else None,
             **{"type": row["type"], "trade_date": row["date"]},
@@ -313,7 +328,11 @@ def _pages(scope: str) -> tuple[dict[str, Any], dict[str, Any]]:
             **{"amount": _text(Decimal(row["amount"])), "fees": _text(Decimal(row["fees"]))},
             "currency": "USD",
         }
-        for row in sorted(TRANSACTIONS, key=lambda row: row["date"], reverse=True)
+        for row, name in sorted(
+            zip(TRANSACTIONS, _transaction_ids(), strict=True),
+            key=lambda pair: pair[0]["date"],
+            reverse=True,
+        )
         if scope in ("all", row["account"])
     ]
     flags = _flags(lots, "market_value", basis_unknown="cost_total")

@@ -2216,7 +2216,7 @@
               }
             ],
             "title": "Total Return Amount",
-            "description": "`unrealized_change` + `realized_pnl` + `income`."
+            "description": "`unrealized_change` + `realized_pnl` + `income` + `account_costs`."
           },
           "unrealized_change": {
             "anyOf": [
@@ -2258,7 +2258,21 @@
               }
             ],
             "title": "Income",
-            "description": "Dividends and interest in the period."
+            "description": "Dividends and interest in the period after tax withheld, so it can be lower than the broker's figure."
+          },
+          "account_costs": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,14}(\\.[0-9]{1,6})?$",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Costs",
+            "description": "Account fees and margin interest, including fees linked to a holding. Negative lowers the return; a refund is positive. Trade commissions are not here: they are already in realized and unrealized P&L."
           }
         },
         "type": "object",
@@ -2281,7 +2295,8 @@
           "total_return_amount",
           "unrealized_change",
           "realized_pnl",
-          "income"
+          "income",
+          "account_costs"
         ],
         "title": "PerformanceSummary",
         "description": "The headline tiles for one node and period."

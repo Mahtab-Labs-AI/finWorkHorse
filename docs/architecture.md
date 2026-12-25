@@ -201,7 +201,7 @@ REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics
 | GET | `/holdings/tree` | Grouping tree for one level: value, weight, cost, $ and % return per node |
 | GET | `/allocation/history` | Weight and $ per node for a date range, by `interval` (daily, weekly, monthly) |
 | GET | `/performance/series` | TWR index, $ value, net contributions and drawdown for `node`, or for up to 8 `nodes` to compare (FR-11); not both |
-| GET | `/performance/summary` | TWR, XIRR, $ return split (unrealized, realized, income) |
+| GET | `/performance/summary` | TWR, XIRR, $ return split (unrealized, realized, income, account costs) |
 | GET | `/risk/metrics` | Volatility, Sharpe, Sortino, drawdown, beta, VaR, skew, kurtosis (+ rolling) |
 | GET | `/risk/distribution` | Histogram bins, normal fit, lognormal fit, Q-Q points |
 | GET | `/risk/scatter` | Risk vs return per node, with weight |

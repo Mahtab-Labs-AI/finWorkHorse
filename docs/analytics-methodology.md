@@ -11,10 +11,10 @@ Every metric is computed from one daily valuation series per node (portfolio, ac
 | Node | Money in | Money out |
 | --- | --- | --- |
 | Portfolio, account | Deposits | Withdrawals |
-| Asset, or a group without cash | Buys | Sells, and income |
-| Cash holding | Deposits, and sells and income from assets | Withdrawals, buys, and dividends owed on short positions |
+| Asset, or a group without cash | Buys | Sells, and income less fees linked to it |
+| Cash holding | Deposits, and sells and income from assets | Withdrawals, buys, dividends owed on short positions, and fees linked to an asset |
 
-- **Income** is dividends and interest after withholding tax. It leaves an asset for cash, so it is a flow for the asset but not for the account, which holds the cash. A dividend owed on a short position is negative income. Interest on the cash balance is the cash holding's own return, not a flow into it.
+- **Income** is dividends and interest after withholding tax. It leaves an asset for cash, so it is a flow for the asset but not for the account, which holds the cash. A dividend owed on a short position is negative income. Interest on the cash balance, and fees not linked to an asset, are the cash holding's own return, not flows.
 - **Securities transferred in or out** count at market value on that day. The part of their gain from before the transfer is open (#171).
 - `valuation_daily` therefore needs money in and money out as separate columns, not one net figure (#69).
 - **Open:** whether a dividend counts from its ex-date or its pay date.
@@ -39,7 +39,22 @@ MV_{start} + \sum_i \frac{CF_i}{(1+r)^{t_i/365}} - \frac{MV_{end}}{(1+r)^{T/365}
 
 Check: start 100, deposit 100, end 200 earns nothing, and r = 0 solves it. When the rate shouldn't be shown as is, such as for a period under a year, is open (#172).
 
-**$ return** = MV(end) − MV(start) − ΣCF. Nothing is added for income: an account already holds it as cash, and for an asset it is in CF. Example: a stock goes from 1,000 to 1,010 and pays a dividend of 20, and 100 is deposited. The account gains 30 (1,130 − 1,000 − 100) and so does the stock (1,010 − 1,000 + 20). Split into the change in unrealized P&L (open lots), realized (closed lots), and income (dividends, interest). Account fees and margin interest still need a line of their own (#170).
+**$ return** = MV(end) − MV(start) − ΣCF. Nothing is added for income: an account already holds it as cash, and for an asset it is in CF. Example: a stock goes from 1,000 to 1,010 and pays a dividend of 20, and 100 is deposited. The account gains 30 (1,130 − 1,000 − 100) and so does the stock (1,010 − 1,000 + 20).
+
+It splits into four parts, which always add up to it: the change in unrealized P&L (open lots), realized P&L (closed lots), income, and account costs. The transaction type decides the part, never the sign, so a refund or a correction lands with what it corrects.
+
+| Transaction type | Part |
+| --- | --- |
+| `buy`, `sell`, `buy_to_open`, `sell_to_open`, `buy_to_close`, `sell_to_close`, `option_expiration`, `option_assignment`, `option_exercise`, `redemption` | Unrealized and realized P&L, with the trade's own fees. A bond trade's accrued interest is income instead ([ADR-0013](adr/0013-bond-transactions.md)) |
+| `dividend`, `interest` | Income, of either sign: also a dividend owed on a short position, and tax withheld, which is a negative row of the same type |
+| `fee` | Account costs, of either sign: account, advisory, ADR and stock borrow fees, margin interest, and refunds |
+| `dividend_reinvestment` | A purchase. The dividend it uses is a `dividend` row of its own |
+| `return_of_capital` | Lowers the lot's cost; anything above the cost is realized |
+| `deposit`, `withdrawal` | None: flows |
+| `split` | None: no money moves |
+| `transfer_in`, `transfer_out`, `reorganization`, `other` | Open (#71, and #171 for transfers). An amount that fits no part must be flagged, never dropped |
+
+Example with fees: a stock goes from 1,000 to 1,010, pays a dividend of 20 and has a fee of 5 linked to it, and the account pays a fee of 25. The stock gains 25 and cash loses 25, so the account gains 0: unrealized 10 + income 20 − costs 30.
 
 **Lot engine.** Sells match open lots by the account's method. Realized P&L per closed lot = proceeds − adjusted cost basis; holding period > 1 year = long term. Splits rescale qty and per-share cost, total cost unchanged. Wash-sale adjustment is a v2 item.
 

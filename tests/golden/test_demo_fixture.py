@@ -5,12 +5,12 @@ import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import BaseModel
 
-from api.schemas.activity import LotPage, TransactionPage
+from api.schemas.activity import LotPage, TransactionPage, TransactionType
 from api.schemas.holdings import AllocationHistory, HoldingsTree
 from api.schemas.performance import PerformanceSeries, PerformanceSummary
 from fixtures.demo import build
@@ -25,6 +25,8 @@ MODELS: dict[str, type[BaseModel]] = {
     "transactions": TransactionPage,
 }
 ROUNDING = Decimal("0.00000001")
+PARTS = ("unrealized_change", "realized_pnl", "income", "account_costs")
+METHODOLOGY = DEMO.parents[1] / "docs" / "analytics-methodology.md"
 
 
 def load(scope: str) -> dict[str, Any]:
@@ -110,8 +112,7 @@ def test_cash_and_returns_follow_from_the_transactions(scope: str) -> None:
 
     assert Decimal(cash["value"]) == total(booked, "amount")
     assert Decimal(summary["total_return_amount"]) == gain
-    parts = [Decimal(summary[k]) for k in ("unrealized_change", "realized_pnl", "income")]
-    assert sum(parts) == gain
+    assert sum(Decimal(summary[part]) for part in PARTS) == gain
 
 
 @pytest.mark.parametrize("scope", SCOPES)
@@ -163,7 +164,7 @@ def test_every_flag_names_a_field_of_what_it_describes(scope: str) -> None:
 
 
 def test_a_stale_price_is_flagged_on_every_figure_it_affects() -> None:
-    exact = {"realized_pnl", "income"}
+    exact = {"realized_pnl", "income", "account_costs"}
     figures = {
         *("market_value", "value_change", "day_change", "day_return", "twr", "xirr_annualized"),
         *("total_return_amount", "unrealized_change"),
@@ -191,9 +192,41 @@ def test_xirr_grows_the_opening_value_and_deposits_to_the_closing_value(scope: s
 
 
 def test_the_accounts_add_up_to_the_whole() -> None:
-    for field in ("market_value", "total_return_amount", "realized_pnl", "income", "day_change"):
+    for field in ("market_value", "total_return_amount", "day_change", *PARTS):
         parts = [load(scope)["summary"] for scope in ("taxable", "roth")]
         assert total(parts, field) == Decimal(load("all")["summary"][field]), field
+
+
+@pytest.mark.parametrize(
+    ("kind", "amount", "part"),
+    [
+        ("fee", "-12.40", "account_costs"),  # margin interest
+        ("fee", "3.00", "account_costs"),  # a refund
+        ("interest", "-5.80", "income"),  # tax withheld on bank interest
+        ("dividend", "-20.00", "income"),  # owed on a short position
+    ],
+)
+def test_the_type_decides_the_part_and_never_the_sign(
+    monkeypatch: pytest.MonkeyPatch, kind: str, amount: str, part: str
+) -> None:
+    before = load("taxable")["summary"]
+    row = {"account": "taxable", "date": "2026-07-31", "type": kind, "ticker": "", "lot": ""}
+    row |= {"qty": "", "price": "", "amount": amount, "fees": "0"}
+    monkeypatch.setattr(build, "TRANSACTIONS", [*build.TRANSACTIONS, row])
+    after, _ = build._performance("taxable")
+
+    for field in PARTS:
+        moved = Decimal(amount) if field == part else 0
+        assert Decimal(after[field]) - Decimal(before[field]) == moved, field
+    assert sum(Decimal(after[field]) for field in PARTS) == Decimal(after["value_change"]) - 5000
+    assert after["total_return_amount"] == build._text(Decimal(after["value_change"]) - 5000)
+
+
+def test_the_methodology_gives_every_transaction_type_a_part() -> None:
+    text = METHODOLOGY.read_text()
+    table = text.split("| Transaction type | Part |")[1].split("\n\n")[0]
+
+    assert [kind for kind in get_args(TransactionType) if f"`{kind}`" not in table] == []
 
 
 def test_it_contains_what_story_44_asks_for() -> None:
@@ -225,5 +258,8 @@ def test_results_worked_out_by_hand_in_the_readme() -> None:
 
     assert summary["day_change"] == "206.000000"
     assert summary["realized_pnl"] == "814.800000"  # spread 114.80 + CED1 700.00
+    assert summary["account_costs"] == "-25.000000"
+    assert load("roth")["summary"]["income"] == "86.000000"  # 35 + 60 - 9 of tax withheld
+    assert load("roth")["summary"]["account_costs"] == "0.000000"
     assert [split[k] for k in ("qty_open", "qty_remaining")] == ["100.00000000"] * 2
     assert split["cost_total"] == "7000.000000"

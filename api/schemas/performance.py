@@ -1,7 +1,8 @@
 """Responses of /performance/summary and /performance/series.
 
 Every ratio is a signed decimal fraction: 0.05 is 5%. Net flows are deposits minus withdrawals for
-the portfolio or an account, and buys minus sells and income for a group or security.
+the portfolio or an account, and buys minus sells and income, plus linked fees, for a group
+or security.
 """
 
 from datetime import date
@@ -36,13 +37,21 @@ class PerformanceSummary(PortfolioResponse, MarkCounts):
         " solved or is too large for the type, as over a period of a few days."
     )
     total_return_amount: MoneyStr | None = Field(
-        description="`unrealized_change` + `realized_pnl` + `income`."
+        description="`unrealized_change` + `realized_pnl` + `income` + `account_costs`."
     )
     unrealized_change: MoneyStr | None = Field(
         description="Change in unrealized P&L over the period, not the P&L since purchase."
     )
     realized_pnl: MoneyStr | None = Field(description="From lots closed in the period.")
-    income: MoneyStr | None = Field(description="Dividends and interest in the period.")
+    income: MoneyStr | None = Field(
+        description="Dividends and interest in the period after tax withheld, so it can be lower"
+        " than the broker's figure."
+    )
+    account_costs: MoneyStr | None = Field(
+        description="Account fees and margin interest, including fees linked to a holding. Negative"
+        " lowers the return; a refund is positive. Trade commissions are not here: they are already"
+        " in realized and unrealized P&L."
+    )
 
 
 class SeriesFilters(PortfolioFilters):

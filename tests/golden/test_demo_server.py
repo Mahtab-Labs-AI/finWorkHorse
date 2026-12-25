@@ -97,10 +97,10 @@ def test_it_refuses_filters_of_one_route(route: str, query: Query) -> None:
     ("start", "covered", "traded"),
     [
         ("2026-10-30", False, 2),  # 1M
-        ("2026-08-30", False, 5),  # 3M
-        ("2026-01-01", True, 15),  # YTD
-        ("2025-11-30", True, 15),  # 1Y
-        ("2023-11-30", True, 25),  # 3Y
+        ("2026-08-30", False, 7),  # 3M
+        ("2026-01-01", True, 18),  # YTD
+        ("2025-11-30", True, 18),  # 1Y
+        ("2023-11-30", True, 28),  # 3Y
     ],
 )
 def test_date_ranges(start: str, covered: bool, traded: int) -> None:
@@ -148,7 +148,7 @@ def test_the_tree_refuses_a_node_the_account_does_not_hold(node: str) -> None:
     get("/holdings/tree", [BOTH[0], ("node", node)], status=501)
 
 
-@pytest.mark.parametrize("limit", [4, 5])  # 5 ends exactly on the last row of both
+@pytest.mark.parametrize("limit", [4, 5])  # 28 transactions and 15 lots: each ends one exactly
 @pytest.mark.parametrize("route", ["/lots", "/transactions"])
 def test_paging_returns_every_row_once(route: str, limit: int) -> None:
     whole, rows, query = saved(route), [], [("limit", limit)]
@@ -165,7 +165,7 @@ def test_paging_returns_every_row_once(route: str, limit: int) -> None:
 
 
 @pytest.mark.parametrize("route", ["/lots", "/transactions"])
-@pytest.mark.parametrize("cursor", ["", "x", "-3", "0", "25", "²"])
+@pytest.mark.parametrize("cursor", ["", "x", "-3", "0", "28", "²"])
 def test_a_cursor_it_never_gave_is_an_error(route: str, cursor: str) -> None:
     error = get(route, [("cursor", cursor)], status=422)["detail"][0]
     assert error["loc"] == ["query", "cursor"]
