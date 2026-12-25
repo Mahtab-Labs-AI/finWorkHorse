@@ -127,11 +127,11 @@ The mapping code knows nothing about Schwab: each bank's code passes in its colu
 | #90 Fidelity | Yes for columns. Its code must first remove text above and below the table. Its Action may be a sentence with the security's name, which must not become the label, so code has to cut it down first |
 | #54 Positions | Yes for columns; it has no words. Its title, cash and total lines stay in code. `tools/schwab_check` keeps its own strict reader and isn't touched |
 
-## Part 1a: columns (#215, two PRs, starts now)
+## Part 1a: columns (#215 and #217, one PR each)
 
-> **Changed on 2026-12-25:** part 1a came to about 800 changed lines, so it is split, as "Verification" says. PR 1 matches columns and ignores new ones. PR 2 keeps a new column as text: M03, `ImportedTransaction.extra` and the rules for personal details in kept columns. `apply` is called `map_columns`, and the "$" check works on each row, so that one odd row goes to review and a swap still stops the file through the check on the trades.
+> **Changed on 2026-12-25:** part 1a came to about 800 changed lines, so it is split, as "Verification" says. #215 matches columns and ignores new ones. #217 keeps a new column as text: M03, `ImportedTransaction.extra` and the rules for personal details in kept columns. `apply` is called `map_columns`, and the "$" check works on each row, so that one odd row goes to review and a swap still stops the file through the check on the trades.
 >
-> **Changed after the review of PR 1:** the user must always say which column is Description, or that there is none. The check on the trades looks only at their four numbers, so an empty symbol or a bad date doesn't count. **In a mapped file, a trade must match to the cent,** or it goes to review: the allowance of one cent (#52) could hide a fee of one cent in another column (M13). A file with a separate Trade Date column is stopped (M14), because Date is the posted date and lots need the trade date.
+> **Changed after the code review of #215:** the user must always say which column is Description, or that there is none. The check on the trades looks only at their four numbers, so an empty symbol or a bad date doesn't count. **In a mapped file, a trade must match to the cent,** or it goes to review: the allowance of one cent (#52) could hide a fee of one cent in another column (M13). A file with a separate Trade Date column is stopped (M14), because Date is the posted date and lots need the trade date.
 
 No database. Files:
 - **New `api/importers/mapping.py`:** `KnownLayout` (what a bank's code knows), `ColumnMap` (what the user confirmed), `suggest`, `apply`, `fingerprint`, `looks_private`, and `MappingNeededError` with the open columns. That error is a kind of `ImportFileError` with today's text, so existing callers and tests see no difference.
