@@ -25,8 +25,7 @@ CREATE_FUNCTION = r"""
     DECLARE
         found_id uuid;
         candidates uuid[];
-        exchange_unknown bool;
-        exact bool;
+        exact uuid[];
     BEGIN
         IF asset_type IS NULL OR asset_type NOT IN ('stock', 'etf', 'fund') THEN
             RAISE EXCEPTION 'security_for_ticker: asset_type must be stock, etf or fund'
@@ -53,48 +52,43 @@ CREATE_FUNCTION = r"""
         -- Class 2 is this function's own (docs/data-model.md, "Advisory locks").
         PERFORM pg_advisory_xact_lock(2, hashtext(ticker));
 
-        SELECT i.security_id INTO found_id FROM public.security_identifiers AS i
+        -- An index is never a holding, so it is never a match.
+        SELECT array_agg(DISTINCT i.security_id),
+               array_agg(i.security_id) FILTER (WHERE i.exchange = security_for_ticker.exchange)
+          INTO candidates, exact
+          FROM public.security_identifiers AS i JOIN public.securities AS s ON s.id = i.security_id
          WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
-           AND i.exchange = security_for_ticker.exchange
-           AND daterange(i.valid_from, i.valid_to) @> security_for_ticker.trade_date;
-        exact := found_id IS NOT NULL;
-        IF NOT exact THEN
-            SELECT array_agg(DISTINCT i.security_id), bool_and(i.exchange IS NULL)
-              INTO candidates, exchange_unknown
-              FROM public.security_identifiers AS i
-             WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
-               AND daterange(i.valid_from, i.valid_to) @> security_for_ticker.trade_date;
-            IF cardinality(candidates) = 1
-               AND (exchange_unknown OR security_for_ticker.exchange IS NULL) THEN
-                found_id := candidates[1];
-            END IF;
+           AND daterange(i.valid_from, i.valid_to) @> security_for_ticker.trade_date
+           AND s.asset_type IN ('stock', 'etf', 'fund');
+        IF exact IS NOT NULL THEN
+            RETURN exact[1];  -- One at most: public rows never overlap
         END IF;
-        IF found_id IS NOT NULL THEN
-            -- An index is never a holding.
-            IF NOT EXISTS (SELECT FROM public.securities AS s
-                            WHERE s.id = found_id AND s.asset_type IN ('stock', 'etf', 'fund')) THEN
+        IF cardinality(candidates) = 1 THEN
+            found_id := candidates[1];
+            IF security_for_ticker.exchange IS NULL THEN
+                RETURN found_id;
+            END IF;
+            -- The match has no exchange on this date. The file's must agree with every one recorded
+            -- for the ticker, on any date.
+            IF EXISTS (SELECT FROM public.security_identifiers AS i
+                        WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
+                          AND (i.exchange <> security_for_ticker.exchange
+                               OR i.exchange IS NOT NULL AND i.security_id <> found_id)) THEN
                 RETURN NULL;
             END IF;
             -- Remember the first exchange a file names, so that a different one needs review. That
-            -- file may be the wrong one: a call without an exchange still finds the security. The
-            -- insert does nothing if another security had this ticker there on other dates.
-            IF NOT exact AND security_for_ticker.exchange IS NOT NULL THEN
-                INSERT INTO public.security_identifiers
-                    (security_id, id_type, value, exchange, valid_from, valid_to, source)
-                SELECT i.security_id, i.id_type, i.value, security_for_ticker.exchange,
-                       i.valid_from, i.valid_to, 'broker_file'
-                  FROM public.security_identifiers AS i
-                 WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
-                   AND daterange(i.valid_from, i.valid_to) @> security_for_ticker.trade_date
-                ON CONFLICT DO NOTHING;
-                IF NOT FOUND AND EXISTS (
-                    SELECT FROM public.security_identifiers AS i
-                     WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
-                       AND i.exchange = security_for_ticker.exchange
-                       AND i.security_id <> found_id) THEN
-                    RETURN NULL;
-                END IF;
-            END IF;
+            -- file may be the wrong one: a call without an exchange still finds the security.
+            INSERT INTO public.security_identifiers
+                (security_id, id_type, value, exchange, valid_from, valid_to, source)
+            SELECT i.security_id, i.id_type, i.value, security_for_ticker.exchange,
+                   i.valid_from, i.valid_to, 'broker_file'
+              FROM public.security_identifiers AS i
+             WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
+               AND i.security_id = found_id AND i.exchange IS NULL
+               AND daterange(i.valid_from, i.valid_to) @> security_for_ticker.trade_date
+               AND NOT EXISTS (SELECT FROM public.security_identifiers AS e
+                                WHERE e.id_type = 'TICKER' AND e.value = i.value
+                                  AND e.exchange IS NOT NULL);
             RETURN found_id;
         END IF;
         IF EXISTS (SELECT FROM public.security_identifiers AS i

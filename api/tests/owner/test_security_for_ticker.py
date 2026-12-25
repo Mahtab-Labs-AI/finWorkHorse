@@ -69,6 +69,25 @@ def test_a_securitys_own_older_exchange_row_is_no_conflict(owner: Connection) ->
     old = {"source": "market_data", "valid_to": date(2020, 1, 1)}
     insert(owner, "security_identifiers", row | old)
     assert find(owner, ticker, "XNAS") == security_id
+    assert_needs_review(owner, ticker, "XNYS")
+
+
+def test_an_exchange_must_agree_with_every_date(owner: Connection) -> None:
+    # Remembering XNYS here would also make it an exact match for the 2019 trade.
+    ticker, earlier = new_ticker(), date(2019, 6, 1)
+    first = add(owner, ticker)
+    add(owner, ticker, exchange="XNAS", valid_to=date(2020, 1, 1))
+    assert_needs_review(owner, ticker, "XNYS")
+    assert_needs_review(owner, ticker, "XNYS", "stock", earlier)
+    assert find(owner, ticker) == first
+
+
+@pytest.mark.parametrize("exchange", [None, "XNYS"])
+def test_an_index_does_not_hide_a_stock(owner: Connection, exchange: str | None) -> None:
+    ticker = new_ticker()
+    add(owner, ticker, "index")
+    stock = add(owner, ticker, exchange="XNYS")
+    assert find(owner, ticker, exchange) == stock
 
 
 def test_an_index_is_never_returned(owner: Connection) -> None:
