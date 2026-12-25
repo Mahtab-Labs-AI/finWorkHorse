@@ -85,7 +85,7 @@ MVP = must ship first; v1 = next release; v2 = later.
 | FR-02 | Import | Upload positions CSV as a snapshot; reconcile against lots built from transactions and flag differences | MVP |
 | FR-03 | Import | Idempotent re-import: duplicate rows detected by hash, preview before commit, undo an import batch | MVP |
 | FR-04 | Accounts | Multiple accounts per user; account types (taxable, IRA, Roth, 401(k)/PCRA, HSA); view combined or per account; user-defined account groups | MVP |
-| FR-05 | Lots | Every buy opens a lot; sells close lots by account-level method (FIFO default, LIFO, HIFO, Specific ID, Average cost); lot shows open date, qty, cost, holding period (short/long term) | MVP |
+| FR-05 | Lots | Every buy opens a lot; sells close lots by account-level method (FIFO default, LIFO, HIFO, Specific ID, Average cost); a short sale of shares opens a short lot, which the purchase that covers it closes; lot shows open date, qty, cost, holding period (short/long term) | MVP |
 | FR-06 | Lots | Corporate actions adjust lots: splits, reverse splits, symbol changes and delistings (MVP, see FR-47); spin-offs (v1) | MVP / v1 |
 | FR-07 | Grouping | Group by asset class, sector, industry, account, country, market cap, underlying, custom tag; any grouping nested under another | MVP |
 | FR-08 | Drill-down | Click any group to drill to the next level, down to asset and lot; breadcrumb back up; sunburst for the top two levels, icicle/treemap + table below | MVP |

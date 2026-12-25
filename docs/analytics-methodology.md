@@ -16,6 +16,7 @@ Every metric is computed from one daily valuation series per node (portfolio, ac
 
 - **Income** is dividends and interest after withholding tax. It leaves an asset for cash, so it is a flow for the asset but not for the account, which holds the cash. A dividend owed on a short position is negative income. Interest on the cash balance, and fees not linked to an asset, are the cash holding's own return, not flows.
 - **Securities transferred in or out** count at market value on that day. The part of their gain from before the transfer is open (#171).
+- **On assignment or exercise,** the option's premium moves into the shares without cash, so it is a flow between the two securities. It adjusts the stock trade's own flow, and at underlying, group and account level it cancels out. Example: an assigned put with a premium of 199.35 and a strike of 50 gives the option 199.35 in and the stock 4,800.65 in, while cash pays 5,000 ([ADR-0014](adr/0014-short-lots-and-written-options.md)).
 - `valuation_daily` therefore needs money in and money out as separate columns, not one net figure (#69).
 - **Open (#71):** whether a dividend counts from its ex-date or its pay date, and how to count income or a linked fee booked after the position is closed. That day has no base, so the rule below would leave the TWR of the whole period null.
 - **Open (#71):** a swap inside a group on one day. Counting the sale and the purchase in full makes the base too large: 100 moved from A to B, with B ending at 110, gives 5%, not 10%.
@@ -91,7 +92,7 @@ It splits into four parts, which always add up to it: the change in unrealized P
 
 Example with fees: a stock goes from 1,000 to 1,010, pays a dividend of 20 and has a fee of 5 linked to it, and the account pays a fee of 25. The stock gains 25 and cash loses 25, so the account gains 0: unrealized 10 + income 20 − costs 30.
 
-**Lot engine.** Sells match open lots by the account's method. Realized P&L per closed lot = proceeds − adjusted cost basis; holding period > 1 year = long term. Splits rescale qty and per-share cost, total cost unchanged. Wash-sale adjustment is a v2 item.
+**Lot engine.** Sells match open lots by the account's method. Realized P&L per closed lot = proceeds − adjusted cost basis. A short lot holds its opening proceeds, and its cost comes when it is closed; an option that delivers shares on assignment or exercise has no P&L of its own, because its premium moves into the shares ([ADR-0014](adr/0014-short-lots-and-written-options.md)). Holding period > 1 year = long term. Splits rescale qty and per-share cost, total cost unchanged. Wash-sale adjustment is a v2 item.
 
 **Risk statistics** (on daily TWR series r, annualised with 252 days; risk-free rate from 3-month T-bill, user-overridable):
 
