@@ -1,4 +1,4 @@
-"""The FIFO engine beyond the golden files F01-F14 (tests/golden/test_lots_fifo.py)."""
+"""The FIFO engine beyond the golden files F01-F16 (tests/golden/test_lots_fifo.py)."""
 
 import random
 from collections import defaultdict
@@ -7,10 +7,10 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
-from analytics.lots import Trade, match_fifo
+from analytics.lots import LotFlag, Trade, match_fifo
 from analytics.money import Money, Qty, quantize_money
 
 ZERO = Decimal(0)
@@ -33,9 +33,23 @@ def test_a_sell_with_no_lot_is_only_flagged() -> None:
     book = match_fifo([trade(1, "sell", "5", "50")])
 
     assert (book.lots, book.closures) == ([], [])
-    assert [(flag.txn_id, flag.flag, flag.qty_unmatched) for flag in book.flags] == [
-        ("t1", "insufficient_lots", 5)
-    ]
+    assert book.flags == [LotFlag("t1", Qty(Decimal(5)), Money(Decimal(50)))]
+
+
+def test_an_oversell_flags_the_unmatched_quantity_and_its_proceeds() -> None:
+    """As F13: the matched 66.666667 and the flagged 33.333333 add up to the net amount."""
+    book = match_fifo([trade(1, "buy", "2", "61"), trade(2, "sell", "3", "100")])
+
+    assert book.flags == [LotFlag("t2", Qty(Decimal(1)), Money(Decimal("33.333333")))]
+    assert [lot.qty_remaining for lot in book.lots] == [0]  # never a short lot
+
+
+def test_the_proceeds_cap_also_works_when_fees_exceed_the_price() -> None:
+    buys = [trade(n, "buy", q, "1") for n, q in enumerate(["1", "1", "0.99999999", "1E-8"], 1)]
+    book = match_fifo([*buys, trade(5, "sell", "3", "-2")])
+
+    shares = [Decimal(x) for x in ("-0.666667", "-0.666667", "-0.666666", "0")]
+    assert [closure.proceeds for closure in book.closures] == shares
 
 
 def test_a_sell_can_cost_more_in_fees_than_it_brings_in() -> None:
@@ -103,6 +117,7 @@ AMOUNTS = st.integers(0, 30) | st.integers(0, 10**12)
 
 
 @given(AMOUNTS, st.lists(st.integers(1, 20), min_size=3, max_size=12), st.integers(0, 5))
+@example(cost=2, parts=[3, 3, 3], kept=1)
 def test_one_lot_sold_in_parts_never_has_a_negative_cost(
     cost: int, parts: list[int], kept: int
 ) -> None:
@@ -146,6 +161,7 @@ def test_quantity_and_cost_are_conserved(trades: list[Trade], shuffle: random.Ra
         of_sell[closure.close_txn_id].append(closure)
         assert closure.qty > 0
         assert closure.cost >= 0
+        assert closure.proceeds >= 0
         assert closure.realized_pnl == closure.proceeds - closure.cost
         opened, sold = by_id[closure.open_txn_id], by_id[closure.close_txn_id]
         assert opened.security_id == sold.security_id
@@ -162,13 +178,30 @@ def test_quantity_and_cost_are_conserved(trades: list[Trade], shuffle: random.Ra
         if lot.status == "closed":
             assert lot.qty_remaining == lot.cost_remaining == 0
 
-    unmatched = {flag.txn_id: flag.qty_unmatched for flag in book.flags}
+    flags = {flag.txn_id: flag for flag in book.flags}
     for sell in (item for item in trades if item.side == "sell"):
         matched = sum((c.qty for c in of_sell[sell.txn_id]), ZERO)
-        assert matched + unmatched.get(sell.txn_id, ZERO) == sell.qty
         booked = sum((c.proceeds for c in of_sell[sell.txn_id]), ZERO)
         assert booked == quantize_money(sell.net_amount * matched / sell.qty)
+        if flag := flags.get(sell.txn_id):
+            assert flag.qty_unmatched > 0
+            matched, booked = matched + flag.qty_unmatched, booked + flag.proceeds_unmatched
+        assert (matched, booked) == (sell.qty, sell.net_amount)
 
     shuffled = list(trades)
     shuffle.shuffle(shuffled)
     assert match_fifo(shuffled) == book
+
+
+@given(AMOUNTS, st.lists(st.integers(1, 20), min_size=3, max_size=12), st.integers(0, 5))
+@example(net=2, sizes=[3, 3, 3, 1], oversold=0)
+def test_a_sell_over_many_lots_never_gives_one_negative_proceeds(
+    net: int, sizes: list[int], oversold: int
+) -> None:
+    buys = [trade(n, "buy", str(size), "1") for n, size in enumerate(sizes, 1)]
+    sell = trade(99, "sell", str(sum(sizes) + oversold), str(Decimal(net).scaleb(-6)))
+    book = match_fifo([*buys, sell])
+
+    assert all(closure.proceeds >= 0 for closure in book.closures)
+    flagged = sum((flag.proceeds_unmatched for flag in book.flags), ZERO)
+    assert sum((c.proceeds for c in book.closures), flagged) == sell.net_amount

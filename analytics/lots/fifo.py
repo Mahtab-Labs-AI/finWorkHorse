@@ -6,7 +6,7 @@ Golden files: fixtures/lots/fifo/. Every amount is split by `allocate`, so no ro
 from collections import defaultdict, deque
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -74,10 +74,14 @@ class Closure:
 
 @dataclass(frozen=True, slots=True)
 class LotFlag:
-    """A sell of more than was held. The unmatched part is in no closure."""
+    """A sell of more than was held, which never becomes a short lot.
+
+    The unmatched part is in no closure and no P&L; the flag keeps it for whoever resolves it.
+    """
 
     txn_id: str
     qty_unmatched: Qty
+    proceeds_unmatched: Money  # Its share of the sell's net amount
     flag: Literal["insufficient_lots"] = "insufficient_lots"
 
 
@@ -119,7 +123,8 @@ def match_fifo(trades: Iterable[Trade]) -> LotBook:
             lots[lot.open_txn_id], closure = _close(lot, qty, share, trade)
             closures.append(closure)
         if left:
-            flags.append(LotFlag(trade.txn_id, left))
+            unmatched = trade.net_amount - sum(proceeds)
+            flags.append(LotFlag(trade.txn_id, left, Money(unmatched)))
     return LotBook(list(lots.values()), closures, flags)
 
 
@@ -129,13 +134,19 @@ def _open(buy: Trade) -> Lot:
 
 
 def _split_proceeds(sell: Trade, qtys: Sequence[Qty]) -> list[Money]:
-    """Each lot's share of the net amount. The last lot takes what rounding left of the matched
-    share, which is less than the net amount when the sell is larger than the lots (section 5)."""
+    """Each lot's share of the net amount (section 5); the last lot takes what is left.
+
+    Only the matched part of an oversell is shared out. No lot takes more than is left, because
+    rounded-up shares can add up to more than the whole.
+    """
     if not qtys:
         return []
-    shares = allocate(sell.net_amount, qtys[:-1], sell.qty)
-    [matched] = allocate(sell.net_amount, [Qty(sum(qtys, Decimal(0)))], sell.qty)
-    return [*shares, Money(matched - sum(shares))]
+    [left] = allocate(sell.net_amount, [Qty(sum(qtys, Decimal(0)))], sell.qty)
+    shares: list[Money] = []
+    for share in allocate(sell.net_amount, qtys[:-1], sell.qty):
+        shares.append(min(share, left, key=abs))  # Both negative if the fees exceed the price
+        left = Money(left - shares[-1])
+    return [*shares, left]
 
 
 def _close(lot: Lot, qty: Qty, proceeds: Money, sell: Trade) -> tuple[Lot, Closure]:
@@ -157,7 +168,8 @@ def _close(lot: Lot, qty: Qty, proceeds: Money, sell: Trade) -> tuple[Lot, Closu
 
 
 def _term(opened: date, sold: date) -> Term:
-    """Long is after the first anniversary; a lot from Feb 29 has it on Feb 28 (section 7)."""
-    leap_day = (opened.month, opened.day) == (2, 29)
-    anniversary = opened.replace(year=opened.year + 1, day=28 if leap_day else opened.day)
-    return "long" if sold > anniversary else "short"
+    """Long starts one year after the day following the trade date (section 7)."""
+    first = opened + timedelta(days=1)
+    if (first.month, first.day) == (2, 29):  # The next year has no Feb 29
+        first = date(first.year, 3, 1)
+    return "long" if sold >= first.replace(year=first.year + 1) else "short"

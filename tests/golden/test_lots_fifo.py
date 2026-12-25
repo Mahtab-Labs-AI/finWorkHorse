@@ -1,4 +1,4 @@
-"""FIFO golden files F01-F14 (ADR-0010). Conventions: fixtures/lots/fifo/README.md."""
+"""FIFO golden files F01-F16 (ADR-0010). Conventions: fixtures/lots/fifo/README.md."""
 
 import csv
 import re
@@ -15,7 +15,7 @@ from analytics.money import Money, Qty
 type Row = dict[str, str]
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "lots" / "fifo"
-CASES = [f"F{n:02d}" for n in range(1, 15)]
+CASES = [f"F{n:02d}" for n in range(1, 17)]
 
 TRANSACTION_COLUMNS = "txn_id,seq,trade_date,type,symbol,qty,price,amount,fees,currency"
 EXPECTED_COLUMNS = {
