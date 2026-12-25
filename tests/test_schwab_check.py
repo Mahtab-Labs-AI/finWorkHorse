@@ -1,4 +1,4 @@
-"""Reading Schwab's files for the comparison (#205). All data is made up."""
+"""Reading Schwab's files for the comparison (#205, #210). All data is made up."""
 
 import os
 from datetime import date
@@ -62,6 +62,14 @@ def realized(*lots: dict[str, str], title: str = TITLE + RANGE) -> bytes:
 def positions(*rows: list[str], who: str = "Individual ...123", day: str = "2026/12/04") -> bytes:
     title = [f"Positions for account {who} as of 10:00 AM ET, {day}"]
     return text(title) + b"\r\n" + text(HEADINGS, *(rows or (HELD, TOTAL)))
+
+
+def untitled(*rows: list[str], days: list[str] | None = None) -> bytes:
+    """A positions file without its title line, with the date in the last column."""
+    rows = rows or (HELD, TOTAL)
+    days = days or ["2026-12-04"] * len(rows)
+    dated = [[*row, day] for row, day in zip(rows, days, strict=True)]
+    return text([*HEADINGS, "Snapshot Date"], *dated)
 
 
 def changed(row: list[str], **cells: str) -> list[str]:
@@ -238,11 +246,72 @@ def test_a_holding_can_lack_a_cost_but_not_a_quantity(cost: str) -> None:
         positions(day="yesterday"),
         positions().replace(b'"Cost Basis"', b'"Basis"'),
         positions().replace(b'"Description"', b'"Cost Basis"'),  # Twice
+        untitled().replace(b'"Description"', b'"Snapshot Date"'),
+        untitled().replace(b'"Cost Basis"', b'"Basis"'),
+        untitled().replace(b'"Symbol"', b'"Ticker"'),
     ],
 )
 def test_an_unknown_positions_layout_is_refused(data: bytes) -> None:
     with pytest.raises(ImportFileError):
         read_positions(data)
+
+
+def test_a_positions_file_without_its_title_is_read() -> None:
+    file = read_positions(untitled())
+    assert [(held.symbol, held.qty, held.cost) for held in file.holdings] == [("ALDX", 6, 60)]
+    assert file.holdings[0].line == 2
+    assert (file.account, file.day, file.has_total) == (None, date(2026, 12, 4), True)
+
+
+@pytest.mark.parametrize("above", [b"\xef\xbb\xbf", b"\r\n", b'"",""\r\n'])
+def test_bytes_above_the_headings_do_not_hide_them(above: bytes) -> None:
+    data = above + untitled()
+    (held,) = read_positions(data).holdings
+    assert data.split(b"\r\n")[held.line - 1].startswith(b'"ALDX"')
+    assert known_headings(data, POSITIONS) == [*HEADINGS, "Snapshot Date"]
+
+
+@pytest.mark.parametrize("day", ["", "--"])
+def test_only_a_holding_needs_a_snapshot_date(day: str) -> None:
+    cash = ["Cash & Cash Investments", "--", "--", "--", ""]
+    file = read_positions(untitled(HELD, cash, TOTAL, days=["2026-12-04", day, day]))
+    assert (file.day, file.unread) == (date(2026, 12, 4), [])
+
+
+@pytest.mark.parametrize(
+    "days",
+    [
+        ["2026-12-04", "2026-12-05", "2026-12-04"],
+        ["2026-12-04", "", "2026-12-04"],
+        ["2026-12-04", "2026-12-04", "2026-12-05"],
+        *(["12/04/2026"] * 3, ["20261204"] * 3, ["2026-02-30"] * 3, [""] * 3, [SECRET] * 3),
+    ],
+)
+def test_snapshot_dates_that_differ_or_cannot_be_read_are_refused(days: list[str]) -> None:
+    with pytest.raises(ImportFileError, match="snapshot dates") as error:
+        read_positions(untitled(HELD, ["BIRX", *HELD[1:]], TOTAL, days=days))
+    assert SECRET not in str(error.value)
+
+
+def test_a_positions_file_without_any_date_is_refused() -> None:
+    with pytest.raises(ImportFileError, match="no date"):
+        read_positions(text(HEADINGS, HELD, TOTAL))
+
+
+def test_a_title_and_a_snapshot_date_must_agree() -> None:
+    title = positions().split(b"\r\n")[0] + b"\r\n"
+    file = read_positions(title + untitled())
+    assert (file.account, file.day) == ("Individual ...123", date(2026, 12, 4))
+    with pytest.raises(ImportFileError, match="differ"):
+        read_positions(title + untitled(days=["2026-12-03"] * 2))
+
+
+@pytest.mark.parametrize("second", ["Account Total", "Positions Total"])
+def test_more_than_one_total_line_is_refused(second: str) -> None:
+    rows = (HELD, TOTAL, HELD, [second, *TOTAL[1:]])
+    for data in (positions(*rows), untitled(*rows)):
+        with pytest.raises(ImportFileError, match="more than one total line"):
+            read_positions(data)
 
 
 # The folder
@@ -316,7 +385,12 @@ def test_the_average_cost_list_is_never_named(folder: Path) -> None:
         read_folder(str(folder))
 
 
-@pytest.mark.parametrize("name", ["transactions.csv", "realized.csv", "positions.csv"])
+def test_the_realized_file_is_optional(folder: Path) -> None:
+    (folder / "realized.csv").unlink()
+    assert read_folder(str(folder)).realized is None
+
+
+@pytest.mark.parametrize("name", ["transactions.csv", "positions.csv"])
 def test_a_missing_file_is_refused(folder: Path, name: str) -> None:
     (folder / name).unlink()
     with pytest.raises(ImportFileError, match="no "):
@@ -356,7 +430,7 @@ def test_columns_shows_only_headings(folder: Path, capsys: pytest.CaptureFixture
     assert "Empty heading in column 5" in out  # Each positions line ends with a comma
     assert "Unknown" not in out
     assert "Cost Basis (CB)" in out
-    assert "Check that the transactions files are of the same account" in out
+    assert "Check that all files are of the same account." in out
     for private in ("ALD", "0123", "123", "1,200", "2026", "Individual", str(folder)):
         assert private not in out
 
@@ -402,13 +476,47 @@ def test_a_refused_file_with_a_known_layout_is_not_called_unknown(
     assert "Can't be used: The rows must be newest first" in out
 
 
-def test_accounts_that_cannot_be_compared_are_reported(
+def test_accounts_that_cannot_be_compared_are_no_reason_to_refuse(
     folder: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (folder / "positions.csv").write_bytes(positions(who="Nickname"))
+    for data in (positions(who="Nickname"), untitled()):
+        (folder / "positions.csv").write_bytes(data)
+        code, out = run(capsys, "columns", str(folder))
+        assert (code, "Check that all files are of the same account." in out) == (0, True)
+        assert "Nickname" not in out
+
+
+def test_two_files_are_enough(folder: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (folder / "realized.csv").unlink()
+    (folder / "positions.csv").write_bytes(untitled())
     code, out = run(capsys, "columns", str(folder))
-    assert (code, "Check that realized.csv and positions.csv are of the same" in out) == (0, True)
-    assert "Nickname" not in out
+    assert (code, out.count("Layout: known"), "realized" in out) == (0, 2, False)
+    assert "Unknown" not in out
+    assert "2026" not in out
+
+
+@pytest.mark.parametrize(
+    ("day", "expected", "message"),
+    [
+        ("2026-03-03", 2, "positions.csv is older than the last transaction."),
+        ("2026-03-04", 0, None),
+        ("2026-03-05", 0, "Check that the transactions go up to the day of positions.csv."),
+    ],
+)
+def test_the_snapshot_date_is_compared_with_the_last_transaction(
+    folder: Path,
+    capsys: pytest.CaptureFixture[str],
+    day: str,
+    expected: int,
+    message: str | None,
+) -> None:
+    (folder / "positions.csv").write_bytes(untitled(days=[day] * 2))
+    code, out = run(capsys, "columns", str(folder))
+    assert code == expected
+    if message:
+        assert message in out
+    else:
+        assert "day of positions.csv" not in out
 
 
 def test_a_layout_with_unreadable_lines_is_reported(
@@ -550,6 +658,8 @@ def test_files_that_do_not_belong_together_are_refused(
         realized(dict.fromkeys(REALIZED, SECRET), title=SECRET),
         realized(dict.fromkeys(REALIZED, SECRET)),
         positions([SECRET] * 5),
+        untitled([SECRET] * 5, days=[SECRET]),
+        untitled([SECRET] * 5, TOTAL),
         positions(who=SECRET),
     ],
 )

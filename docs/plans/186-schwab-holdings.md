@@ -1,7 +1,7 @@
 # Plan: compare our holdings with Schwab's first (#186)
 
-> Status: **waiting for the maintainer's approval.** No code until then.
-> This changes the order and part of the content of [186-schwab-check.md](186-schwab-check.md). Where the two differ, this plan applies. The first PR adds a note about that to the old plan.
+> Status: approved by the maintainer on 2026-12-25. **Only PR 1 may start.** The answers are worked in below.
+> This changes the order and part of the content of [186-schwab-check.md](186-schwab-check.md). Where the two differ, this plan applies. The old plan has a note about that.
 > PR #209 (#205) is merged. #186 stays open.
 
 ## Why it changes
@@ -41,7 +41,7 @@ The title gives the account and the date. Without it:
 | **All accounts** | An export of all accounts has one block per account, each with its own total line. So a file with more than one total line is refused |
 | **Older than the transactions** | Refused, as today |
 | **Newer than the transactions** | The program can't tell whether transactions are missing or there were none. It prints "Check that the transactions go up to the day of positions.csv", without any date |
-| **Total line missing** | See question 2 |
+| **Total line missing** | Refused, as today, because the file may be cut off |
 
 ### Column mapping
 
@@ -123,7 +123,12 @@ The exit codes stay as they are: 0 something was compared and nothing is unexpla
 - Holdings can cover the cost basis of what is still held, but no gains.
 - **Zero unexplained may be out of reach** with these two files: one wash sale or hand-picked lot is enough. #194 will help with shares from before the file.
 
-What this means for the gate is the maintainer's decision: question 4.
+**Decided by the maintainer, to be confirmed once the first real counts are known:** M1 can pass on holdings alone.
+
+1. The check is run again after #61, #62, #192, #193 and #194.
+2. Every bug that it found is fixed.
+3. The maintainer looks into and accepts each line that is still unexplained or not compared.
+4. `docs/planning.md` then says that gains per sale, short or long term and wash sales haven't been compared with the broker. #206 stays open.
 
 ## What happens to the parts of #209 for realized files
 
@@ -161,19 +166,19 @@ The sizes are code and tests, without golden files and docs. My earlier estimate
 
 | PR | Issue | Content | Lines |
 | --- | --- | --- | --- |
-| 1 | **New** | **Accept the two files.** `realized.csv` optional, and a positions file without its title line, with the checks above. Then the maintainer can already run `columns` on the two files, before more is built on their layout | about 180 |
+| 1 | #210, new | **Accept the two files.** `realized.csv` optional, and a positions file without its title line, with the checks above. Then the maintainer can already run `columns` on the two files, before more is built on their layout | about 180 |
 | 2 | #208, smaller | **Build our lots.** `ours.py` from commit 38a4003, with the changes listed on #208, without the several realized files. New: a symbol that isn't a ticker, such as a bond's, leaves out that symbol instead of counting as a row without a security | about 330 |
 | 3 | #207, larger | **Compare holdings.** H01 to H13, `compare.py`, the four counts, the adds-up check, `--details`, the guide `docs/schwab-check.md`, and the command in `AGENTS.md`. ADR-0010 section 5 gets rule 6 | about 500 |
 | On hold | #206 | **Compare sales,** when a real realized file is available: C01 to C17, several realized files, wash sales, older shares and other lots | not estimated again |
 
-PR 3 is over the 400 lines. Counts without `details.csv` can't be looked into, so I'd keep them together. If the maintainer prefers two, `--details` and the guide become a PR of their own.
+PR 3 is over the 400 lines. The maintainer agreed to one PR of about 500, because counts without `details.csv` can't be looked into. **If it grows past 600, `--details` and the guide move to a PR of their own.**
 
 After each PR I give its number and stop. The next one starts only when the maintainer says so:
 
 - **After PR 1:** the maintainer runs `columns`. PR 2 needs a known layout.
 - **After PR 3:** the maintainer runs `compare`. I record the four counts on #186.
 
-**Changes to issues, once this plan is approved:** create the new one; move the several realized files from #208 to #206; replace the criteria of #207; mark #206 as on hold.
+**Changes to issues, made with PR 1:** #210 is new; the several realized files moved from #208 to #206; #207 has new criteria; #206 is on hold.
 
 ## Verification
 
@@ -181,19 +186,10 @@ As in the first plan, for each PR: the new tests fail first; then `make golden`,
 
 New privacy tests: marker words in a file without a title, in the "Snapshot Date" column and in every field of `details.csv`. None may appear in the output.
 
-## Questions
+## Decided by the maintainer (2026-12-25)
 
-**1. Do the two files still fit together?** Are the quantities, costs, dates and tickers unchanged, or at least changed in the same way in both files? And do the tickers still look like tickers, with one to five capital letters? If only one file was changed, a difference says nothing about our lots. *Please answer only yes or no, without examples.*
-Suggested answer: check this first. If the answer is no, the comparison has to wait for files that fit together.
-
-**2. Does the first column of `positions.csv` say "Account Total" or "Positions Total" in one of the last lines?** The program refuses a file without that line today, because it may be cut off.
-Suggested answer: if there is no such line, accept the file and print "Check that positions.csv has all your holdings". This is safe, because a missing holding shows as unexplained and never as a match.
-
-**3. Is the stricter rule for rounding right?** The approved rule allows one cent for each line added. The positions file has only one total per holding, so with many sales that rule could hide a real error of several cents. Rule 6 accepts a larger difference only if rounding each earlier sale gives exactly Schwab's cost.
-Suggested answer: yes.
-
-**4. What should gate M1 need, now that sales can't be compared?**
-- **A.** M1 waits until sales are compared too (#206). This is the safest choice, but it blocks the gate for an unknown time.
-- **B.** M1 can pass on holdings alone. The check is run again after #61, #62, #192, #193 and #194, every bug is fixed, and the maintainer looks into and accepts each line that is still unexplained or not compared. `docs/planning.md` then says that gains per sale, short or long term and wash sales haven't been compared with the broker, and #206 stays open.
-
-Suggested answer: B. It fits the gate's own words, "cost basis matches the broker", and says openly what is missing. It can also wait until the first real counts are known.
+- **A positions file without a total line** is still refused.
+- **Rounding:** the stricter rule 6. The first plan allowed one cent for each line added. The positions file has only one total per holding, so with many sales that could hide a real error of several cents.
+- **Gate M1:** it can pass on holdings alone, as described above. The maintainer confirms this once the first real counts are known.
+- **PR 3** may have about 500 lines, and is split if it grows past 600.
+- **One PR at a time:** give its number, then stop. Never merge.

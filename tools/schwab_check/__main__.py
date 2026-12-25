@@ -69,26 +69,41 @@ def columns(name: str) -> int:
     for number, data in enumerate(exports.transactions, 1):
         _show(f"Transactions file {number}", known_headings(data, COLUMNS))
         transactions.append(_try(partial(read_transactions, data)))
-    _show("realized.csv", known_headings(exports.realized, {*REALIZED, OLD_COST}))
-    realized = _try(partial(read_realized, exports.realized))
+    realized = None
+    if exports.realized is not None:
+        _show("realized.csv", known_headings(exports.realized, {*REALIZED, OLD_COST}))
+        realized = _try(partial(read_realized, exports.realized))
     _show("positions.csv", known_headings(exports.positions, POSITIONS))
     positions = _try(partial(read_positions, exports.positions))
-    if not (all(transactions) and realized and positions):
+    histories = [file for file in transactions if file]
+    if len(histories) < len(transactions) or not positions:
         return REFUSED
-    same = same_account(realized.account, positions.account)
-    if same is False:
+    if exports.realized is not None and not realized:
+        return REFUSED
+    _check_together(histories, realized, positions)
+    return REFUSED if any(map(_has_unread, (*histories, realized, positions))) else OK
+
+
+def _check_together(
+    transactions: Sequence[ParsedFile], realized: RealizedFile | None, positions: PositionsFile
+) -> None:
+    """Refuse files that can't belong together, and say what only a person can check."""
+    posted = [day for file in transactions for day in posted_days(file)]
+    if (
+        realized
+        and positions.account
+        and same_account(realized.account, positions.account) is False
+    ):
         raise ImportFileError("realized.csv and positions.csv are of different accounts.")
-    posted = [day for file in transactions if file for day in posted_days(file)]
     if posted and positions.day < max(posted):
         raise ImportFileError("positions.csv is older than the last transaction.")
-    if posted and (realized.end < min(posted) or realized.start > max(posted)):
+    if realized and posted and (realized.end < min(posted) or realized.start > max(posted)):
         raise ImportFileError("realized.csv and the transactions have no dates in common.")
     if not positions.has_total:
         raise ImportFileError("positions.csv has no total line, so it may be cut off.")
-    print("\nCheck that the transactions files are of the same account. They don't name it.")
-    if same is None:
-        print("Check that realized.csv and positions.csv are of the same account.")
-    return REFUSED if any(map(_has_unread, (*transactions, realized, positions))) else OK
+    print("\nCheck that all files are of the same account.")
+    if not posted or positions.day > max(posted):
+        print("Check that the transactions go up to the day of positions.csv.")
 
 
 def _show(name: str, headings: list[str | None]) -> None:
