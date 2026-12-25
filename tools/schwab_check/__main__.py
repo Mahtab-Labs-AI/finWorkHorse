@@ -20,6 +20,7 @@ from tools.schwab_check.files import (
     PositionsFile,
     RealizedFile,
     known_headings,
+    posted_day,
     posted_days,
     read_positions,
     read_realized,
@@ -82,6 +83,10 @@ def columns(name: str) -> int:
     posted = [day for file in transactions if file for day in posted_days(file)]
     if posted and positions.day < max(posted):
         raise ImportFileError("positions.csv is older than the last transaction.")
+    if posted and (realized.end < min(posted) or realized.start > max(posted)):
+        raise ImportFileError("realized.csv and the transactions have no dates in common.")
+    if not positions.has_total:
+        raise ImportFileError("positions.csv has no total line, so it may be cut off.")
     if same is None:
         print("\nCheck that realized.csv and positions.csv are of the same account.")
     return REFUSED if any(map(_has_unread, (*transactions, realized, positions))) else OK
@@ -98,7 +103,9 @@ def _show(name: str, headings: list[str | None]) -> None:
 def _has_unread(file: object) -> bool:
     match file:
         case ParsedFile():
-            return any(row.reason not in EXPECTED_REVIEW for row in file.review)
+            return any(
+                row.reason not in EXPECTED_REVIEW or posted_day(row) is None for row in file.review
+            )
         case RealizedFile() | PositionsFile():
             return bool(file.unread)
     return False

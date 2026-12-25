@@ -33,7 +33,7 @@ def read_folder(name: str) -> Exports:
             transactions[int(match[1] or 0), path.name] = path
         elif path.name in KNOWN or name.startswith("."):
             continue
-        elif "average" in name:
+        elif "average" in name or name.endswith(".txt"):
             raise ImportFileError(UNUSABLE)
         elif name.startswith("transactions"):
             raise ImportFileError(

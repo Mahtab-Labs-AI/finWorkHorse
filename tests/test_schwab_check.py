@@ -37,6 +37,7 @@ LOT = {
     "Wash Sale?": "No",
 }
 HELD = ["ALDX", "ALDER EXAMPLE INC", "6", "$60.00", ""]
+TOTAL = ["Account Total", "--", "--", "$60.00", ""]
 HEADINGS = ["Symbol", "Description", "Qty (Quantity)", "Cost Basis", ""]
 BUY = ["03/02/2026", "Buy", "ALDX", "ALDER EXAMPLE INC", "10", "$10.00", "", "-$100.00"]
 SELL = ["03/04/2026", "Sell", "ALDX", "ALDER EXAMPLE INC", "4", "$12.00", "", "$48.00"]
@@ -57,7 +58,7 @@ def realized(*lots: dict[str, str], title: str = TITLE + RANGE) -> bytes:
 
 def positions(*rows: list[str], who: str = "Individual ...123", day: str = "2026/12/04") -> bytes:
     title = [f"Positions for account {who} as of 10:00 AM ET, {day}"]
-    return text(title) + b"\r\n" + text(HEADINGS, *(rows or (HELD,)))
+    return text(title) + b"\r\n" + text(HEADINGS, *(rows or (HELD, TOTAL)))
 
 
 def changed(row: list[str], **cells: str) -> list[str]:
@@ -99,6 +100,7 @@ def test_a_lot_without_history_has_no_cost_and_no_opened_date() -> None:
         {"Symbol": ""},
         {"Quantity": "--"},
         {"Proceeds": "($1,200.00)"},
+        {"Proceeds": "--"},
         {"Term": "Medium Term"},
         {"Wash Sale?": "Maybe"},
     ],
@@ -119,6 +121,15 @@ def test_a_total_line_does_not_count_as_a_row() -> None:
     assert len(read_realized(realized(*[{}] * 1499, total)).lots) == 1499
     with pytest.raises(ImportFileError, match="cut off"):
         read_realized(realized(*[{}] * 1500, total))
+
+
+def test_blank_lines_above_the_title_are_skipped() -> None:
+    assert read_realized(b"\r\n\r\n" + realized()).lots[0].line == 5
+
+
+def test_an_account_name_can_contain_the_words_for_all_accounts() -> None:
+    title = TITLE.replace("Individual XXXX-0123", "Small Accounts") + RANGE
+    assert read_realized(realized(title=title)).account == "Small Accounts"
 
 
 def test_the_older_name_of_the_cost_column_is_known() -> None:
@@ -152,7 +163,7 @@ def test_an_unknown_realized_layout_is_refused(data: bytes) -> None:
 
 def test_a_holding_is_read_and_cash_is_not() -> None:
     cash = ["Cash & Cash Investments", "--", "--", "--", ""]
-    file = read_positions(positions(HELD, cash, ["Account Total", "--", "--", "$60.00", ""]))
+    file = read_positions(positions(HELD, cash, TOTAL))
     (held,) = file.holdings
     assert (held.symbol, held.qty, held.cost) == ("ALDX", 6, 60)
     assert held.line == 4  # Under the title, a blank line and the headings
@@ -174,6 +185,7 @@ def test_the_columns_can_be_in_another_order() -> None:
         ("Individual XXXX-0123", "Individual ...9123", False),
         ("Individual ...123", "Individual ...456", False),
         ("Individual ...123", "Nickname", None),  # Nothing to compare
+        ("Roth 2020", "Individual ...123", None),  # A nickname, not an account number
     ],
 )
 def test_account_endings_are_compared_as_far_as_both_go(
@@ -240,7 +252,7 @@ def test_a_linked_file_is_refused(folder: Path, name: str) -> None:
     "name",
     [
         *("transactions (1).csv", "Transactions-2.csv", "average_cost.csv"),
-        *("realized-2.csv", "positions (1).csv", "my_average_cost.txt"),
+        *("realized-2.csv", "positions (1).csv", "my_average_cost.txt", "avg_cost.txt"),
         *("Individual_XXX123_Transactions_20261204.csv", "Copy of realized.CSV"),
     ],
 )
@@ -365,6 +377,7 @@ def test_a_layout_with_unreadable_lines_is_reported(
     [
         *({"date": "3/4/2026"}, {"quantity": "four"}, {"price": ""}),
         *({"amount": "$99.00"}, {"amount": "-$48.00"}),
+        {"date": "12/20/26", "action": "Buy to Open"},
     ],
 )
 def test_unreadable_transactions_are_reported(
@@ -373,6 +386,51 @@ def test_unreadable_transactions_are_reported(
     (folder / "transactions.csv").write_bytes(transactions(changed(SELL, **cells), BUY))
     code, out = run(capsys, "columns", str(folder))
     assert (code, "Some lines can't be read" in out) == (2, True)
+
+
+def test_a_line_break_in_the_first_row_does_not_hide_the_headings(
+    folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (folder / "transactions.csv").write_bytes(
+        transactions(changed(SELL, description="ALDER\nINC"), BUY)
+    )
+    code, out = run(capsys, "columns", str(folder))
+    assert (code, "Known headings: none" in out) == (0, False)
+
+
+def test_broken_headings_are_not_replaced_by_the_title(
+    folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    title = positions().split(b"\r\n")[0] + b"\r\n"
+    (folder / "positions.csv").write_bytes(title + b'"Symbol"x,"Quantity"\r\n')
+    code, out = run(capsys, "columns", str(folder))
+    assert (code, "heading in column 1\n" in out) == (2, False)
+
+
+def test_a_positions_file_without_a_total_may_be_cut_off(
+    folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (folder / "positions.csv").write_bytes(positions(HELD))
+    code, out = run(capsys, "columns", str(folder))
+    assert (code, out.count("Layout: known")) == (2, 3)
+    assert "positions.csv has no total line, so it may be cut off." in out
+
+
+@pytest.mark.parametrize(
+    ("dates", "expected"),
+    [
+        ("01/01/2020 to 12/04/2020", 2),
+        ("03/05/2026 to 12/04/2026", 2),
+        ("03/04/2026 to 12/04/2026", 0),  # Some days in common are enough
+        ("01/01/2020 to 03/02/2026", 0),
+    ],
+)
+def test_realized_dates_must_overlap_the_transactions(
+    folder: Path, capsys: pytest.CaptureFixture[str], dates: str, expected: int
+) -> None:
+    (folder / "realized.csv").write_bytes(realized(title=f"{TITLE} from {dates}"))
+    code, out = run(capsys, "columns", str(folder))
+    assert (code, "no dates in common" in out) == (expected, expected == 2)
 
 
 def test_a_row_for_review_also_shows_that_the_positions_are_old(

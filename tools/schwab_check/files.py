@@ -22,7 +22,7 @@ from api.importers.reader import (
     read_lines,
     us_date,
 )
-from api.importers.rows import ParsedFile
+from api.importers.rows import ParsedFile, ReviewRow
 from api.importers.schwab import read_schwab
 
 REALIZED = (
@@ -44,10 +44,8 @@ POSITIONS = {
     *("Day Chng % (Day Change %)", "Day Chng $ (Day Change $)"),
     *("Gain % (Gain/Loss %)", "Gain $ (Gain/Loss $)", "% of Acct (% of Account)"),
 }
-NOT_HOLDINGS = {
-    *("Cash & Cash Investments", "Cash & Money Market", "Cash and Money Market"),
-    *("Account Total", "Positions Total"),
-}
+CASH = {"Cash & Cash Investments", "Cash & Money Market", "Cash and Money Market"}
+TOTALS = {"Account Total", "Positions Total"}
 MISSING = {"", "--", "N/A", "Missing"}  # Schwab has no history for the lot
 TERMS: dict[str, Term | None] = {"Short Term": "short", "Long Term": "long"}
 WASH_SALE = {"Yes": True, "No": False, "": False}
@@ -58,7 +56,8 @@ _REALIZED_TITLE = re.compile(
 _POSITIONS_TITLE = re.compile(
     rf"Positions for account (.+) as of .+, ({_DAY}|[0-9]{{4}}/[0-9]{{2}}/[0-9]{{2}})"
 )
-_ALL_ACCOUNTS = re.compile(r"all[ -]?accounts", re.IGNORECASE)
+_ALL_ACCOUNTS = re.compile(r"\ball[ -]?accounts\b", re.IGNORECASE)
+_ENDING = re.compile(r"(?:\.{3}|…|[Xx*]-?)([0-9]{3,})$")  # ...123 or XXXX-0123
 CUT_OFF = {1_500, 10_000}  # The limits per export that guides give
 
 
@@ -71,7 +70,7 @@ class ClosedLot:
     closed: date
     opened: date | None
     qty: Decimal
-    proceeds: Decimal | None
+    proceeds: Decimal
     cost: Decimal | None
     gain: Decimal | None
     term: Term | None
@@ -104,6 +103,7 @@ class PositionsFile:
     account: str = field(repr=False)
     day: date
     holdings: list[Holding]
+    has_total: bool  # The last line. Without it, the file may be cut off
     unread: list[Line] = field(repr=False)
 
 
@@ -116,11 +116,14 @@ def read_transactions(data: bytes) -> ParsedFile:
 def posted_days(file: ParsedFile) -> Iterator[date]:
     """The days that Schwab posted the rows on, also those of rows that wait for review."""
     yield from (item.posted_date for item in file.transactions)
-    for row in file.review:
-        try:
-            yield us_date(row.cells[0].partition(" as of ")[0])
-        except NeedsReviewError:
-            continue
+    yield from filter(None, map(posted_day, file.review))
+
+
+def posted_day(row: ReviewRow) -> date | None:
+    try:
+        return us_date(row.cells[0].partition(" as of ")[0])
+    except NeedsReviewError:
+        return None
 
 
 def read_realized(data: bytes) -> RealizedFile:
@@ -151,19 +154,20 @@ def read_positions(data: bytes) -> PositionsFile:
     if any(len(found) != 1 for found in places):
         raise ImportFileError(f"This is not a {export}: the column names are different.")
     [symbol], [qty], [cost] = places
-    holdings, unread = [], []
+    holdings, unread, has_total = [], [], False
     for line in _lines(data, above, headings, export):
         cells = line.cells
         try:
             if len(cells) != len(headings) or not cells[symbol]:
                 raise NeedsReviewError("columns")
-            if cells[symbol] in NOT_HOLDINGS:
+            if cells[symbol] in CASH | TOTALS:
+                has_total |= cells[symbol] in TOTALS
                 continue
             held = _needed(quantity(_value(cells[qty])))
             holdings.append(Holding(line.number, cells[symbol], held, money(_value(cells[cost]))))
         except NeedsReviewError:
             unread.append(line)
-    return PositionsFile(title[1], _day(title[2]), holdings, unread)
+    return PositionsFile(title[1], _day(title[2]), holdings, has_total, unread)
 
 
 def known_headings(data: bytes, known: Sequence[str] | set[str]) -> list[str | None]:
@@ -172,18 +176,20 @@ def known_headings(data: bytes, known: Sequence[str] | set[str]) -> list[str | N
 
     They are in the first line or, under a title, in the second one with text.
     """
-    try:
-        lines = [line for line in data.split(b"\n", 5)[:5] if line.strip()][:2]
-        rows = [_cells(line) for line in lines]
-    except ImportFileError:
-        return []
+    rows, broken = [], False
+    for line in [line for line in data.split(b"\n", 5)[:5] if line.strip()][:2]:
+        try:
+            rows.append(_cells(line))
+        except ImportFileError:  # Such as a row with a line break under the headings
+            broken = True
     found = [[name if not name or name in known else None for name in row] for row in rows]
     # If none is known, a title has fewer cells with text than the headings
-    return max(
+    best = max(
         found,
         key=lambda names: (sum(map(bool, names)), sum(name != "" for name in names)),
         default=[],
     )
+    return [] if broken and not any(best) else best
 
 
 def _refuse_cut_off(rows: int) -> None:
@@ -197,17 +203,17 @@ def _refuse_cut_off(rows: int) -> None:
 def same_account(one: str, other: str) -> bool | None:
     """Whether the digits that both names end in agree. Schwab shows the last three or four.
     None if a name has none, such as a nickname."""
-    first, second = (re.search(r"[0-9]{3,}$", name.strip()) for name in (one, other))
+    first, second = (_ENDING.search(name.strip()) for name in (one, other))
     if not first or not second:
         return None
-    return first[0].endswith(second[0]) or second[0].endswith(first[0])
+    return first[1].endswith(second[1]) or second[1].endswith(first[1])
 
 
 def _open(
     data: bytes, title: re.Pattern[str], export: str
 ) -> tuple[re.Match[str], tuple[str, ...], int]:
     """The title, the headings, and how many bytes are above the headings."""
-    first, _, table = data.partition(b"\n")
+    first, _, table = data.lstrip(b"\r\n").partition(b"\n")
     if not first.strip():
         raise ImportFileError("The file is empty.")
     match = title.fullmatch(" ".join(_cells(first)[0].split()))
@@ -251,7 +257,7 @@ def _closed_lot(line: Line) -> ClosedLot:
         closed=us_date(row["Closed Date"]),
         opened=None if opened in MISSING or opened == "Various" else us_date(opened),
         qty=_needed(quantity(_value(row["Quantity"]))),
-        proceeds=money(_value(row["Proceeds"])),
+        proceeds=_needed(money(_value(row["Proceeds"]))),
         cost=money(_value(row["Cost Basis (CB)"])),
         gain=money(_value(row["Gain/Loss ($)"])),
         term=TERMS.get(row["Term"]),

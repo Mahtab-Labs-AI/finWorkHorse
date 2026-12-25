@@ -64,7 +64,7 @@ uv run python -m tools.schwab_check compare <folder>             # the counts
 uv run python -m tools.schwab_check compare <folder> --details   # also write details.csv there
 ```
 
-**An unsafe folder is refused.** The program resolves links, then looks for `.git` in the folder and in every folder above it. `.git` can be a folder (a repo) or a file (a worktree). Files in the folder that are links are refused too, and so is any other CSV file, because an export that wasn't renamed would be missed. `details.csv` and hidden files are ignored.
+**An unsafe folder is refused.** The program resolves links, then looks for `.git` in the folder and in every folder above it. `.git` can be a folder (a repo) or a file (a worktree). Files in the folder that are links are refused too, and so is any other CSV or text file, because an export that wasn't renamed would be missed. `details.csv` and hidden files are ignored.
 
 ## What to export from Schwab
 
@@ -107,7 +107,7 @@ If one of the first two is wrong, almost everything shows as unexplained, not as
 
 **Confirming it safely.** `columns` prints the headings it knows. For one that it doesn't know, it prints only "unknown heading in column 7", because a title line can hold a name or account number. The maintainer then reads that one heading on their own screen and passes on just that heading.
 
-**Refusing.** The realized file needs its title line and exactly the 25 known headings. The positions file needs its title line, one account, and each column we use exactly once. Anything else is refused with a fixed message. So is a positions file older than the last transaction, or two files whose account endings differ. The program doesn't show the endings. If a title has no ending, such as a nickname, it asks the maintainer to check the account. A file of all accounts is refused.
+**Refusing.** The realized file needs its title line and exactly the 25 known headings. The positions file needs its title line, one account, and each column we use exactly once. Anything else is refused with a fixed message. So is a positions file without its total line or older than the last transaction, a realized file with no dates in common with the transactions, or two files whose account endings differ. The program doesn't show the endings. If a title has no ending, such as a nickname, it asks the maintainer to check the account. A file of all accounts is refused.
 
 ## Securities that are left out: "not compared"
 
