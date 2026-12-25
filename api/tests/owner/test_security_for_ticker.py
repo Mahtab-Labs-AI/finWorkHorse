@@ -90,6 +90,17 @@ def test_an_index_does_not_hide_a_stock(owner: Connection, exchange: str | None)
     assert find(owner, ticker, exchange) == stock
 
 
+def test_an_indexs_exchange_is_not_a_stocks(owner: Connection) -> None:
+    ticker = new_ticker()
+    add(owner, ticker, "index", exchange="XNAS")
+    stock = add(owner, ticker)
+    # A stock can't also have XNAS while the index does, so it could not be remembered.
+    assert_needs_review(owner, ticker, "XNAS")
+    assert find(owner, ticker, "XNYS") == stock
+    assert_needs_review(owner, ticker, "ARCX")
+    assert [find(owner, ticker, exchange) for exchange in ("XNYS", None)] == [stock] * 2
+
+
 def test_an_index_is_never_returned(owner: Connection) -> None:
     ticker = new_ticker()
     add(owner, ticker, "index")

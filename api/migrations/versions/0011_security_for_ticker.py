@@ -69,11 +69,15 @@ CREATE_FUNCTION = r"""
                 RETURN found_id;
             END IF;
             -- The match has no exchange on this date. The file's must agree with every one recorded
-            -- for the ticker, on any date.
+            -- for the ticker, on any date. An index's exchange matters only if it is the same one,
+            -- because public rows can't overlap and so it could not be remembered.
             IF EXISTS (SELECT FROM public.security_identifiers AS i
+                         JOIN public.securities AS s ON s.id = i.security_id
                         WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
-                          AND (i.exchange <> security_for_ticker.exchange
-                               OR i.exchange IS NOT NULL AND i.security_id <> found_id)) THEN
+                          AND CASE WHEN i.exchange = security_for_ticker.exchange
+                                   THEN i.security_id <> found_id
+                                   ELSE i.exchange IS NOT NULL
+                                        AND s.asset_type IN ('stock', 'etf', 'fund') END) THEN
                 RETURN NULL;
             END IF;
             -- Remember the first exchange a file names, so that a different one needs review. That
@@ -88,7 +92,7 @@ CREATE_FUNCTION = r"""
                AND daterange(i.valid_from, i.valid_to) @> security_for_ticker.trade_date
                AND NOT EXISTS (SELECT FROM public.security_identifiers AS e
                                 WHERE e.id_type = 'TICKER' AND e.value = i.value
-                                  AND e.exchange IS NOT NULL);
+                                  AND e.exchange = security_for_ticker.exchange);
             RETURN found_id;
         END IF;
         IF EXISTS (SELECT FROM public.security_identifiers AS i
