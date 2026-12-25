@@ -11,7 +11,9 @@ from api.importers.reader import ImportFileError
 from api.importers.schwab import COLUMNS
 from tools.schwab_check import __main__ as program
 from tools.schwab_check.files import (
+    POSITIONS,
     REALIZED,
+    known_headings,
     read_positions,
     read_realized,
     read_transactions,
@@ -162,8 +164,9 @@ def test_an_unknown_realized_layout_is_refused(data: bytes) -> None:
 
 
 def test_a_holding_is_read_and_cash_is_not() -> None:
-    cash = ["Cash & Cash Investments", "--", "--", "--", ""]
-    file = read_positions(positions(HELD, cash, TOTAL))
+    names = ("Futures Cash", "Futures Positions Market Value", "Cash & Cash Investments")
+    cash = [[name, "--", "--", "--", ""] for name in names]
+    file = read_positions(positions(HELD, *cash, TOTAL))
     (held,) = file.holdings
     assert (held.symbol, held.qty, held.cost) == ("ALDX", 6, 60)
     assert held.line == 4  # Under the title, a blank line and the headings
@@ -186,6 +189,8 @@ def test_the_columns_can_be_in_another_order() -> None:
         ("Individual ...123", "Individual ...456", False),
         ("Individual ...123", "Nickname", None),  # Nothing to compare
         ("Roth 2020", "Individual ...123", None),  # A nickname, not an account number
+        ("Tax2020", "Individual ...123", None),
+        ("Individual ****0123", "Individual...123", True),
     ],
 )
 def test_account_endings_are_compared_as_far_as_both_go(
@@ -321,8 +326,21 @@ def test_columns_shows_only_headings(folder: Path, capsys: pytest.CaptureFixture
     assert "Empty heading in column 5" in out  # Each positions line ends with a comma
     assert "Unknown" not in out
     assert "Cost Basis (CB)" in out
+    assert "Check that the transactions files are of the same account" in out
     for private in ("ALD", "0123", "123", "1,200", "2026", "Individual", str(folder)):
         assert private not in out
+
+
+def test_the_headings_of_a_public_positions_sample_are_known() -> None:
+    names = (
+        *("Symbol", "Description", "Qty (Quantity)", "Price", "Cost/Share"),
+        *("Price Chng $ (Price Change $)", "Price Chng % (Price Change %)"),
+        *("Mkt Val (Market Value)", "Day Chng $ (Day Change $)", "Day Chng % (Day Change %)"),
+        *("Cost Basis", "Gain $ (Gain/Loss $)", "Gain % (Gain/Loss %)"),
+        *("% of Acct (% of Account)", "Asset Type", ""),
+    )
+    title = positions().split(b"\r\n")[0] + b"\r\n\r\n"
+    assert known_headings(title + text(list(names)), POSITIONS) == list(names)
 
 
 def test_an_unknown_heading_is_shown_by_its_place(
@@ -440,6 +458,15 @@ def test_a_row_for_review_also_shows_that_the_positions_are_old(
     (folder / "transactions.csv").write_bytes(transactions(late, SELL, BUY))
     code, out = run(capsys, "columns", str(folder))
     assert (code, "older than the last transaction" in out) == (2, True)
+
+
+def test_shares_moved_between_accounts_are_no_unreadable_line(
+    folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    moved = changed(BUY, action="Journal", price="", amount="")
+    (folder / "transactions.csv").write_bytes(transactions(SELL, moved))
+    code, out = run(capsys, "columns", str(folder))
+    assert (code, "can't be read" in out) == (0, False)
 
 
 def test_a_history_with_only_review_rows_is_no_crash(

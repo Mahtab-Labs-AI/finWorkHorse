@@ -107,7 +107,7 @@ If one of the first two is wrong, almost everything shows as unexplained, not as
 
 **Confirming it safely.** `columns` prints the headings it knows. For one that it doesn't know, it prints only "unknown heading in column 7", because a title line can hold a name or account number. The maintainer then reads that one heading on their own screen and passes on just that heading.
 
-**Refusing.** The realized file needs its title line and exactly the 25 known headings. The positions file needs its title line, one account, and each column we use exactly once. Anything else is refused with a fixed message. So is a positions file without its total line or older than the last transaction, a realized file with no dates in common with the transactions, or two files whose account endings differ. The program doesn't show the endings. If a title has no ending, such as a nickname, it asks the maintainer to check the account. A file of all accounts is refused.
+**Refusing.** The realized file needs its title line and exactly the 25 known headings. The positions file needs its title line, one account, and each column we use exactly once. Anything else is refused with a fixed message. So is a positions file without its total line or older than the last transaction, a realized file with no dates in common with the transactions, or two files whose account endings differ. The program doesn't show the endings. If a title has no ending, such as a nickname, it asks the maintainer to check the account. It always asks that for the transactions files, because they don't name their account. A file of all accounts is refused.
 
 ## Securities that are left out: "not compared"
 

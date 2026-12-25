@@ -31,9 +31,11 @@ from tools.schwab_check.folder import read_folder
 
 ROOT = Path(__file__).resolve().parents[2]
 OK, REFUSED, CRASHED = 0, 2, 5
-# The reader knows these rows and leaves them for a person. Any other reason is a row that it
-# expected to read, such as a trade without a price.
-EXPECTED_REVIEW = {"corporate_action", "option", "split", "symbol", "unknown_action"}
+# The reader leaves these rows for a person, such as shares moved between accounts
+# (unexpected_value). Any other reason is a row that it should read, such as a trade without price.
+EXPECTED_REVIEW = {
+    *("corporate_action", "option", "split", "symbol", "unexpected_value", "unknown_action"),
+}
 
 
 def main(args: Sequence[str] | None = None) -> int:
@@ -87,8 +89,9 @@ def columns(name: str) -> int:
         raise ImportFileError("realized.csv and the transactions have no dates in common.")
     if not positions.has_total:
         raise ImportFileError("positions.csv has no total line, so it may be cut off.")
+    print("\nCheck that the transactions files are of the same account. They don't name it.")
     if same is None:
-        print("\nCheck that realized.csv and positions.csv are of the same account.")
+        print("Check that realized.csv and positions.csv are of the same account.")
     return REFUSED if any(map(_has_unread, (*transactions, realized, positions))) else OK
 
 

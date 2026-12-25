@@ -39,12 +39,16 @@ QUANTITIES = ("Qty (Quantity)", "Quantity")
 # Only to name the headings that `columns` shows. The file may have others.
 POSITIONS = {
     *("Symbol", "Description", *QUANTITIES, "Price", "Cost Basis", "Security Type", "Ratings"),
+    *("Cost/Share", "Asset Type"),
     *("Mkt Val (Market Value)", "Market Value", "Reinvest?", "Reinvest Capital Gains?"),
     *("Price Chng % (Price Change %)", "Price Chng $ (Price Change $)"),
     *("Day Chng % (Day Change %)", "Day Chng $ (Day Change $)"),
     *("Gain % (Gain/Loss %)", "Gain $ (Gain/Loss $)", "% of Acct (% of Account)"),
 }
-CASH = {"Cash & Cash Investments", "Cash & Money Market", "Cash and Money Market"}
+CASH = {
+    *("Cash & Cash Investments", "Cash & Money Market", "Cash and Money Market"),
+    *("Futures Cash", "Futures Positions Market Value"),
+}
 TOTALS = {"Account Total", "Positions Total"}
 MISSING = {"", "--", "N/A", "Missing"}  # Schwab has no history for the lot
 TERMS: dict[str, Term | None] = {"Short Term": "short", "Long Term": "long"}
@@ -57,7 +61,7 @@ _POSITIONS_TITLE = re.compile(
     rf"Positions for account (.+) as of .+, ({_DAY}|[0-9]{{4}}/[0-9]{{2}}/[0-9]{{2}})"
 )
 _ALL_ACCOUNTS = re.compile(r"\ball[ -]?accounts\b", re.IGNORECASE)
-_ENDING = re.compile(r"(?:\.{3}|…|[Xx*]-?)([0-9]{3,})$")  # ...123 or XXXX-0123
+_ENDING = re.compile(r"(?:\.{3}|…|(?<!\S)[Xx*]+-?)([0-9]{3,})$")  # ...123 or XXXX-0123
 CUT_OFF = {1_500, 10_000}  # The limits per export that guides give
 
 
