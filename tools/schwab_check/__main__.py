@@ -1,0 +1,141 @@
+"""python -m tools.schwab_check columns <folder>
+
+Everything printed here may be pasted into a public issue: only fixed sentences and known headings.
+"""
+
+import re
+import sys
+import traceback
+from collections.abc import Callable, Sequence
+from functools import partial
+from pathlib import Path
+
+from analytics.money import install_context
+from api.importers.reader import ImportFileError, NeedsReviewError, us_date
+from api.importers.rows import ParsedFile, ReviewRow
+from api.importers.schwab import COLUMNS, JOURNAL, TRADES
+from tools.schwab_check.files import (
+    OLD_COST,
+    POSITIONS,
+    REALIZED,
+    PositionsFile,
+    RealizedFile,
+    known_headings,
+    posted_days,
+    read_positions,
+    read_realized,
+    read_transactions,
+    same_account,
+)
+from tools.schwab_check.folder import read_folder
+
+ROOT = Path(__file__).resolve().parents[2]
+OK, REFUSED, CRASHED = 0, 2, 5
+EXPECTED_REVIEW = {"corporate_action", "option", "split", "unknown_action"}
+
+
+def main(args: Sequence[str] | None = None) -> int:
+    install_context()
+    try:
+        match sys.argv[1:] if args is None else args:
+            case ["columns", folder]:
+                return columns(folder)
+            case _:  # argparse would repeat the arguments, and with them the path
+                raise ImportFileError("Use: python -m tools.schwab_check columns <folder>")
+    except ImportFileError as error:
+        print(error)
+        return REFUSED
+    except (Exception, KeyboardInterrupt) as error:
+        print(f"The program stopped: {type(error).__name__} at {_place(error)}")
+        return CRASHED
+
+
+def _place(error: BaseException) -> str:
+    """The last line of our own code, without the message, which could hold a value or a path."""
+    for frame in reversed(traceback.extract_tb(error.__traceback__)):
+        path = Path(frame.filename)
+        if path.is_relative_to(ROOT) and path.relative_to(ROOT).parts[0] in (
+            *("tools", "api", "analytics"),
+        ):
+            return f"{path.relative_to(ROOT)}:{frame.lineno}"
+    return "an unknown place"
+
+
+def columns(name: str) -> int:
+    """Say which headings are known, and whether the files can be used together."""
+    exports = read_folder(name)
+    print("Column headings only: safe to paste.")
+    transactions = []
+    for number, data in enumerate(exports.transactions, 1):
+        _show(f"Transactions file {number}", known_headings(data, COLUMNS))
+        transactions.append(_try(partial(read_transactions, data)))
+    _show("realized.csv", known_headings(exports.realized, {*REALIZED, OLD_COST}))
+    realized = _try(partial(read_realized, exports.realized))
+    _show("positions.csv", known_headings(exports.positions, POSITIONS))
+    positions = _try(partial(read_positions, exports.positions))
+    if not (all(transactions) and realized and positions):
+        return REFUSED
+    same = same_account(realized.account, positions.account)
+    if same is False:
+        raise ImportFileError("realized.csv and positions.csv are of different accounts.")
+    posted = [day for file in transactions if file for day in posted_days(file)]
+    if posted and positions.day < max(posted):
+        raise ImportFileError("positions.csv is older than the last transaction.")
+    if posted and (realized.end < min(posted) or realized.start > max(posted)):
+        raise ImportFileError("realized.csv and the transactions have no dates in common.")
+    if not positions.has_total:
+        raise ImportFileError("positions.csv has no total line, so it may be cut off.")
+    print("\nCheck that the transactions files are of the same account. They don't name it.")
+    if same is None:
+        print("Check that realized.csv and positions.csv are of the same account.")
+    return REFUSED if any(map(_has_unread, (*transactions, realized, positions))) else OK
+
+
+def _show(name: str, headings: list[str | None]) -> None:
+    print(f"\n{name}")
+    print("  Known headings:", ", ".join(each for each in headings if each) or "none")
+    for column, heading in enumerate(headings, 1):
+        if not heading:
+            print(f"  {'Unknown' if heading is None else 'Empty'} heading in column {column}")
+
+
+def _has_unread(file: object) -> bool:
+    match file:
+        case ParsedFile():
+            return not all(map(_is_expected, file.review))
+        case RealizedFile() | PositionsFile():
+            return bool(file.unread)
+    return False
+
+
+def _is_expected(row: ReviewRow) -> bool:
+    """Whether the reader leaves such rows for a person. If not, it should have read this one."""
+    try:
+        for day in row.cells[0].split(" as of "):
+            us_date(day)
+    except NeedsReviewError:
+        return False
+    if row.reason == "symbol":  # A bond's CUSIP, a preferred share (/PRA) or a warrant (/WS)
+        return re.fullmatch(r"[0-9A-Z]{8}[0-9]|[A-Z]{1,5}(/[A-Z]+)+", row.cells[2]) is not None
+    if row.reason in ("missing", "sign"):  # Cash without a symbol, or with an unusual sign
+        _, action, _, _, *trade_values, amount = row.cells
+        return action not in TRADES and not any(trade_values) and amount != ""
+    if row.reason == "unexpected_value":  # Shares moved between accounts
+        return row.cells[1] == JOURNAL
+    return row.reason in EXPECTED_REVIEW and row.cells[1] != ""
+
+
+def _try[File](read: Callable[[], File]) -> File | None:
+    try:
+        file = read()
+    except ImportFileError as error:
+        print(f"  Can't be used: {error}")
+        return None
+    print("  Layout: known")
+    if _has_unread(file):
+        print("  Some lines can't be read. Tell the developer, but don't paste the lines.")
+    return file
+
+
+if __name__ == "__main__":
+    sys.exit(main())
