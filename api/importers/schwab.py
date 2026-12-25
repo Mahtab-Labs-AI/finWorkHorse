@@ -10,8 +10,17 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
+from itertools import groupby, pairwise
 
-from api.importers.reader import Line, NeedsReviewError, money, quantity, read_lines, us_date
+from api.importers.reader import (
+    ImportFileError,
+    Line,
+    NeedsReviewError,
+    money,
+    quantity,
+    read_lines,
+    us_date,
+)
 from api.importers.rows import ImportedTransaction, ParsedFile, Reason, ReviewRow
 from api.schemas.activity import TransactionType
 
@@ -69,28 +78,43 @@ class _Row:
 
 def read_schwab(data: bytes) -> ParsedFile:
     lines = read_lines(data, COLUMNS, "Schwab transactions export")
+    _require_newest_first(lines)
     transactions: list[ImportedTransaction] = []
     review: list[ReviewRow] = []
-    position = 0
-    while position < len(lines):
-        line = lines[position]
-        pair = _split(line, lines[position + 1]) if position + 1 < len(lines) else None
-        if pair:
-            transactions.append(pair)
-            position += 2
+    for _, group in groupby(lines, key=_split_day):
+        rows = list(group)
+        if splits := _splits(rows):
+            transactions += splits
             continue
-        try:
-            transactions.append(_transaction(line))
-        except NeedsReviewError as error:
-            review.append(ReviewRow(line.number, error.reason, line.cells))
-        position += 1
+        for line in rows:
+            try:
+                transactions.append(_transaction(line))
+            except NeedsReviewError as error:
+                review.append(ReviewRow(line.number, error.reason, line.cells))
     return ParsedFile(list(_in_order(transactions)), review)
 
 
+def _require_newest_first(lines: list[Line]) -> None:
+    """The order within a day comes from the file, so a file that was sorted again can't be used."""
+    posted = []
+    for line in lines:
+        try:
+            posted.append(us_date(line.cells[0].partition(" as of ")[0]))
+        except NeedsReviewError:
+            continue  # The row goes to review
+    if any(earlier < later for earlier, later in pairwise(posted)):
+        raise ImportFileError("The rows must be newest first, as Schwab exports them.")
+
+
 def _in_order(newest_first: list[ImportedTransaction]) -> Iterator[ImportedTransaction]:
-    """Oldest first, numbered within each trade date (ADR-0010 section 6)."""
+    """Oldest first, numbered within each trade date (ADR-0010 section 6).
+
+    A split takes effect before the market opens, so it comes before that day's trades.
+    """
     count: Counter[date] = Counter()
-    for item in sorted(reversed(newest_first), key=lambda item: item.trade_date):
+    for item in sorted(
+        reversed(newest_first), key=lambda item: (item.trade_date, item.type != "split")
+    ):
         count[item.trade_date] += 1
         yield replace(item, seq=count[item.trade_date])
 
@@ -160,13 +184,38 @@ def _cash(row: _Row) -> ImportedTransaction:
     return _make(row, CASH[row.action], symbol, amount=row.amount)
 
 
+def _split_day(line: Line) -> str | None:
+    """The date of a split's row, which groups neighbouring rows. None for any other row."""
+    is_split = len(line.cells) > 1 and REVIEW.get(line.cells[1]) == "split"
+    return line.cells[0] if is_split else None
+
+
+def _splits(rows: list[Line]) -> list[ImportedTransaction]:
+    """The splits of one day, or none of them if any row is left over: then no pair is certain."""
+    if _split_day(rows[0]) is None or len(rows) % 2:
+        return []
+    pairs = [_split(new, old) for new, old in zip(rows[::2], rows[1::2], strict=True)]
+    found = [pair for pair in pairs if pair]
+    return found if len(found) == len(pairs) else []
+
+
+def _same_name(new: str, old: str) -> bool:
+    """The old shares' name is cut short, then has the split's text right behind it:
+    ELM GOLD FUXXXREVERSE SPLIT is ELM GOLD FUND. The new name may have more words."""
+    name, marker, _ = re.sub(r"XXXREVERSE SPLIT|FORWARD SPLIT", "\n", old).partition("\n")
+    words = iter(new.split())
+    return bool(marker and name.split()) and all(
+        any(word.startswith(part) for word in words) for part in name.split()
+    )
+
+
 def _split(new_line: Line, old_line: Line) -> ImportedTransaction | None:
     """The split in two rows, or None if they aren't clearly one.
 
     Schwab adds the new shares under the ticker, and right below removes the old ones under a
     nine-character security number. The transaction's quantity is the net change.
     """
-    if len(new_line.cells) < 2 or new_line.cells[1] not in SPLITS:
+    if new_line.cells[1] not in SPLITS:
         return None
     try:
         new, old = _read(new_line), _read(old_line)
@@ -178,8 +227,7 @@ def _split(new_line: Line, old_line: Line) -> ImportedTransaction | None:
         old.action != SPLITS[new.action]
         or (old.trade_date, old.posted_date) != (new.trade_date, new.posted_date)
         or not re.fullmatch(r"[0-9A-Z]{8}[0-9]", old.symbol)
-        or "SPLIT" not in old.description
-        or new.description.split()[:1] != old.description.split()[:1]
+        or not _same_name(new.description, old.description)
         or any(value is not None for value in values)
         or new.qty is None
         or old.qty is None

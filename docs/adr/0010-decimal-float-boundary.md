@@ -77,6 +77,7 @@ Checked on Nov 28, 2026 against an anonymized Schwab transactions export (76 row
 ### 6. Lot ordering, oversells and missing history
 
 - **Order within a trade date:** broker execution time when the file has one, else `transactions.seq`. The Schwab export has a date only, no execution time, so Schwab always uses `seq`. `seq` is assigned at import in chronological order for that broker's file layout (Schwab exports are newest first, so they are reversed) and is kept when a re-import dedupes a row by `row_hash`.
+- A split comes before every other row of its trade date, because it takes effect before the market opens (*added in #181*).
 - A sell matches only lots opened before it in that order, never a buy later the same day.
 - **Oversell:** close the quantity available, book only its share of the proceeds (section 5), record the unmatched quantity in `data_health_issues` ("insufficient lots"), and continue the rebuild; never create a negative stock lot and never stop the whole account.
 - **History before the import window:** opening lots are seeded from the positions snapshot (`basis_status = seeded_from_snapshot`, FR-02) so sells of older shares have lots to match.

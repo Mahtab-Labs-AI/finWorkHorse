@@ -17,4 +17,4 @@ row, amount or company comes from a real account. A golden file changes only wit
 | S05 | A row dated "posted as of effective" |
 | S06 | Several trades on one day |
 | S07 | Reorganizations, a bond, and an action the importer doesn't know |
-| S08 | Forward and reverse splits, two on one day, and a split without its second row |
+| S08 | Forward and reverse splits, two on one day, a trade on the day of a split, and a split without its second row |

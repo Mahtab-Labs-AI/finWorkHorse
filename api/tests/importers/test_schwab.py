@@ -106,6 +106,33 @@ def test_split_rows_that_do_not_pair_up_need_review(rows: list[list[str]]) -> No
     assert reasons(*rows) == ["split", "split"]
 
 
+def test_splits_of_one_fund_company_are_never_mixed_up() -> None:
+    names = {"quantity": "10", "description": "ELM GOLD FUND"}
+    gold = changed(NEW, symbol="GLDX", **names)
+    oil = changed(NEW, symbol="OILX", quantity="30", description="ELM OIL FUND")
+    old_gold = changed(OLD, quantity="-200", description="ELM GOLD FUXXXREVERSE SPLIT")
+    old_oil = changed(OLD, quantity="-60", description="ELM OIL FUNXXXREVERSE SPLIT")
+    good = read_schwab(file(gold, old_gold, oil, old_oil))
+    assert {item.symbol: item.qty for item in good.transactions} == {"GLDX": -190, "OILX": -30}
+    assert reasons(gold, oil, old_gold, old_oil) == ["split"] * 4
+    assert reasons(gold, old_oil) == ["split"] * 2
+    assert reasons(gold, old_gold, oil, changed(old_oil, quantity="60")) == ["split"] * 4
+    assert reasons(gold, oil, old_oil) == ["split"] * 3  # One row is missing, so none is trusted
+
+
+def test_a_split_comes_before_that_days_trades() -> None:
+    late = "03/03/2026 as of 03/02/2026"
+    parsed = read_schwab(file(changed(NEW, date=late), changed(OLD, date=late), BUY))
+    assert [(item.seq, item.type) for item in parsed.transactions] == [(1, "split"), (2, "buy")]
+
+
+def test_a_file_that_is_not_newest_first_is_refused() -> None:
+    later = changed(BUY, date="03/03/2026 as of 03/01/2026")
+    assert len(read_schwab(file(later, BUY)).transactions) == 2
+    with pytest.raises(ImportFileError, match="newest first"):
+        read_schwab(file(BUY, later))
+
+
 def test_blank_lines_and_a_byte_order_mark_are_ignored() -> None:
     parsed = read_schwab(b"\xef\xbb\xbf" + file(BUY) + b"\r\n")
     assert [item.amount for item in parsed.transactions] == [Decimal("-20.00")]
