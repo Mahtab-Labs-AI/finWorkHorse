@@ -22,7 +22,7 @@ EXPECTED_COLUMNS = {
     "lots": "open_txn_id,open_date,qty_open,qty_remaining,cost_total,cost_remaining,"
     "basis_status,status",
     "closures": "open_txn_id,close_txn_id,qty,proceeds,cost,realized_pnl,term",
-    "flags": "txn_id,flag,qty_unmatched",
+    "flags": "txn_id,flag,qty_unmatched,proceeds_unmatched",
 }
 KEYS = {
     "lots": ("open_txn_id",),
@@ -34,6 +34,7 @@ SCALES = {
     **dict.fromkeys(
         ["amount", "fees", "cost_total", "cost_remaining", "proceeds", "cost", "realized_pnl"], 6
     ),
+    "proceeds_unmatched": 6,
 }
 
 
@@ -155,6 +156,8 @@ def test_fixture_is_consistent(case: str) -> None:
         unmatched = [row for (txn_id,), row in flags.items() if txn_id == sell_id]
         sold = Decimal(trades[sell_id]["qty"])
         assert total(matched, "qty") + total(unmatched, "qty_unmatched") == sold
-        # An oversell books only the matched share of the net amount.
+        # An oversell books only the matched share of the net amount; the flag keeps the rest.
         booked = Decimal(trades[sell_id]["amount"]) * total(matched, "qty") / sold
         assert total(matched, "proceeds") == booked.quantize(Decimal("0.000001"), ROUND_HALF_EVEN)
+        net = total(matched, "proceeds") + total(unmatched, "proceeds_unmatched")
+        assert net == Decimal(trades[sell_id]["amount"])

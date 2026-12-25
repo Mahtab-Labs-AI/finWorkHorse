@@ -1,2 +1,2 @@
-txn_id,flag,qty_unmatched
-t2,insufficient_lots,30.00000000
+txn_id,flag,qty_unmatched,proceeds_unmatched
+t2,insufficient_lots,30.00000000,360.000000

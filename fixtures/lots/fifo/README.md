@@ -11,5 +11,6 @@ Run them with `make golden`. A golden file changes only with a reason in its cas
   a buy's includes fees and a sell's is after fees, so `fees` is never applied again.
 - `seq` orders transactions within a trade date. File order has no meaning.
 - When a sell exceeds the shares held, the matched lots get net proceeds x matched / sold. The rest
-  is not booked, and the unmatched quantity is flagged `insufficient_lots`.
+  is not booked: an `insufficient_lots` flag keeps the unmatched quantity and `proceeds_unmatched`, its
+  share of the net proceeds (checked since #196).
 - `term` is `short` or `long`; `status` is `open` or `closed`.
