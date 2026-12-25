@@ -100,7 +100,7 @@ def _check_together(
     if realized and posted and (realized.end < min(posted) or realized.start > max(posted)):
         raise ImportFileError("realized.csv and the transactions have no dates in common.")
     if not positions.has_total:
-        raise ImportFileError("positions.csv has no total line, so it may be cut off.")
+        raise ImportFileError("positions.csv doesn't end with a total line, so it may be cut off.")
     print("\nCheck that all files are of the same account.")
     if not posted or positions.day > max(posted):
         print("Check that the transactions go up to the day of positions.csv.")

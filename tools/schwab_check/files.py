@@ -7,6 +7,7 @@ can't be read is kept apart, never skipped.
 
 import csv
 import re
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -110,7 +111,7 @@ class PositionsFile:
     account: str | None = field(repr=False)  # None without a title line
     day: date
     holdings: list[Holding]
-    has_total: bool  # The last line. Without it, the file may be cut off
+    has_total: bool  # With no holding below it. If not, the file may be cut off
     unread: list[Line] = field(repr=False)
 
 
@@ -169,25 +170,32 @@ def read_positions(data: bytes) -> PositionsFile:
         day = snapshot
     if not day:
         raise ImportFileError(f"The file has no date: no title line and no column {SNAPSHOT}.")
-    holdings, unread, totals = [], [], 0
+    holdings, unread, has_total = [], [], False
+    others: Counter[str] = Counter()
     for line in lines:
         cells = line.cells
         try:
             if len(cells) != len(headings) or not cells[symbol]:
                 raise NeedsReviewError("columns")
             if cells[symbol] in CASH | TOTALS:
-                totals += cells[symbol] in TOTALS
+                others[cells[symbol]] += 1
+                has_total |= cells[symbol] in TOTALS
                 continue
+            has_total = False
             held = _needed(quantity(_value(cells[qty])))
             holdings.append(Holding(line.number, cells[symbol], held, money(_value(cells[cost]))))
         except NeedsReviewError:
             unread.append(line)
-    if totals > 1:  # An export of all accounts has one for each
+            has_total = False
+    # Without a title, only this shows it: an export of all accounts has these lines for each
+    if account is None and (
+        sum(others[name] for name in TOTALS) > 1 or max(others.values(), default=0) > 1
+    ):
         raise ImportFileError(
-            "The file has more than one total line, so it may be of several accounts. "
+            "The file repeats its cash or total line, so it may be of several accounts. "
             "Export one account."
         )
-    return PositionsFile(account, day, holdings, totals == 1, unread)
+    return PositionsFile(account, day, holdings, has_total, unread)
 
 
 def _open_positions(

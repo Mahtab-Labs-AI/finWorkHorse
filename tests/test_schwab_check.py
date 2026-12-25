@@ -306,12 +306,32 @@ def test_a_title_and_a_snapshot_date_must_agree() -> None:
         read_positions(title + untitled(days=["2026-12-03"] * 2))
 
 
-@pytest.mark.parametrize("second", ["Account Total", "Positions Total"])
-def test_more_than_one_total_line_is_refused(second: str) -> None:
-    rows = (HELD, TOTAL, HELD, [second, *TOTAL[1:]])
-    for data in (positions(*rows), untitled(*rows)):
-        with pytest.raises(ImportFileError, match="more than one total line"):
-            read_positions(data)
+CASH = ["Cash & Cash Investments", "--", "--", "--", ""]
+GRAND_TOTAL = ["Positions Total", *TOTAL[1:]]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        (HELD, TOTAL, HELD, TOTAL),
+        (HELD, TOTAL, HELD, GRAND_TOTAL),
+        (HELD, CASH, HELD, CASH, TOTAL),  # Only one total, for all of them
+    ],
+)
+def test_an_untitled_file_of_several_accounts_is_refused(rows: tuple[list[str], ...]) -> None:
+    with pytest.raises(ImportFileError, match="several accounts"):
+        read_positions(untitled(*rows))
+
+
+def test_a_file_with_the_title_of_one_account_can_have_two_total_lines() -> None:
+    assert read_positions(positions(HELD, GRAND_TOTAL, TOTAL)).has_total
+
+
+@pytest.mark.parametrize("last", [HELD, ["GUMX", "", "--", "", ""]])
+def test_a_file_that_goes_on_after_its_total_line_may_be_cut_off(last: list[str]) -> None:
+    for data in (positions(HELD, TOTAL, last), untitled(HELD, TOTAL, last)):
+        assert not read_positions(data).has_total
+    assert read_positions(untitled(HELD, TOTAL, CASH)).has_total
 
 
 # The folder
@@ -575,7 +595,7 @@ def test_a_positions_file_without_a_total_may_be_cut_off(
     (folder / "positions.csv").write_bytes(positions(HELD))
     code, out = run(capsys, "columns", str(folder))
     assert (code, out.count("Layout: known")) == (2, 3)
-    assert "positions.csv has no total line, so it may be cut off." in out
+    assert "positions.csv doesn't end with a total line, so it may be cut off." in out
 
 
 @pytest.mark.parametrize(

@@ -38,10 +38,10 @@ The title gives the account and the date. Without it:
 | **Layout** | The first line with text must be the headings, with Symbol, quantity and Cost Basis exactly once each |
 | **Date** | A column "Snapshot Date" (YYYY-MM-DD) is needed. Every holding must have the same date, or the file is refused. If a file has a title too, both dates must agree. A file with neither is refused |
 | **Account** | Nothing in the file shows it, so the program always prints "Check that all files are of the same account" |
-| **All accounts** | An export of all accounts has one block per account, each with its own total line. So a file with more than one total line is refused |
+| **All accounts** | An export of all accounts has one block per account, each with its own total line. So a file with more than one total line, or with the same cash line twice, is refused |
 | **Older than the transactions** | Refused, as today |
 | **Newer than the transactions** | The program can't tell whether transactions are missing or there were none. It prints "Check that the transactions go up to the day of positions.csv", without any date |
-| **Total line missing** | Refused, as today, because the file may be cut off |
+| **Total line missing** | Refused, as today, because the file may be cut off. The same goes for a file with holdings below its total line, with or without a title |
 
 ### Column mapping
 
