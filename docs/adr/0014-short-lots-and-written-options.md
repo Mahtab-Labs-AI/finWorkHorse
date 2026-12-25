@@ -31,7 +31,7 @@ The two forms give the same unrealized P&L. If the 100 shares are now worth 4,50
 - Engine: proceeds − cost to close = 4,999.00 − 4,500.00 = 499.00
 - Stored: market value − cost = −4,500.00 − (−4,999.00) = 499.00
 
-**Fees can exceed a tiny premium.** A put sold for 1.00 with a 1.30 fee has opening proceeds of −0.30. This is valid, and migration 0009 allows it. Its stored cost is +0.30, and if it expires, the loss is 0.30. Never clamp it to zero, and never require `lot_closures.proceeds` to be positive. When a short lot's opening proceeds are zero or negative, its % return is null with a flag.
+**Fees can exceed a tiny premium.** A put sold for 1.00 with a 1.30 fee has opening proceeds of −0.30. This is valid, and migration 0009 allows it. Its stored cost is +0.30, and if it expires, the loss is 0.30. Never clamp it to zero, and never require `lot_closures.proceeds` to be positive. When a short lot's opening proceeds are negative, its % return is null with a flag. So is that of any lot, long or short, with no remaining cost, because the formula would divide by zero: shares received at no cost, or an open remainder whose cost has rounded to zero.
 
 `side` isn't `term`. The API's `term` is also `short` or `long`, but it means the holding period.
 
@@ -46,7 +46,7 @@ Realized P&L = the lot's share of its opening proceeds − the cost to close, fe
 - Buying to close more than the open short quantity mirrors an oversell: the matched share is booked, and the rest is flagged and not booked.
 - A split multiplies a short lot's quantity and leaves its opening proceeds unchanged, like a long lot's cost.
 - Dividends owed on a short are negative income, and borrow charges are fees ([analytics-methodology.md](../analytics-methodology.md)). Neither changes the lot. A return of capital on a short is flagged for review.
-- Any later change to the rounding rules in ADR-0010 section 5 applies to both sides.
+- **The rounding rules in ADR-0010 section 5 apply to both sides, and so do later changes to them.** Its cost cap (added in #59) compares sizes and ignores the sign: a partial close takes its share of the opening proceeds, or what is left if that is smaller in size. A plain `min()` is wrong when the opening proceeds are negative: in OP13 the first close would take all of −0.30 instead of −0.10.
 
 **`lot_closures`** (created in #185) has the quantity signed like its lot. `proceeds` and `cost` mean the same on both sides, money received and money paid, and are not negated for a short lot. Realized P&L is `proceeds − cost`, less any carried premium (section 3). What was opened equals what is left plus the closures: their `cost` for a long lot, their `proceeds` for a short one.
 
@@ -139,6 +139,7 @@ All amounts are USD, with a multiplier of 100. Every case becomes a golden file,
 | OP10 | Assigned put without a matching stock row | 199.35 in | | Option closes with null P&L, flagged |
 | OP11 | Write 3 puts for 598.05, strike 50.00; assigned as 1 + 2 contracts, one purchase of 300 shares | 598.05 in | 15,000.00 paid for shares | One lot of 300 shares, cost **14,401.95** |
 | OP12 | The put from OP07, strike 50.00, assigned | 0.30 out | 5,000.00 paid for shares | 100 shares cost **5,000.30** |
+| OP13 | Write 3 puts at 0.01, fee 3.30 in total; buy them back one at a time at 0.01, no fee | 0.30 out | 1.00 out, three times | Each closure: proceeds **−0.10**, P&L **−1.10**. Left after each: −0.20, −0.10, 0 |
 
 **Why OP02 matters.** If the assigned shares are later sold for 4,900.00, the cash is 199.35 − 5,000.00 + 4,900.00 = **+99.35**, and the lot says 4,900.00 − 4,800.65 = 99.35. With the stock lot at the strike and zero option P&L, the app would show a loss of 100.00.
 

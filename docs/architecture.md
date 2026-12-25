@@ -233,7 +233,7 @@ These apply to API responses. Money, prices, quantities and ratios are JSON stri
 | Quantity | Shares, contracts for options (never times 100), or face value in dollars for bonds. Negative for a short lot. On a transaction, positive adds to the position and negative removes from it |
 | Price | Per share, also for an option premium, and per dollar of face value for a bond ([Bonds](data-model.md#bonds)). Dollars = quantity × price × multiplier |
 | Lot cost and market value | Negative for a short lot, like its quantity |
-| Unrealized P&L | Market value − remaining cost, for long and short lots. The % return divides by the absolute remaining cost. It is null with a flag for a short lot whose fees were at least the premium or sale price ([ADR-0014](adr/0014-short-lots-and-written-options.md)) |
+| Unrealized P&L | Market value − remaining cost, for long and short lots. The % return divides by the absolute remaining cost. It is null with a flag when the remaining cost is zero, for a long or short lot, and for a short lot whose fees were more than the premium or sale price ([ADR-0014](adr/0014-short-lots-and-written-options.md)) |
 | Transaction `amount` | Effect on cash, net of fees: a purchase is negative, a sale positive, and zero when no cash moves |
 | Transaction `fees` | A positive cost, already inside `amount` |
 | Ratio | Signed fraction: `0.05` is 5% |
