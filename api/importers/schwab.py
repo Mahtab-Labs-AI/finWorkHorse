@@ -16,6 +16,7 @@ from api.importers.reader import (
     ImportFileError,
     Line,
     NeedsReviewError,
+    check_amount,
     money,
     quantity,
     read_lines,
@@ -164,6 +165,7 @@ def _trade(row: _Row, kind: TransactionType) -> ImportedTransaction:
     if row.qty <= 0 or row.price < 0 or fees < 0 or not fits:
         raise NeedsReviewError("sign")
     qty = row.qty if kind == "buy" else -row.qty
+    check_amount(before_fees, qty, row.price)
     return _make(row, kind, symbol, qty=qty, price=row.price, amount=row.amount, fees=fees)
 
 

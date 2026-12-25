@@ -124,7 +124,7 @@ MVP = must ship first; v1 = next release; v2 = later.
 | FR-41 | Engagement | Weekly email digest; mobile read-only view | v1 |
 | FR-42 | Scenarios | "SPY −10%" beta shock and historical replays (2020, 2022) | v1 |
 | FR-43 | Cash | Account cash as a holding: included in totals, allocation and returns, with a running balance per account | MVP |
-| FR-44 | Import | Amount-first import: the broker's amount field is the source of truth; differences vs qty × price are flagged | MVP |
+| FR-44 | Import | Amount-first import: the broker's amount field is the source of truth; a trade more than $0.01 off qty × price and fees waits for the user's review | MVP |
 | FR-45 | Data health | Data-health page: stale prices, missing marks or rates, unclassified tickers, failed syncs, each with a fix action; missing data never crashes a page | MVP |
 | FR-46 | Market data | Market calendar in price sync: weekends, holidays, early closes | MVP |
 | FR-47 | Corporate actions | Delisted and renamed securities: history kept, new activity still allowed, final value handled | MVP |

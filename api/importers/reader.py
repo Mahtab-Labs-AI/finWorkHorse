@@ -1,16 +1,18 @@
 """Reading a broker's CSV: its text, dates and numbers. Nothing here belongs to one broker."""
 
 import csv
+import decimal
 import io
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from api.importers.rows import Reason
 
 MAX_BYTES = 10 * 1024 * 1024
+CENT = Decimal("0.01")
 _DATE = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
 _NUMBER = re.compile(r"(-?)\$?((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?)")
 
@@ -88,3 +90,17 @@ def money(text: str) -> Decimal | None:
 def quantity(text: str) -> Decimal | None:
     """A quantity or a price."""
     return number(text, whole=12, places=8)
+
+
+def check_amount(
+    before_fees: Decimal, qty: Decimal, price: Decimal, multiplier: Decimal = Decimal(1)
+) -> None:
+    """Send a trade to review if the broker's amount is more than a cent off (FR-44).
+
+    `before_fees` is amount + fees, and it and `qty` have the stored signs. Brokers round the
+    product half-up (ADR-0010 section 5). The broker's amount is only checked, never replaced.
+    """
+    with decimal.localcontext(prec=60):  # Exact for any numbers the database can hold
+        expected = -(qty * price * multiplier).quantize(CENT, rounding=ROUND_HALF_UP)
+        if abs(before_fees - expected) > CENT:
+            raise NeedsReviewError("amount_mismatch")

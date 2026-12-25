@@ -71,6 +71,27 @@ def test_a_sign_that_contradicts_the_type_needs_review(row: list[str]) -> None:
     assert reasons(row) == ["sign"]
 
 
+@pytest.mark.parametrize(
+    "cells",
+    [
+        {"amount": "-$0.20"},
+        {"amount": "$0.00"},
+        {"amount": "-$2000.00"},
+        {"fees": "$1.00"},  # Left out of the amount
+        {"fees": "$1.00", "amount": "-$19.00"},  # Counted the wrong way
+        {"action": "Sell", "fees": "$1.00", "amount": "$21.00"},
+    ],
+)
+def test_an_amount_that_does_not_match_needs_review(cells: dict[str, str]) -> None:
+    assert reasons(changed(BUY, **cells)) == ["amount_mismatch"]
+
+
+@pytest.mark.parametrize("amount", ["-$20.01", "-$19.99"])
+def test_the_brokers_amount_is_kept(amount: str) -> None:
+    (item,) = read_schwab(file(changed(BUY, amount=amount))).transactions
+    assert f"{item.amount:f}" == amount.replace("$", "")
+
+
 @pytest.mark.parametrize("cells", [{"quantity": "1"}, {"price": "$1.00"}, {"fees": "$1.00"}])
 def test_a_cash_row_with_trade_values_needs_review(cells: dict[str, str]) -> None:
     assert reasons(changed(DIVIDEND, **cells)) == ["unexpected_value"]

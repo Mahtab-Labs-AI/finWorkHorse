@@ -12,7 +12,7 @@ from api.importers.schwab import read_schwab
 from api.schemas.activity import TransactionType
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "imports" / "schwab"
-CASES = [f"S{n:02d}" for n in range(1, 9)]
+CASES = [f"S{n:02d}" for n in range(1, 10)]
 
 
 def parse(case: str) -> ParsedFile:
