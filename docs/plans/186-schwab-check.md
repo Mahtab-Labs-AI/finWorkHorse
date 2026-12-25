@@ -3,6 +3,7 @@
 > Status: approved by the maintainer on 2026-12-25, with changes that are worked in below. **Only PR 1 may start.**
 > Copied here from plan mode when it was approved.
 > Four PRs, one at a time, each with its own issue: #205, #208, #206, #207. #186 stays open.
+> **Holdings are compared first (2026-12-25).** [186-schwab-holdings.md](186-schwab-holdings.md) changes the order and part of the content. Where the two differ, that plan applies. PR 2 here (#206) is on hold.
 > **Changed on 2026-12-25:** PR 1 came to 993 lines, so the maintainer split it. `ours.py` has its own PR (1b, #208).
 
 ## Context

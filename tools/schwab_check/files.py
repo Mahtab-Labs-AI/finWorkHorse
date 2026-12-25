@@ -7,6 +7,7 @@ can't be read is kept apart, never skipped.
 
 import csv
 import re
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -36,10 +37,11 @@ REALIZED = (
 )
 OLD_COST = "Cost Basis"  # The name of "Cost Basis (CB)" until about 2020
 QUANTITIES = ("Qty (Quantity)", "Quantity")
+SNAPSHOT = "Snapshot Date"  # Of the holdings, in a file without a title line
 # Only to name the headings that `columns` shows. The file may have others.
 POSITIONS = {
     *("Symbol", "Description", *QUANTITIES, "Price", "Cost Basis", "Security Type", "Ratings"),
-    *("Cost/Share", "Asset Type"),
+    *("Cost/Share", "Asset Type", SNAPSHOT),
     *("Mkt Val (Market Value)", "Market Value", "Reinvest?", "Reinvest Capital Gains?"),
     *("Price Chng % (Price Change %)", "Price Chng $ (Price Change $)"),
     *("Day Chng % (Day Change %)", "Day Chng $ (Day Change $)"),
@@ -106,10 +108,10 @@ class Holding:
 
 @dataclass(frozen=True, slots=True)
 class PositionsFile:
-    account: str = field(repr=False)
+    account: str | None = field(repr=False)  # None without a title line
     day: date
     holdings: list[Holding]
-    has_total: bool  # The last line. Without it, the file may be cut off
+    has_total: bool  # With no holding below it. If not, the file may be cut off
     unread: list[Line] = field(repr=False)
 
 
@@ -152,28 +154,77 @@ def read_realized(data: bytes) -> RealizedFile:
 
 def read_positions(data: bytes) -> PositionsFile:
     export = "Schwab positions export of one account"
-    title, headings, above = _open(data, _POSITIONS_TITLE, export)
+    account, day, headings, above = _open_positions(data, export)
     places = [
         [place for place, name in enumerate(headings) if name in names]
         for names in (("Symbol",), QUANTITIES, ("Cost Basis",))
     ]
-    if any(len(found) != 1 for found in places):
+    if any(len(found) != 1 for found in places) or headings.count(SNAPSHOT) > 1:
         raise ImportFileError(f"This is not a {export}: the column names are different.")
     [symbol], [qty], [cost] = places
+    lines = _lines(data, above, headings, export)
+    if SNAPSHOT in headings:
+        snapshot = _snapshot_day(lines, headings.index(SNAPSHOT), symbol, len(headings))
+        if day and day != snapshot:
+            raise ImportFileError("The date in the title line and the snapshot dates differ.")
+        day = snapshot
+    if not day:
+        raise ImportFileError(f"The file has no date: no title line and no column {SNAPSHOT}.")
     holdings, unread, has_total = [], [], False
-    for line in _lines(data, above, headings, export):
+    others: Counter[str] = Counter()
+    for line in lines:
         cells = line.cells
         try:
             if len(cells) != len(headings) or not cells[symbol]:
                 raise NeedsReviewError("columns")
             if cells[symbol] in CASH | TOTALS:
+                others[cells[symbol]] += 1
                 has_total |= cells[symbol] in TOTALS
                 continue
+            has_total = False
             held = _needed(quantity(_value(cells[qty])))
             holdings.append(Holding(line.number, cells[symbol], held, money(_value(cells[cost]))))
         except NeedsReviewError:
             unread.append(line)
-    return PositionsFile(title[1], _day(title[2]), holdings, has_total, unread)
+            has_total = False
+    # Without a title, only this shows it: an export of all accounts has these lines for each
+    if account is None and (
+        sum(others[name] for name in TOTALS) > 1 or max(others.values(), default=0) > 1
+    ):
+        raise ImportFileError(
+            "The file repeats its cash or total line, so it may be of several accounts. "
+            "Export one account."
+        )
+    return PositionsFile(account, day, holdings, has_total, unread)
+
+
+def _open_positions(
+    data: bytes, export: str
+) -> tuple[str | None, date | None, tuple[str, ...], int]:
+    """The account and the date if there is a title line, then as _open."""
+    table = _BLANK_LINES.sub(b"", data)
+    headings = _cells(table.partition(b"\n")[0])
+    if "Symbol" in headings:
+        return None, None, headings, len(data) - len(table)
+    title, headings, above = _open(data, _POSITIONS_TITLE, export)
+    return title[1], _day(title[2]), headings, above
+
+
+def _snapshot_day(lines: Sequence[Line], place: int, symbol: int, width: int) -> date:
+    """The one date of all lines. Only cash and total lines can lack it."""
+    days = {
+        _value(line.cells[place])
+        for line in lines
+        if len(line.cells) == width
+        and (_value(line.cells[place]) or line.cells[symbol] not in CASH | TOTALS)
+    }
+    try:
+        [day] = days
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
+            raise ValueError
+        return date.fromisoformat(day)
+    except ValueError:
+        raise ImportFileError("The snapshot dates are missing, unreadable or not equal.") from None
 
 
 def known_headings(data: bytes, known: Sequence[str] | set[str]) -> list[str | None]:

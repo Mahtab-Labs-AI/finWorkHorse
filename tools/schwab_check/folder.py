@@ -15,7 +15,7 @@ UNUSABLE = "A file in the folder can't be used. See the guide."
 @dataclass(frozen=True, slots=True)
 class Exports:
     transactions: list[bytes] = field(repr=False)
-    realized: bytes = field(repr=False)
+    realized: bytes | None = field(repr=False)
     positions: bytes = field(repr=False)
     average_cost: bytes = field(repr=False)  # Empty without a list
 
@@ -46,10 +46,10 @@ def read_folder(name: str) -> Exports:
             )
     if not transactions:
         raise ImportFileError("The folder has no transactions.csv.")
-    average_cost = folder / "average_cost.txt"
+    realized, average_cost = folder / "realized.csv", folder / "average_cost.txt"
     return Exports(
         transactions=[_read(path) for _, path in sorted(transactions.items())],
-        realized=_read(folder / "realized.csv"),
+        realized=_read(realized) if realized.exists(follow_symlinks=False) else None,
         positions=_read(folder / "positions.csv"),
         average_cost=_read(average_cost) if average_cost.exists(follow_symlinks=False) else b"",
     )
