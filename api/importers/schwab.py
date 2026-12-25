@@ -1,0 +1,273 @@
+"""Schwab's transactions export (FR-01, #181), checked against a real export of 1,200 rows.
+
+An action that wasn't in that export goes to review instead of being guessed: options, reinvested
+dividends and bank transfers among them.
+"""
+
+import re
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
+from datetime import date
+from decimal import Decimal
+from itertools import groupby, pairwise
+
+from api.importers.reader import (
+    ImportFileError,
+    Line,
+    NeedsReviewError,
+    money,
+    quantity,
+    read_lines,
+    us_date,
+)
+from api.importers.rows import ImportedTransaction, ParsedFile, Reason, ReviewRow
+from api.schemas.activity import TransactionType
+
+COLUMNS = (
+    "Date",
+    "Action",
+    "Symbol",
+    "Description",
+    "Quantity",
+    "Price",
+    "Fees & Comm",
+    "Amount",
+)
+TRADES: dict[str, TransactionType] = {"Buy": "buy", "Sell": "sell"}
+# The type decides which part of the return a row belongs to, never its sign
+# (docs/analytics-methodology.md), so a correction has the type of what it corrects.
+CASH: dict[str, TransactionType] = {
+    "Qualified Dividend": "dividend",
+    "Cash Dividend": "dividend",
+    "Non-Qualified Div": "dividend",
+    "Special Qual Div": "dividend",
+    "Return Of Capital": "return_of_capital",
+    "Bank Interest": "interest",
+    "Bond Interest": "interest",
+    "Interest Adj": "interest",
+    "ADR Mgmt Fee": "fee",
+}
+JOURNAL = "Journal"  # Cash moved to or from another account
+WITHOUT_SYMBOL = {"Bank Interest"}
+# The action of the new shares' row, and of the old shares' row right below it.
+SPLITS = {"Reverse Split": "Reverse Split", "Stock Split": "Stock Split Adj"}
+REVIEW: dict[str, Reason] = {
+    **dict.fromkeys(("Buy to Open", "Sell to Open", "Buy to Close", "Sell to Close"), "option"),
+    **dict.fromkeys(("Expired", "Assigned", "Exchange or Exercise"), "option"),
+    **dict.fromkeys(("Reorganized Issue", "Mandatory Reorg Exc"), "corporate_action"),
+    **dict.fromkeys(("Stock Merger", "Spin-off", "Cash In Lieu"), "corporate_action"),
+    **dict.fromkeys(("Reverse Split", "Stock Split", "Stock Split Adj"), "split"),
+}
+ZERO = Decimal(0)
+
+
+@dataclass(frozen=True, slots=True)
+class _Row:
+    line: int
+    trade_date: date
+    posted_date: date
+    action: str
+    symbol: str
+    description: str
+    qty: Decimal | None
+    price: Decimal | None
+    fees: Decimal | None
+    amount: Decimal | None
+
+
+def read_schwab(data: bytes) -> ParsedFile:
+    lines = read_lines(data, COLUMNS, "Schwab transactions export")
+    _require_newest_first(lines)
+    transactions: list[ImportedTransaction] = []
+    review: list[ReviewRow] = []
+    for _, group in groupby(lines, key=_split_day):
+        rows = list(group)
+        if splits := _splits(rows):
+            transactions += splits
+            continue
+        for line in rows:
+            try:
+                transactions.append(_transaction(line))
+            except NeedsReviewError as error:
+                review.append(ReviewRow(line.number, error.reason, line.cells))
+    return ParsedFile(list(_in_order(transactions)), review)
+
+
+def _require_newest_first(lines: list[Line]) -> None:
+    """The order within a day comes from the file, so a file that was sorted again can't be used."""
+    posted = []
+    for line in lines:
+        try:
+            posted.append(us_date(line.cells[0].partition(" as of ")[0]))
+        except NeedsReviewError:
+            continue  # The row goes to review
+    if any(earlier < later for earlier, later in pairwise(posted)):
+        raise ImportFileError("The rows must be newest first, as Schwab exports them.")
+
+
+def _in_order(newest_first: list[ImportedTransaction]) -> Iterator[ImportedTransaction]:
+    """Oldest first, numbered within each trade date (ADR-0010 section 6).
+
+    A split takes effect before the market opens, so it comes before that day's trades.
+    """
+    count: Counter[date] = Counter()
+    for item in sorted(
+        reversed(newest_first), key=lambda item: (item.trade_date, item.type != "split")
+    ):
+        count[item.trade_date] += 1
+        yield replace(item, seq=count[item.trade_date])
+
+
+def _read(line: Line) -> _Row:
+    if len(line.cells) != len(COLUMNS):
+        raise NeedsReviewError("columns")
+    dates, action, symbol, description, qty, price, fees, amount = line.cells
+    posted, as_of, effective = dates.partition(" as of ")
+    posted_date = us_date(posted)
+    trade_date = us_date(effective) if as_of else posted_date
+    if trade_date > posted_date:
+        raise NeedsReviewError("unreadable")
+    return _Row(
+        line=line.number,
+        trade_date=trade_date,
+        posted_date=posted_date,
+        action=action,
+        symbol=symbol,
+        description=description,
+        qty=quantity(qty),
+        price=quantity(price),
+        fees=money(fees),
+        amount=money(amount),
+    )
+
+
+def _transaction(line: Line) -> ImportedTransaction:
+    if len(line.cells) == len(COLUMNS) and (reason := REVIEW.get(line.cells[1])):
+        raise NeedsReviewError(reason)
+    row = _read(line)
+    if row.action in TRADES:
+        return _trade(row, TRADES[row.action])
+    if row.action in CASH or row.action == JOURNAL:
+        return _cash(row)
+    raise NeedsReviewError("unknown_action")
+
+
+def _trade(row: _Row, kind: TransactionType) -> ImportedTransaction:
+    symbol = _ticker(row.symbol)
+    if row.qty is None or row.price is None or row.amount is None:
+        raise NeedsReviewError("missing")
+    fees = row.fees or ZERO
+    # Before fees, buying never brings cash in and selling never costs any.
+    before_fees = row.amount + fees
+    fits = before_fees <= 0 if kind == "buy" else before_fees >= 0
+    if row.qty <= 0 or row.price < 0 or fees < 0 or not fits:
+        raise NeedsReviewError("sign")
+    qty = row.qty if kind == "buy" else -row.qty
+    return _make(row, kind, symbol, qty=qty, price=row.price, amount=row.amount, fees=fees)
+
+
+def _cash(row: _Row) -> ImportedTransaction:
+    if row.qty is not None or row.price is not None or row.fees is not None:
+        raise NeedsReviewError("unexpected_value")
+    if row.amount is None:
+        raise NeedsReviewError("missing")
+    if row.action == JOURNAL:
+        if row.symbol:
+            raise NeedsReviewError("unexpected_value")
+        if not row.amount:
+            raise NeedsReviewError("sign")
+        return _make(row, "deposit" if row.amount > 0 else "withdrawal", None, amount=row.amount)
+    if row.action == "Bank Interest" and row.amount < 0:
+        raise NeedsReviewError("sign")  # A charge would be a fee, a reversal would be interest
+    symbol = None if row.action in WITHOUT_SYMBOL and not row.symbol else _ticker(row.symbol)
+    return _make(row, CASH[row.action], symbol, amount=row.amount)
+
+
+def _split_day(line: Line) -> str | None:
+    """The date of a split's row, which groups neighbouring rows. None for any other row."""
+    is_split = len(line.cells) > 1 and REVIEW.get(line.cells[1]) == "split"
+    return line.cells[0] if is_split else None
+
+
+def _splits(rows: list[Line]) -> list[ImportedTransaction]:
+    """The splits of one day, or none of them if any row is left over: then no pair is certain."""
+    if _split_day(rows[0]) is None or len(rows) % 2:
+        return []
+    pairs = [_split(new, old) for new, old in zip(rows[::2], rows[1::2], strict=True)]
+    found = [pair for pair in pairs if pair]
+    return found if len(found) == len(pairs) else []
+
+
+def _same_name(new: str, old: str) -> bool:
+    """The old shares' name is cut short, then has the split's text right behind it:
+    ELM GOLD FUXXXREVERSE SPLIT is ELM GOLD FUND. The new name may have more words."""
+    name, marker, _ = re.sub(r"XXXREVERSE SPLIT|FORWARD SPLIT", "\n", old).partition("\n")
+    words = iter(new.split())
+    return bool(marker and name.split()) and all(
+        any(word.startswith(part) for word in words) for part in name.split()
+    )
+
+
+def _split(new_line: Line, old_line: Line) -> ImportedTransaction | None:
+    """The split in two rows, or None if they aren't clearly one.
+
+    Schwab adds the new shares under the ticker, and right below removes the old ones under a
+    nine-character security number. The transaction's quantity is the net change.
+    """
+    if new_line.cells[1] not in SPLITS:
+        return None
+    try:
+        new, old = _read(new_line), _read(old_line)
+        symbol = _ticker(new.symbol)
+    except NeedsReviewError:
+        return None
+    values = (new.price, new.fees, new.amount, old.price, old.fees, old.amount)
+    if (
+        old.action != SPLITS[new.action]
+        or (old.trade_date, old.posted_date) != (new.trade_date, new.posted_date)
+        or not re.fullmatch(r"[0-9A-Z]{8}[0-9]", old.symbol)
+        or not _same_name(new.description, old.description)
+        or any(value is not None for value in values)
+        or new.qty is None
+        or old.qty is None
+        or not old.qty < 0 < new.qty
+        or (new.qty < -old.qty) != (new.action == "Reverse Split")
+    ):
+        return None
+    made = _make(new, "split", symbol, qty=new.qty + old.qty, amount=ZERO)
+    return replace(made, lines=(new.line, old.line))
+
+
+def _ticker(symbol: str) -> str:
+    """AAPL as it is, and BRK/B as BRK.B, the spelling that security_for_ticker takes."""
+    if not symbol:
+        raise NeedsReviewError("missing")
+    if not re.fullmatch(r"[A-Z]{1,5}(/[A-Z])?", symbol):
+        raise NeedsReviewError("symbol")
+    return symbol.replace("/", ".")
+
+
+def _make(
+    row: _Row,
+    kind: TransactionType,
+    symbol: str | None,
+    *,
+    amount: Decimal,
+    qty: Decimal | None = None,
+    price: Decimal | None = None,
+    fees: Decimal = ZERO,
+) -> ImportedTransaction:
+    return ImportedTransaction(
+        lines=(row.line,),
+        type=kind,
+        trade_date=row.trade_date,
+        posted_date=row.posted_date,
+        seq=0,  # Set by _in_order
+        symbol=symbol,
+        description=row.description,
+        qty=qty,
+        price=price,
+        amount=amount,
+        fees=fees,
+    )

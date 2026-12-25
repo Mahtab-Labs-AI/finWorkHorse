@@ -1,0 +1,4 @@
+lines,trade_date,seq,posted_date,type,symbol,qty,price,amount,fees
+4,2026-08-03,1,2026-08-03,buy,ALDX,5,10.00,-50.00,0
+3,2026-08-03,2,2026-08-03,sell,ALDX,-5,11.00,55.00,0
+2,2026-08-03,3,2026-08-03,buy,ALDX,5,12.00,-60.00,0
