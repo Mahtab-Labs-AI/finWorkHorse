@@ -11,6 +11,7 @@ from api.importers.schwab import COLUMNS, LAYOUT, read_schwab
 
 SAME: dict[str, str | None] = {column: column for column in COLUMNS}
 RENAMED = {**SAME, "Amount": "Net Amount"}
+WITHOUT = {column: name for column, name in SAME.items() if column != "Description"}
 SECRET = "SECRET12345678"
 BUY = ["03/02/2026", "Buy", "ALDX", "ALDER EXAMPLE INC", "2", "$10.00", "", "-$20.00"]
 BAD = [*BUY[:7], "-$25.00"]
@@ -47,7 +48,7 @@ def test_a_suggestion_ignores_case_spaces_and_punctuation() -> None:
         ([*renamed(fees="Fees"), "Commission"], ("Fees & Comm",)),  # Two could match
         ([*COLUMNS, "Price"], ("Price",)),  # Twice in the file
         (renamed(amount="Mystery"), ("Amount",)),
-        (renamed(description="Mystery"), ()),  # It may be missing
+        (renamed(description="Mystery"), ("Description",)),  # The user must say so
     ],
 )
 def test_nothing_is_guessed(headings: list[str], missing: tuple[str, ...]) -> None:
@@ -72,6 +73,7 @@ def test_no_name_is_suggested_for_two_columns() -> None:
         (renamed(amount=""), {**SAME, "Amount": ""}, "Amount is missing"),
         (renamed(amount="Net"), {**SAME, "Amount": None}, "Amount is missing"),
         (renamed(amount=SECRET), {**SAME, "Amount": SECRET}, "personal details"),
+        (renamed(description="Text"), WITHOUT, "Say which column is Description"),
         ([*COLUMNS, "Venue"], {**SAME, "Venue": "Venue"}, "field that doesn't exist"),
     ],
 )
@@ -105,10 +107,62 @@ def test_the_trades_must_prove_a_renamed_number_column(
     assert len(read([*COLUMNS, "Venue"], *([*row, ""] for row in rows)).review) == failed
 
 
-def test_a_bond_does_not_count_against_the_mapping() -> None:
-    bond = [*BUY[:2], "000000AA1", *BUY[3:]]
-    parsed = read(renamed(amount="Net Amount"), BUY, bond, bond, columns=RENAMED)
-    assert [row.reason for row in parsed.review] == ["symbol", "symbol"]
+BOND = [*BUY[:2], "000000AA1", *BUY[3:5], "$98.50", "", "-$1.97"]
+
+
+@pytest.mark.parametrize(
+    ("row", "reason"),
+    [
+        (BOND, "symbol"),
+        ([*BUY[:2], "", *BUY[3:]], "missing"),
+        (["03/02/2026 as of 03/03/2026", *BUY[1:]], "unreadable"),
+    ],
+)
+def test_only_the_numbers_count_against_the_mapping(row: list[str], reason: str) -> None:
+    parsed = read(renamed(amount="Net Amount"), BUY, row, row, columns=RENAMED)
+    assert [row.reason for row in parsed.review] == [reason, reason]
+
+
+def test_trades_that_cannot_be_checked_are_not_called_no_trades() -> None:
+    with pytest.raises(MappingError, match="column for Symbol"):
+        read(renamed(amount="Net Amount"), BOND, columns=RENAMED)
+
+
+def test_a_file_without_fees_can_be_proven() -> None:
+    columns = {**SAME, "Fees & Comm": "Fees"}
+    cent_off = [*BUY[:7], "-$20.01"]  # A fee in another column would look like this
+    parsed = read(renamed(fees="Fees"), BUY, BUY, BUY, cent_off, columns=columns)
+    assert [row.reason for row in parsed.review] == ["amount_mismatch"]
+
+
+@pytest.mark.parametrize("headings", [[*COLUMNS, "Description"], renamed(description="Text")])
+def test_a_file_without_one_clear_description_is_read(headings: list[str]) -> None:
+    row = [*BUY, "x"][: len(headings)]
+    assert suggest(LAYOUT, headings).missing == ("Description",)
+    (item,) = read(headings, row, columns={**SAME, "Description": None}).transactions
+    assert item.description == ""
+
+
+def test_a_trade_date_is_not_suggested_as_the_posted_date() -> None:
+    headings = [*renamed(date="Trade Date"), "Posted Date"]
+    assert suggest(LAYOUT, headings).suggested["Date"] == "Posted Date"
+    rows = [["07/02/2026", *BUY[1:], "07/07/2026"], ["07/06/2026", *BUY[1:], "07/06/2026"]]
+    assert read(headings, *rows, columns={**SAME, "Date": "Posted Date"}).transactions
+    with pytest.raises(MappingError, match="column for Date"):
+        read(headings, *rows, columns={**SAME, "Date": "Trade Date"})
+
+
+def test_a_split_row_of_the_wrong_length_keeps_its_day_in_review() -> None:
+    def split(symbol: str, name: str, qty: str) -> list[str]:
+        return ["03/02/2026", "Reverse Split", symbol, name, qty, "", "", "", ""]
+
+    alder = [split("ALDX", "ALDER INC", "3"), split("000000AA1", "ALDER XXXREVERSE SPLIT", "-30")]
+    birch = [split("BIRX", "BIRCH INC", "3"), split("000000BB2", "BIRCH XXXREVERSE SPLIT", "-30")]
+    headings = [*COLUMNS, "Venue"]
+    assert len(read(headings, *alder, *birch).transactions) == 2
+    parsed = read(headings, *alder, birch[0][:-1], birch[1])
+    assert not parsed.transactions
+    assert [row.reason for row in parsed.review] == ["split", "split", "columns", "split"]
 
 
 def test_a_sell_with_fees_above_its_amount_needs_review() -> None:

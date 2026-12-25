@@ -109,7 +109,12 @@ def quantity(text: str) -> Decimal | None:
 
 
 def check_amount(
-    before_fees: Decimal, qty: Decimal, price: Decimal, multiplier: Decimal = Decimal(1)
+    before_fees: Decimal,
+    qty: Decimal,
+    price: Decimal,
+    multiplier: Decimal = Decimal(1),
+    *,
+    tolerance: Decimal = CENT,
 ) -> None:
     """Send a trade to review if the broker's amount is more than a cent off (FR-44).
 
@@ -118,5 +123,5 @@ def check_amount(
     """
     with decimal.localcontext(prec=60):  # Exact for any numbers the database can hold
         expected = -(qty * price * multiplier).quantize(CENT, rounding=ROUND_HALF_UP)
-        if abs(before_fees - expected) > CENT:
+        if abs(before_fees - expected) > tolerance:
             raise NeedsReviewError("amount_mismatch")

@@ -18,3 +18,4 @@ row, amount or company comes from a real account. A golden file changes only wit
 | M06 | Quantity and Price matched the wrong way round. Every row passes quantity x price |
 | M07 | Fees and Amount matched the wrong way round, in a file with only sells |
 | M08 | A short file with a renamed Amount: one bad trade goes to review, and the other three are read |
+| M13 | Fees & Comm matched to an empty column, while each sell has a fee of one cent |

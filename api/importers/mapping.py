@@ -45,7 +45,8 @@ class Question:
 
     headings: tuple[str, ...] = field(repr=False)
     suggested: dict[str, str] = field(repr=False)  # Our column -> the file's column
-    missing: tuple[str, ...]  # Our columns that are needed and have no suggestion
+    # Our columns without a suggestion. The user may answer None only for the optional one
+    missing: tuple[str, ...]
 
 
 class MappingNeededError(ImportFileError):
@@ -83,15 +84,15 @@ def suggest(layout: KnownLayout, headings: Sequence[str]) -> Question:
             fits = [column] if column in usable else []
         if len(fits) == 1:
             suggested[column] = fits[0]
-    missing = [name for name in layout.columns if name not in {*suggested, layout.optional}]
-    return Question(tuple(headings), suggested, tuple(missing))
+    missing = tuple(name for name in layout.columns if name not in suggested)
+    return Question(tuple(headings), suggested, missing)
 
 
 def map_columns(
     layout: KnownLayout, headings: Sequence[str], lines: list[Line], mapping: ColumnMap | None
 ) -> list[Line]:
-    """The rows in the known layout. A row of the wrong length gets one empty cell, so that the
-    bank's code sends it to review."""
+    """The rows in the known layout. A row of the wrong length keeps one: it is still seen as part
+    of its day, and the bank's code sends it to review."""
     if sum(map(bool, headings)) < len(layout.columns) - 1:
         raise ImportFileError(different_columns(layout.export))
     if mapping is None or mapping.fingerprint != fingerprint(headings):
@@ -101,12 +102,10 @@ def map_columns(
     sources = [mapping.columns.get(column) for column in layout.columns]
     mapped = []
     for line in lines:
-        cells = line.cells
-        if len(cells) != len(headings):
-            mapped.append(Line(line.number, ("",), cells))
-            continue
-        row = tuple(cells[places[name]] if name else "" for name in sources)
-        mapped.append(Line(line.number, row, cells))
+        cells = dict(enumerate(line.cells))
+        row = tuple(cells.get(places[name], "") if name else "" for name in sources)
+        wrong_length = ("",) if len(cells) != len(headings) else ()
+        mapped.append(Line(line.number, row + wrong_length, line.cells))
     return mapped
 
 
@@ -114,12 +113,18 @@ def renames_numbers(layout: KnownLayout, mapping: ColumnMap) -> bool:
     return any(mapping.columns[column] != column for column in layout.numbers)
 
 
-def require_proof(passed: int, failed: int) -> None:
+def require_proof(passed: int, failed: int, unread: int) -> None:
     """Stop if the trades don't show that the renamed number columns are the right ones.
 
-    One bad trade doesn't stop a short file, if at least three others pass.
+    One bad trade doesn't stop a short file, if at least three others pass. `unread` trades have a
+    symbol that can't be read, such as a bond's, so they show nothing.
     """
     trades = passed + failed
+    if not trades and unread:
+        raise MappingError(
+            "No trade has a symbol that can be read, so the renamed columns can't be checked. "
+            "Check the column for Symbol."
+        )
     if not trades:
         raise MappingError(
             "The file has no trades to check the renamed columns with. Export a longer period."
@@ -139,9 +144,12 @@ def _check_columns(layout: KnownLayout, headings: Sequence[str], mapping: Column
     if not set(mapping.columns) <= set(layout.columns):
         raise MappingError("The mapping has a field that doesn't exist.")
     count = Counter(headings)
+    if layout.optional not in mapping.columns:
+        raise MappingError(f"Say which column is {layout.optional}, or that the file has none.")
     for column in layout.columns:
         name = mapping.columns.get(column)
-        if column in count and name != column:
+        unclear = column == layout.optional and count[column] > 1  # Then None is the only answer
+        if column in count and name != column and not (unclear and name is None):
             raise MappingError(f"{column} always means {column}, so it can't be changed.")
         if not name:
             if column != layout.optional:

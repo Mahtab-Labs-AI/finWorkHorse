@@ -130,6 +130,8 @@ The mapping code knows nothing about Schwab: each bank's code passes in its colu
 ## Part 1a: columns (#215, two PRs, starts now)
 
 > **Changed on 2026-12-25:** part 1a came to about 800 changed lines, so it is split, as "Verification" says. PR 1 matches columns and ignores new ones. PR 2 keeps a new column as text: M03, `ImportedTransaction.extra` and the rules for personal details in kept columns. `apply` is called `map_columns`, and the "$" check works on each row, so that one odd row goes to review and a swap still stops the file through the check on the trades.
+>
+> **Changed after the review of PR 1:** the user must always say which column is Description, or that there is none. The check on the trades looks only at their four numbers, so an empty symbol or a bad date doesn't count. After a number column was renamed, a trade without a fee must match to the cent (M13). "Trade Date" isn't suggested for Date, which is the posted date.
 
 No database. Files:
 - **New `api/importers/mapping.py`:** `KnownLayout` (what a bank's code knows), `ColumnMap` (what the user confirmed), `suggest`, `apply`, `fingerprint`, `looks_private`, and `MappingNeededError` with the open columns. That error is a kind of `ImportFileError` with today's text, so existing callers and tests see no difference.

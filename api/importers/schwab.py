@@ -15,6 +15,7 @@ from itertools import groupby, pairwise
 from api.importers.mapping import (
     ColumnMap,
     KnownLayout,
+    MappingError,
     map_columns,
     renames_numbers,
     require_proof,
@@ -49,7 +50,7 @@ LAYOUT = KnownLayout(
     optional="Description",  # Without it, splits go to review
     numbers=frozenset({"Quantity", "Price", "Fees & Comm", "Amount"}),
     other_names={
-        "Date": ("Trade Date", "Transaction Date"),
+        "Date": ("Posted Date", "Post Date", "Posting Date"),  # Never the trade date
         "Action": ("Transaction Type", "Type"),
         "Symbol": ("Ticker", "Ticker Symbol"),
         "Description": ("Security Description",),
@@ -84,8 +85,6 @@ REVIEW: dict[str, Reason] = {
     **dict.fromkeys(("Stock Merger", "Spin-off", "Cash In Lieu"), "corporate_action"),
     **dict.fromkeys(("Reverse Split", "Stock Split", "Stock Split Adj"), "split"),
 }
-# A trade held back for one of these may mean that the columns are matched wrongly.
-NUMBERS: set[Reason] = {"amount_mismatch", "missing", "sign", "unreadable"}
 ZERO = Decimal(0)
 
 
@@ -112,10 +111,18 @@ def read_schwab(data: bytes, mapping: ColumnMap | None = None) -> ParsedFile:
         lines = map_columns(LAYOUT, headings, lines, mapping)
     require_rows(lines)
     renamed = mapping is not None and renames_numbers(LAYOUT, mapping)
-    _require_newest_first(lines)
+    try:
+        _require_newest_first(lines)
+    except ImportFileError:
+        if mapping is None or mapping.columns["Date"] == "Date":
+            raise
+        raise MappingError(
+            "The rows aren't newest first, so the column for Date may be matched wrongly."
+        ) from None
+    if renamed:
+        _prove(lines)
     transactions: list[ImportedTransaction] = []
     review: list[ReviewRow] = []
-    failed = 0
     for _, group in groupby(lines, key=_split_day):
         rows = list(group)
         if splits := _splits(rows):
@@ -129,19 +136,39 @@ def read_schwab(data: bytes, mapping: ColumnMap | None = None) -> ParsedFile:
                 transactions.append(item)
             except NeedsReviewError as error:
                 review.append(ReviewRow(line.number, error.reason, line.original or line.cells))
-                is_trade = len(line.cells) > 1 and line.cells[1] in TRADES
-                failed += is_trade and error.reason in NUMBERS
-    if renamed:
-        require_proof(sum(item.type in TRADES.values() for item in transactions), failed)
     return ParsedFile(list(_in_order(transactions)), review)
+
+
+def _prove(lines: list[Line]) -> None:
+    """Count the trades whose numbers fit, whatever their date and symbol."""
+    passed = failed = unread = 0
+    for line in lines:
+        if len(line.cells) != len(COLUMNS) or line.cells[1] not in TRADES:
+            continue
+        action, symbol = line.cells[1:3]
+        try:
+            _ticker(symbol or "X")
+        except NeedsReviewError:
+            unread += 1
+            continue
+        numbers = replace(line, cells=("01/01/2000", action, "X", "", *line.cells[4:]))
+        try:
+            _check_mapped(numbers, _transaction(numbers), renamed=True)
+            passed += 1
+        except NeedsReviewError:
+            failed += 1
+    require_proof(passed, failed, unread)
 
 
 def _check_mapped(line: Line, item: ImportedTransaction, renamed: bool) -> None:
     """What quantity x price can't tell: it is the same with quantity and price swapped, and for a
     sell also with fees and amount swapped."""
-    qty, *dollars = line.cells[4:]
-    if renamed and ("$" in qty or any(cell and "$" not in cell for cell in dollars)):
+    qty, price, fees, amount = line.cells[4:]
+    if renamed and ("$" in qty or any(cell and "$" not in cell for cell in (price, fees, amount))):
         raise NeedsReviewError("unreadable")
+    if renamed and not fees and item.qty is not None and item.price is not None:
+        # One cent off could be a fee that is in another column
+        check_amount(item.amount, item.qty, item.price, tolerance=ZERO)
     if item.type == "sell" and item.fees > item.amount:
         raise NeedsReviewError("sign")
 
