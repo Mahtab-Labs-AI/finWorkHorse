@@ -62,6 +62,7 @@ _POSITIONS_TITLE = re.compile(
 )
 _ALL_ACCOUNTS = re.compile(r"\ball[ -]?accounts\b", re.IGNORECASE)
 _ENDING = re.compile(r"(?:\.{3}|…|(?<!\S)[Xx*]+-?)([0-9]{3,})$")  # ...123 or XXXX-0123
+_BLANK_LINES = re.compile(rb'\A[\s",]*\n')  # Also lines such as "" and ,,,
 CUT_OFF = {1_500, 10_000}  # The limits per export that guides give
 
 
@@ -181,7 +182,8 @@ def known_headings(data: bytes, known: Sequence[str] | set[str]) -> list[str | N
     They are in the first line or, under a title, in the second one with text.
     """
     rows, broken = [], False
-    for line in [line for line in data.split(b"\n", 5)[:5] if line.strip()][:2]:
+    first, _, rest = _BLANK_LINES.sub(b"", data).partition(b"\n")
+    for line in filter(None, (first, _BLANK_LINES.sub(b"", rest).partition(b"\n")[0])):
         try:
             rows.append(_cells(line))
         except ImportFileError:  # Such as a row with a line break under the headings
@@ -217,7 +219,7 @@ def _open(
     data: bytes, title: re.Pattern[str], export: str
 ) -> tuple[re.Match[str], tuple[str, ...], int]:
     """The title, the headings, and how many bytes are above the headings."""
-    first, _, table = data.lstrip(b"\r\n").partition(b"\n")
+    first, _, table = _BLANK_LINES.sub(b"", data).partition(b"\n")
     if not first.strip():
         raise ImportFileError("The file is empty.")
     match = title.fullmatch(" ".join(_cells(first)[0].split()))
@@ -225,7 +227,7 @@ def _open(
         raise ImportFileError(f"This is not a {export}: the title line is different.")
     if _ALL_ACCOUNTS.search(match[1]):
         raise ImportFileError("The file is of all accounts. Export one account.")
-    table = table.lstrip(b"\r\n")
+    table = _BLANK_LINES.sub(b"", table)
     return match, _cells(table.partition(b"\n")[0]), len(data) - len(table)
 
 

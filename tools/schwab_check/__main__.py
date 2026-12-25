@@ -3,6 +3,7 @@
 Everything printed here may be pasted into a public issue: only fixed sentences and known headings.
 """
 
+import re
 import sys
 import traceback
 from collections.abc import Callable, Sequence
@@ -11,8 +12,8 @@ from pathlib import Path
 
 from analytics.money import install_context
 from api.importers.reader import ImportFileError
-from api.importers.rows import ParsedFile
-from api.importers.schwab import COLUMNS
+from api.importers.rows import ParsedFile, ReviewRow
+from api.importers.schwab import COLUMNS, JOURNAL
 from tools.schwab_check.files import (
     OLD_COST,
     POSITIONS,
@@ -31,11 +32,7 @@ from tools.schwab_check.folder import read_folder
 
 ROOT = Path(__file__).resolve().parents[2]
 OK, REFUSED, CRASHED = 0, 2, 5
-# The reader leaves these rows for a person, such as shares moved between accounts
-# (unexpected_value). Any other reason is a row that it should read, such as a trade without price.
-EXPECTED_REVIEW = {
-    *("corporate_action", "option", "split", "symbol", "unexpected_value", "unknown_action"),
-}
+EXPECTED_REVIEW = {"corporate_action", "option", "split", "unknown_action"}
 
 
 def main(args: Sequence[str] | None = None) -> int:
@@ -106,12 +103,21 @@ def _show(name: str, headings: list[str | None]) -> None:
 def _has_unread(file: object) -> bool:
     match file:
         case ParsedFile():
-            return any(
-                row.reason not in EXPECTED_REVIEW or posted_day(row) is None for row in file.review
-            )
+            return not all(map(_is_expected, file.review))
         case RealizedFile() | PositionsFile():
             return bool(file.unread)
     return False
+
+
+def _is_expected(row: ReviewRow) -> bool:
+    """Whether the reader leaves such rows for a person. If not, it should have read this one."""
+    if posted_day(row) is None:
+        return False
+    if row.reason == "symbol":  # A bond's CUSIP
+        return re.fullmatch(r"[0-9A-Z]{8}[0-9]", row.cells[2]) is not None
+    if row.reason == "unexpected_value":  # Shares moved between accounts
+        return row.cells[1] == JOURNAL
+    return row.reason in EXPECTED_REVIEW
 
 
 def _try[File](read: Callable[[], File]) -> File | None:

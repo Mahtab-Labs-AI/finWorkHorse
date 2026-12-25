@@ -173,6 +173,15 @@ def test_a_holding_is_read_and_cash_is_not() -> None:
     assert (file.day, file.unread) == (date(2026, 12, 4), [])
 
 
+@pytest.mark.parametrize("blank", [b"", b'""', b",,,,", b" ", b'"",""\r\n'])
+def test_a_line_without_text_under_the_title_is_blank(blank: bytes) -> None:
+    title, _, table = positions().split(b"\r\n", 2)
+    data = b"\r\n".join([title, blank, table])
+    (held,) = read_positions(data).holdings
+    assert data.split(b"\r\n")[held.line - 1].startswith(b'"ALDX"')
+    assert known_headings(data, POSITIONS) == HEADINGS
+
+
 def test_the_columns_can_be_in_another_order() -> None:
     title = positions().split(b"\r\n")[0] + b"\r\n"
     names = ["Description", "Symbol", "Quantity", "Cost Basis"]
@@ -396,6 +405,8 @@ def test_a_layout_with_unreadable_lines_is_reported(
         *({"date": "3/4/2026"}, {"quantity": "four"}, {"price": ""}),
         *({"amount": "$99.00"}, {"amount": "-$48.00"}),
         {"date": "12/20/26", "action": "Buy to Open"},
+        {"symbol": "ALDX.B"},
+        {"action": "Cash Dividend", "price": ""},
     ],
 )
 def test_unreadable_transactions_are_reported(
@@ -460,11 +471,17 @@ def test_a_row_for_review_also_shows_that_the_positions_are_old(
     assert (code, "older than the last transaction" in out) == (2, True)
 
 
-def test_shares_moved_between_accounts_are_no_unreadable_line(
-    folder: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    "cells",
+    [
+        {"action": "Journal", "price": "", "amount": ""},  # Shares moved between accounts
+        {"symbol": "00000EXA1"},  # A bond
+    ],
+)
+def test_rows_that_the_reader_leaves_for_a_person_are_no_unreadable_lines(
+    folder: Path, capsys: pytest.CaptureFixture[str], cells: dict[str, str]
 ) -> None:
-    moved = changed(BUY, action="Journal", price="", amount="")
-    (folder / "transactions.csv").write_bytes(transactions(SELL, moved))
+    (folder / "transactions.csv").write_bytes(transactions(SELL, changed(BUY, **cells)))
     code, out = run(capsys, "columns", str(folder))
     assert (code, "can't be read" in out) == (0, False)
 
