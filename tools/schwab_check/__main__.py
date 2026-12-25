@@ -6,6 +6,7 @@ Everything printed here may be pasted into a public issue: only fixed sentences 
 import sys
 import traceback
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 
 from analytics.money import install_context
@@ -20,10 +21,10 @@ from tools.schwab_check.files import (
     known_headings,
     read_positions,
     read_realized,
+    read_transactions,
     same_account,
 )
 from tools.schwab_check.folder import read_folder
-from tools.schwab_check.ours import read_history
 
 ROOT = Path(__file__).resolve().parents[2]
 OK, REFUSED, CRASHED = 0, 2, 5
@@ -60,19 +61,20 @@ def columns(name: str) -> int:
     """Say which headings are known, and whether the files can be used together."""
     exports = read_folder(name)
     print("Column headings only: safe to paste.")
+    transactions = []
     for number, data in enumerate(exports.transactions, 1):
         _show(f"Transactions file {number}", known_headings(data, COLUMNS))
-    history = _try(lambda: read_history(exports.transactions))
+        transactions.append(_try(partial(read_transactions, data)))
     _show("realized.csv", known_headings(exports.realized, {*REALIZED, OLD_COST}))
-    realized = _try(lambda: read_realized(exports.realized))
+    realized = _try(partial(read_realized, exports.realized))
     _show("positions.csv", known_headings(exports.positions, POSITIONS))
-    positions = _try(lambda: read_positions(exports.positions))
-    if not (history and realized and positions):
+    positions = _try(partial(read_positions, exports.positions))
+    if not (all(transactions) and realized and positions):
         return REFUSED
     if not same_account(realized.account, positions.account):
         raise ImportFileError("realized.csv and positions.csv are of different accounts.")
-    last = max((item.posted_date for item in history.transactions), default=positions.day)
-    if positions.day < last:
+    posted = [item.posted_date for file in transactions if file for item in file.transactions]
+    if posted and positions.day < max(posted):
         raise ImportFileError("positions.csv is older than the last transaction.")
     return REFUSED if realized.unread or positions.unread else OK
 

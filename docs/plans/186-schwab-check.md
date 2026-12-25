@@ -2,7 +2,8 @@
 
 > Status: approved by the maintainer on 2026-12-25, with changes that are worked in below. **Only PR 1 may start.**
 > Copied here from plan mode when it was approved.
-> Three PRs, one at a time, each with its own issue. #186 stays open.
+> Four PRs, one at a time, each with its own issue: #205, #208, #206, #207. #186 stays open.
+> **Changed on 2026-12-25:** PR 1 came to 993 lines, so the maintainer split it. `ours.py` has its own PR (1b, #208).
 
 ## Context
 
@@ -238,20 +239,20 @@ Tests: `tests/golden/test_schwab_check.py` (run by `make golden`) and `tests/tes
 
 One issue per PR, created as sub-issues of #5 once this plan is confirmed. Each PR says "Closes" its own issue and "Refs #186". The sizes leave out the golden case files and this plan, as those are data to check, not code. With its cases, PR 2 comes to about 600 lines, like #189.
 
-**PR 1: read the files (`e4/schwab-check-files`, about 400 lines).** `folder.py`, `files.py`, `ours.py`, the `columns` command, the safe errors and this plan. Its tests are written first:
+**PR 1: read the files (#205, `e4/schwab-check-files`, about 740 lines).** `folder.py`, `files.py`, the `columns` command, the safe errors and this plan. Its tests are written first:
 - known and unknown layouts, unreadable cells, empty files, and files with exactly 1,500 and 10,000 rows (and 1,499 and 1,501, which are accepted)
 - a folder in a repo, in a worktree and in a folder below one; linked files
-- several transactions files: in any order, overlapping by one day, and the "as of" row from C17
-- securities left out by a review row, an assignment or `average_cost.txt`
 - the marker words
 
-If it grows clearly past 400 lines, `ours.py` moves to PR 2 and I ask first.
-→ *I give the number and stop. After the merge, the maintainer runs `columns`. PR 2 starts only when the maintainer says so and the layout is confirmed.*
+→ *I give the number and stop. After the merge, the maintainer runs `columns`. The next PR starts only when the maintainer says so.*
 
-**PR 2: compare closed lots, with details (`e4/schwab-check-closures`, about 400 lines).** The cases marked 2, then `compare.py`, the four counts, the adds-up check and `--details`. A short `docs/schwab-check.md` with the export steps, the split by date, the check for gaps and what is safe to paste. ADR-0010 section 5 gains the rule for combined lines, and `AGENTS.md` the command.
+**PR 1b: build our lots (#208, `e4/schwab-check-history`, about 260 lines).** `ours.py` and its tests: several transactions files in any order, overlapping by one day, and the "as of" row from C17; securities left out by a review row, an assignment or `average_cost.txt`. `columns` then also checks for overlapping dates.
+→ *I give the number and stop. PR 2 starts only when the maintainer says so and the layout is confirmed.*
+
+**PR 2: compare closed lots, with details (#206, `e4/schwab-check-closures`, about 400 lines).** The cases marked 2, then `compare.py`, the four counts, the adds-up check and `--details`. A short `docs/schwab-check.md` with the export steps, the split by date, the check for gaps and what is safe to paste. ADR-0010 section 5 gains the rule for combined lines, and `AGENTS.md` the command.
 → *I give the number and stop. After the merge, the maintainer runs the first real check.*
 
-**PR 3: holdings, and the two kinds that need them (`e4/schwab-check-holdings`, about 350 lines).** C08 and C09, the holdings part of the other cases, and the guide's part on holdings.
+**PR 3: holdings, and the two kinds that need them (#207, `e4/schwab-check-holdings`, about 350 lines).** C08 and C09, the holdings part of the other cases, and the guide's part on holdings.
 → *I give the number and stop. After the merge, the maintainer runs the full check. I record the four counts on #186, and on ADR-0010 what they show about its assumptions.*
 
 `CALC_VERSION` doesn't change, because no lot rule does.

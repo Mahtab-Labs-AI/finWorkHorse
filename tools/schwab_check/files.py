@@ -1,7 +1,8 @@
-"""Schwab's realized gain/loss and positions exports.
+"""Schwab's transactions, realized gain/loss and positions exports.
 
-We had no sample: the layouts come from public projects (docs/plans/186-schwab-check.md). A layout
-that isn't exactly known is refused, and a line that can't be read is kept apart, never skipped.
+We had no sample of the last two: their layouts come from public projects
+(docs/plans/186-schwab-check.md). A layout that isn't exactly known is refused, and a line that
+can't be read is kept apart, never skipped.
 """
 
 import csv
@@ -21,6 +22,8 @@ from api.importers.reader import (
     read_lines,
     us_date,
 )
+from api.importers.rows import ParsedFile
+from api.importers.schwab import read_schwab
 
 REALIZED = (
     *("Symbol", "Name", "Closed Date", "Opened Date", "Quantity", "Proceeds Per Share"),
@@ -103,12 +106,18 @@ class PositionsFile:
     unread: list[Line] = field(repr=False)
 
 
+def read_transactions(data: bytes) -> ParsedFile:
+    file = read_schwab(data)
+    _refuse_cut_off(sum(len(item.lines) for item in file.transactions) + len(file.review))
+    return file
+
+
 def read_realized(data: bytes) -> RealizedFile:
     export = "Schwab realized gain/loss export with lot details"
     title, headings, table = _open(data, _REALIZED_TITLE, export)
     old = tuple(OLD_COST if name == "Cost Basis (CB)" else name for name in REALIZED)
     lines = read_lines(table, old if headings == old else REALIZED, export)
-    refuse_cut_off(len(lines))
+    _refuse_cut_off(len(lines))
     lots, unread = [], []
     for line in lines:
         if line.cells[0] == "Total":
@@ -160,7 +169,7 @@ def known_headings(data: bytes, known: Sequence[str] | set[str]) -> list[str | N
     return max(found, key=lambda names: sum(map(bool, names)), default=[])
 
 
-def refuse_cut_off(rows: int) -> None:
+def _refuse_cut_off(rows: int) -> None:
     if rows in CUT_OFF:
         raise ImportFileError(
             "The file has exactly 1,500 or 10,000 rows, so it may be cut off. "

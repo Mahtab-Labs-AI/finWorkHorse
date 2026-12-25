@@ -10,9 +10,8 @@ import pytest
 from api.importers.reader import ImportFileError
 from api.importers.schwab import COLUMNS
 from tools.schwab_check import __main__ as program
-from tools.schwab_check.files import REALIZED, read_positions, read_realized
+from tools.schwab_check.files import REALIZED, read_positions, read_realized, read_transactions
 from tools.schwab_check.folder import read_folder
-from tools.schwab_check.ours import build_ours, read_history
 
 SECRET = "SECRET98765432"
 TITLE = (
@@ -208,110 +207,20 @@ def test_a_missing_file_is_refused(folder: Path, name: str) -> None:
         read_folder(str(folder))
 
 
-# Several transactions files
-
-
-def test_files_are_put_in_order_and_joined() -> None:
-    history = read_history([transactions(SELL), transactions(BUY)])
-    assert [item.type for item in history.transactions] == ["buy", "sell"]
-
-
-def test_files_that_share_a_day_are_refused() -> None:
-    unread = changed(SELL, date=BUY[0], action="Mystery")
-    for older in (BUY, unread):
-        with pytest.raises(ImportFileError, match="overlap"):
-            read_history([transactions(SELL, BUY), transactions(older)])
-
-
-def test_a_late_row_is_numbered_after_the_older_files_rows() -> None:
-    """Both files would number a row 1 on that trade date, which build_lots refuses."""
-    late = changed(SELL, date=f"03/04/2026 as of {BUY[0]}")
-    ours = build_ours(read_history([transactions(late), transactions(BUY)]))
-    assert [(closure.qty, closure.realized_pnl) for closure in ours.lots.closures] == [(4, 8)]
-
-
-def test_a_late_split_still_comes_first_on_its_date() -> None:
-    day = f"03/04/2026 as of {BUY[0]}"
-    new = [day, "Stock Split", "ALDX", "ALDER EXAMPLE INC", "30", "", "", ""]
-    old = [day, "Stock Split Adj", "000000AA1", "ALDER FORWARD SPLIT", "-10", "", "", ""]
-    history = read_history([transactions(BUY), transactions(new, old)])
-    assert [(item.seq, item.type) for item in history.transactions] == [(1, "split"), (2, "buy")]
+# Files that may be cut off
 
 
 @pytest.mark.parametrize("count", [1500, 10000])
 def test_a_file_that_may_be_cut_off_is_refused(count: int) -> None:
     with pytest.raises(ImportFileError, match="cut off"):
-        read_history([transactions(*[BUY] * count)])
+        read_transactions(transactions(*[BUY] * count))
     with pytest.raises(ImportFileError, match="cut off"):
         read_realized(realized(*[{}] * count))
 
 
 def test_one_row_more_or_less_is_accepted() -> None:
     for count in (1499, 1501):
-        assert len(read_history([transactions(*[BUY] * count)]).transactions) == count
-
-
-# Securities that are left out
-
-
-def left_out(*rows: list[str], average_cost: bytes = b"") -> list[tuple[str, str, str | None]]:
-    ours = build_ours(read_history([transactions(*rows)]), average_cost)
-    assert ours.lots.lots == []
-    return [(item.ticker, item.reason, item.action) for item in ours.left_out]
-
-
-def test_every_kind_of_row_that_could_make_lots_wrong_leaves_out_its_security() -> None:
-    cash = {"quantity": "", "price": ""}
-    for cells, reason in (
-        ({"action": "Reinvest Shares"}, "reinvested dividend"),
-        ({"action": "Stock Merger"}, "corporate action"),
-        ({"action": "Stock Split"}, "split"),
-        ({"action": "Return Of Capital", "amount": "$1.00", **cash}, "return of capital"),
-        ({"action": "Mystery"}, "row that can't be read"),
-        ({"amount": "-$200.00"}, "row that can't be read"),
-    ):
-        row = changed(BUY, **cells)
-        assert left_out(row, BUY) == [("ALDX", reason, row[1])]
-
-
-def test_an_assignment_leaves_out_the_shares_too() -> None:
-    share = changed(BUY, symbol="BRK/B")
-    for action in ("Assigned", "Exchange or Exercise"):
-        for root in ("BRK/B", "BRKB"):
-            row = changed(BUY, action=action, symbol=f"{root} 06/19/2026 15.00 P")
-            assert left_out(row, share) == [("BRK.B", "option assigned or exercised", action)]
-
-
-def test_an_option_trade_leaves_the_shares_in() -> None:
-    row = changed(SELL, action="Sell to Open", symbol="ALDX 06/19/2026 15.00 C")
-    ours = build_ours(read_history([transactions(row, BUY)]))
-    assert [lot.security_id for lot in ours.lots.lots] == ["ALDX"]
-    assert [(item.ticker, item.reason) for item in ours.left_out] == [(row[2], "option")]
-
-
-def test_average_cost_tickers_are_left_out() -> None:
-    assert left_out(BUY, average_cost=b"ALDX\r\n\r\n") == [("ALDX", "average cost", None)]
-    share = changed(BUY, symbol="BRK/B")
-    for name in (b"BRK/B", b"BRK.B"):
-        assert left_out(share, average_cost=name) == [("BRK.B", "average cost", None)]
-
-
-def test_a_bad_average_cost_list_is_refused_without_naming_it() -> None:
-    for data in (b"aldx", b"ALDX, BIRX", b"\xff\xfe"):
-        with pytest.raises(ImportFileError, match=r"^A file in the folder can't be used\."):
-            build_ours(read_history([transactions(BUY)]), data)
-
-
-def test_rows_that_name_no_ticker_are_kept_apart_unless_they_are_cash() -> None:
-    bond = changed(BUY, symbol="000000AA1")
-    broken = BUY[:-1]
-    index = changed(BUY, action="Assigned", symbol="ZZZZ 06/19/2026 15.00 C")
-    cash = changed(
-        BUY, action="Mystery", symbol="", quantity="", price="", amount="$5.00", description="x"
-    )
-    ours = build_ours(read_history([transactions(bond, broken, index, cash, BUY)]))
-    assert [row.line for row in ours.unplaced] == [2, 3, 4]
-    assert len(ours.lots.lots) == 1
+        assert len(read_transactions(transactions(*[BUY] * count)).transactions) == count
 
 
 # The command
