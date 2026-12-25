@@ -81,7 +81,7 @@ Checked on Nov 28, 2026 against an anonymized Schwab transactions export (76 row
 - **Order within a trade date:** broker execution time when the file has one, else `transactions.seq`. The Schwab export has a date only, no execution time, so Schwab always uses `seq`. `seq` is assigned at import in chronological order for that broker's file layout (Schwab exports are newest first, so they are reversed) and is kept when a re-import dedupes a row by `row_hash`.
 - A split comes before every other row of its trade date, because it takes effect before the market opens (*added in #181*).
 - A sell matches only lots opened before it in that order, never a buy later the same day.
-- **Oversell:** close the quantity available, book only its share of the proceeds (section 5), record the unmatched quantity and its share of the net proceeds in `data_health_issues` ("insufficient lots"), and continue the rebuild; never create a negative stock lot and never stop the whole account.
+- **Oversell:** close the quantity available, book only its share of the proceeds (section 5), record the unmatched quantity and its share of the net proceeds in `lot_flags` (`insufficient_lots`; *changed in #195*, from `data_health_issues`, which has no columns for them), and continue the rebuild; never create a negative stock lot and never stop the whole account.
 - **History before the import window:** opening lots are seeded from the positions snapshot (`basis_status = seeded_from_snapshot`, FR-02) so sells of older shares have lots to match.
 
 ### 7. Holding period
@@ -92,7 +92,7 @@ Long term means held more than one year, counted from the day after the trade da
 
 Lots, closures and valuations are derived data and are rebuilt when the rules change.
 
-- `lots`, `lot_closures`, `valuation_daily` and any persisted ratio carry `calc_version`. The code constant `CALC_VERSION` is bumped by any change to rounding, allocation, ordering or lot rules, and by any golden-file change that changes semantics.
+- `lots`, `lot_closures`, `lot_flags`, `valuation_daily` and any persisted ratio carry `calc_version`. The code constant `CALC_VERSION` is bumped by any change to rounding, allocation, ordering or lot rules, and by any golden-file change that changes semantics.
 - A version bump enqueues one rebuild job per account (ARQ job id per account, so jobs coalesce). The job is idempotent: it writes new rows and swaps them in one transaction.
 - Realized P&L differences per closure between versions are written to `audit_log`, and the user sees a "recalculated" flag with the date.
 - Re-imports and back-dated edits mark the account dirty from the earliest affected trade date; the rebuild runs from that date forward. While dirty, the UI shows "recomputing". A failed rebuild marks the values stale, never leaves them looking current.

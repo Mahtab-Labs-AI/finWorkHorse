@@ -25,9 +25,11 @@ EXPECTED = {
     "import_batches",
     "transactions",
     "lots",
+    "lot_closures",
+    "lot_flags",
 }
 # Rebuilt from transactions, so every row says which rules made it (ADR-0010 section 8).
-DERIVED = {"lots", "lot_closures", "valuation_daily"}
+DERIVED = {"lots", "lot_closures", "lot_flags", "valuation_daily"}
 # Everything beyond one tenant_isolation policy per tenant table, full DML for fwh_app on those
 # tables and no SECURITY DEFINER function is listed here on purpose (ADR-0012).
 # (table, policy, command, permissive, roles, USING, WITH CHECK)
