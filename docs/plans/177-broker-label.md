@@ -110,5 +110,5 @@ No money-core file is touched (`analytics/lots`, `analytics/returns`, `analytics
 - [x] `make migrations-check` on a throwaway database of our own (`finworkhorse_177_test`). It steps 0013 up and down and compares the catalog.
 - [x] `make openapi` changes nothing, because the contract is the same.
 - [x] `git diff` on the golden files shows only the new column.
-- [ ] Before opening the PR: fetch again and confirm that 0013 is still free and that no other schema PR is open. Then run `/code-review` and fix what it finds.
+- [x] Before opening the PR: fetch again and confirm that 0013 is still free and that no other schema PR is open. Then run `/code-review` and fix what it finds.
 - [ ] Open the PR with `Closes #177`, comment three lines on #177, and record the Q2 answer and the new acceptance criterion on #51. Send the PR number and head commit to the manager session. Never merge.
