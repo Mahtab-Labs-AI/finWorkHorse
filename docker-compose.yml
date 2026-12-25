@@ -37,6 +37,16 @@ services:
       # fwh_app: no superuser, no BYPASSRLS, owns nothing, so row-level security always applies.
       DATABASE_URL: postgresql+psycopg://fwh_app:${FWH_APP_PASSWORD:-}@db:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
+      # Sign-in (ADR-0007). Named one by one: env_file would also give the API the owner and
+      # superuser passwords in .env. Another provider needs its own AUTH_NAME_* lines here.
+      AUTH_PROVIDERS: ${AUTH_PROVIDERS:-}
+      AUTH_PUBLIC_URL: ${AUTH_PUBLIC_URL:-http://localhost:5173}
+      AUTH_ALLOWED_EMAILS: ${AUTH_ALLOWED_EMAILS:-}
+      AUTH_REQUIRE_MFA: ${AUTH_REQUIRE_MFA:-false}
+      AUTH_GOOGLE_ISSUER: ${AUTH_GOOGLE_ISSUER:-https://accounts.google.com}
+      AUTH_GOOGLE_CLIENT_ID: ${AUTH_GOOGLE_CLIENT_ID:-}
+      AUTH_GOOGLE_CLIENT_SECRET: ${AUTH_GOOGLE_CLIENT_SECRET:-}
+      AUTH_GOOGLE_MFA_CAPABLE: ${AUTH_GOOGLE_MFA_CAPABLE:-false}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:

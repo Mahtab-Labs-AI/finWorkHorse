@@ -1,24 +1,25 @@
 """ID-token validation at the sign-in callback (ADR-0007 decisions 4 and 6, ADR-0012 decision 4)."""
 
 import hmac
-import json
 import logging
 import time
-import urllib.request
 from dataclasses import dataclass
-from http.client import HTTPException
 from typing import Any
 
 import jwt
 
 from api.auth.config import Provider
+from api.auth.discovery import (
+    FETCH_ERRORS,
+    FETCH_TIMEOUT_SECONDS,
+    Discovery,
+    ProviderUnavailable,
+)
 
 logger = logging.getLogger(__name__)
 
 CLOCK_SKEW_SECONDS = 60
-FETCH_TIMEOUT_SECONDS = 5
 FETCH_RETRY_SECONDS = 5
-FETCH_ERRORS = (OSError, HTTPException, ValueError)  # unreachable, cut off or not JSON
 REQUIRED_CLAIMS = ["exp", "iat", "iss", "aud", "sub", "nonce", "email"]
 # Google sends either spelling. We store one, so a person can't end up with two users.
 ISSUER_ALIASES = {"https://accounts.google.com": "accounts.google.com"}
@@ -41,10 +42,6 @@ class TokenRejected(Exception):
         self.reason = reason
 
 
-class ProviderUnavailable(Exception):
-    """The provider's discovery document or keys can't be read, so no token can be checked."""
-
-
 @dataclass(frozen=True)
 class VerifiedIdentity:
     issuer: str  # as configured, never as the token spelled it
@@ -52,19 +49,6 @@ class VerifiedIdentity:
     email: str
     amr: tuple[str, ...]
     auth_time: int | None
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *_: Any) -> None:
-        return None
-
-
-def fetch_json(url: str) -> Any:
-    """GET a JSON document, refusing redirects: one could lead to plain http or another host."""
-    with urllib.request.build_opener(_NoRedirect).open(
-        url, timeout=FETCH_TIMEOUT_SECONDS
-    ) as response:
-        return json.load(response)
 
 
 class _KeyClient(jwt.PyJWKClient):
@@ -97,8 +81,11 @@ class _KeyClient(jwt.PyJWKClient):
 class IdTokenValidator:
     """Checks one provider's ID tokens. Keep one per provider: it holds the key cache."""
 
-    def __init__(self, provider: Provider, *, require_mfa: bool) -> None:
+    def __init__(
+        self, provider: Provider, *, require_mfa: bool, discovery: Discovery | None = None
+    ) -> None:
         self._provider = provider
+        self._discovery = discovery or Discovery(provider.issuer)
         self._require_mfa = require_mfa
         self._keys: _KeyClient | None = None
 
@@ -127,7 +114,8 @@ class IdTokenValidator:
             # Look in the cache first: get_signing_key holds a lock while it refetches.
             key = keys.match_kid(keys.get_signing_keys(), kid)
         except (jwt.PyJWTError, *FETCH_ERRORS):
-            self._keys = None  # run discovery again next time: the key endpoint may have moved
+            self._keys = None  # the key endpoint may have moved
+            self._discovery.forget()
             return "provider_unavailable"
         try:
             key = key or keys.get_signing_key(kid)
@@ -179,13 +167,8 @@ class IdTokenValidator:
         """The provider's key client, from OIDC discovery on first use or after a failure."""
         keys = self._keys  # a local copy, because another thread may clear the attribute
         if keys is None:
-            url = self._provider.issuer.rstrip("/") + "/.well-known/openid-configuration"
-            document = fetch_json(url)
-            if not isinstance(document, dict) or document.get("issuer") != self._provider.issuer:
-                raise ValueError("the discovery document is for another issuer")
-            jwks_uri = document.get("jwks_uri")
-            if not isinstance(jwks_uri, str) or not jwks_uri.startswith("https://"):
-                raise ValueError("the discovery document has no https:// jwks_uri")
             # Caches the key set, and refetches it once for an unknown kid, at most every 30 s.
-            keys = self._keys = _KeyClient(jwks_uri, timeout=FETCH_TIMEOUT_SECONDS)
+            keys = self._keys = _KeyClient(
+                self._discovery.endpoints().jwks, timeout=FETCH_TIMEOUT_SECONDS
+            )
         return keys

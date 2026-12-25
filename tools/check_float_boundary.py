@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FLOAT_ZONES = ("analytics/numeric.py", "analytics/returns/xirr.py", "analytics/risk/")
 # (file, name) -> why no amount can pass through it. An entry that matches nothing fails the check.
 ALLOWED = {
-    ("api/auth/id_token.py", "json.load"): "sign-in provider documents: URLs and public keys",
+    ("api/auth/discovery.py", "json.load"): "sign-in provider documents: URLs and public keys",
 }
 
 INTEGER_MATH = {f"math.{name}" for name in ("comb", "factorial", "gcd", "isqrt", "lcm", "perm")}

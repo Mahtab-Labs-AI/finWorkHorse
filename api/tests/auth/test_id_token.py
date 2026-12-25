@@ -10,13 +10,9 @@ from urllib.error import URLError
 import jwt
 import pytest
 
-from api.auth.id_token import IdTokenValidator, ProviderUnavailable, TokenRejected
+from api.auth.discovery import ProviderUnavailable
+from api.auth.id_token import IdTokenValidator, TokenRejected
 from api.tests.auth.mock_issuer import AUTH0, CLIENT_ID, EMAIL, GOOGLE, KEYS, NONCE, MockIssuer
-
-
-@pytest.fixture(params=["google", "auth0"])
-def issuer(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> MockIssuer:
-    return MockIssuer(request.param, monkeypatch)
 
 
 @pytest.fixture

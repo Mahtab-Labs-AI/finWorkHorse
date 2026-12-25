@@ -1,14 +1,16 @@
 """Sign-in settings from the environment, checked when the app starts (ADR-0007).
 
-AUTH_PROVIDERS lists provider names. Each NAME needs AUTH_NAME_ISSUER and AUTH_NAME_CLIENT_ID.
-AUTH_NAME_MFA_CAPABLE and AUTH_REQUIRE_MFA default to false.
+AUTH_PROVIDERS lists provider names. Each NAME needs AUTH_NAME_ISSUER, AUTH_NAME_CLIENT_ID and
+AUTH_NAME_CLIENT_SECRET. With any provider, AUTH_PUBLIC_URL (the address people open the app at)
+and AUTH_ALLOWED_EMAILS (who may sign in) are required too. AUTH_NAME_MFA_CAPABLE and
+AUTH_REQUIRE_MFA default to false.
 """
 
 import os
 import re
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fastapi import FastAPI
 
@@ -22,6 +24,7 @@ class Provider:
     name: str
     issuer: str
     client_id: str
+    client_secret: str = field(repr=False)
     mfa_capable: bool
 
 
@@ -29,6 +32,8 @@ class Provider:
 class AuthSettings:
     providers: tuple[Provider, ...]
     require_mfa: bool
+    public_url: str = ""
+    allowed_emails: frozenset[str] = field(default=frozenset(), repr=False)  # lower case
 
 
 def _flag(env: Mapping[str, str], name: str) -> bool:
@@ -46,19 +51,47 @@ def _provider(env: Mapping[str, str], name: str) -> Provider:
     issuer = env.get(f"{prefix}_ISSUER", "")
     if not re.fullmatch(r"https://\S+", issuer):
         raise AuthConfigError(f"{prefix}_ISSUER must be an https:// URL")
-    client_id = env.get(f"{prefix}_CLIENT_ID", "").strip()
-    if not client_id:
-        raise AuthConfigError(f"{prefix}_CLIENT_ID is missing")
-    return Provider(name, issuer, client_id, _flag(env, f"{prefix}_MFA_CAPABLE"))
+    client_id = _required(env, f"{prefix}_CLIENT_ID")
+    client_secret = _required(env, f"{prefix}_CLIENT_SECRET")
+    return Provider(name, issuer, client_id, client_secret, _flag(env, f"{prefix}_MFA_CAPABLE"))
+
+
+def _required(env: Mapping[str, str], name: str) -> str:
+    value = env.get(name, "").strip()
+    if not value:
+        raise AuthConfigError(f"{name} is missing")
+    return value
+
+
+def _public_url(env: Mapping[str, str]) -> str:
+    # The session cookie is Secure. Browsers accept that over plain http only for this machine.
+    url = env.get("AUTH_PUBLIC_URL", "")
+    if not re.fullmatch(r"https://[^\s/?#@]+|http://(localhost|127\.0\.0\.1)(:\d+)?", url):
+        raise AuthConfigError(
+            "AUTH_PUBLIC_URL must be https://host, or http://localhost, with nothing after it"
+        )
+    return url
+
+
+def _allowed_emails(env: Mapping[str, str]) -> frozenset[str]:
+    entries = [entry.strip() for entry in env.get("AUTH_ALLOWED_EMAILS", "").split(",")]
+    emails = frozenset(entry.lower() for entry in entries if entry)
+    if not emails:
+        raise AuthConfigError("AUTH_ALLOWED_EMAILS is empty, so nobody could sign in")
+    if not all(re.fullmatch(r"[^\s@;]+@[^\s@;]+", email) for email in emails):
+        raise AuthConfigError("AUTH_ALLOWED_EMAILS must be addresses separated by commas")
+    return emails
 
 
 def load_settings(env: Mapping[str, str]) -> AuthSettings:
     names = [name.strip() for name in env.get("AUTH_PROVIDERS", "").split(",") if name.strip()]
     if len(set(names)) != len(names):
         raise AuthConfigError("AUTH_PROVIDERS lists a provider twice")
-    settings = AuthSettings(
-        tuple(_provider(env, name) for name in names), _flag(env, "AUTH_REQUIRE_MFA")
-    )
+    providers = tuple(_provider(env, name) for name in names)
+    require_mfa = _flag(env, "AUTH_REQUIRE_MFA")
+    if not providers:
+        return AuthSettings(providers, require_mfa)
+    settings = AuthSettings(providers, require_mfa, _public_url(env), _allowed_emails(env))
     incapable = [provider.name for provider in settings.providers if not provider.mfa_capable]
     if settings.require_mfa and incapable:
         raise AuthConfigError(
