@@ -26,6 +26,7 @@ CREATE_FUNCTION = r"""
         found_id uuid;
         candidates uuid[];
         exchange_unknown bool;
+        exact bool;
     BEGIN
         IF asset_type IS NULL OR asset_type NOT IN ('stock', 'etf', 'fund') THEN
             RAISE EXCEPTION 'security_for_ticker: asset_type must be stock, etf or fund'
@@ -41,9 +42,11 @@ CREATE_FUNCTION = r"""
             RAISE EXCEPTION 'security_for_ticker: the transaction must be READ COMMITTED'
                 USING ERRCODE = 'invalid_transaction_state';
         END IF;
-        -- AAPL, ABCpA or BRK.B. No digits, so a licensed CUSIP or ISIN can't become public.
+        -- AAPL, ABCpA or BRK.B. No digits, and only known exchange codes (ISO 10383), so a
+        -- licensed CUSIP or ISIN can't become public.
         IF (ticker ~ '^[A-Z]{1,5}(p[A-Z]?|\.[A-Z])?$') IS NOT TRUE
-           OR exchange !~ '^[A-Z0-9]+$' THEN
+           OR exchange NOT IN
+              ('XNAS', 'XNYS', 'XASE', 'ARCX', 'BATS', 'IEXG', 'OTCM') THEN
             RETURN NULL;
         END IF;
 
@@ -54,21 +57,40 @@ CREATE_FUNCTION = r"""
          WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
            AND i.exchange = security_for_ticker.exchange
            AND daterange(i.valid_from, i.valid_to) @> security_for_ticker.trade_date;
-        IF found_id IS NULL THEN
-            SELECT array_agg(DISTINCT i.security_id),
-                   bool_or(i.exchange IS NULL OR security_for_ticker.exchange IS NULL)
+        exact := found_id IS NOT NULL;
+        IF NOT exact THEN
+            SELECT array_agg(DISTINCT i.security_id), bool_and(i.exchange IS NULL)
               INTO candidates, exchange_unknown
               FROM public.security_identifiers AS i
              WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
                AND daterange(i.valid_from, i.valid_to) @> security_for_ticker.trade_date;
-            IF cardinality(candidates) = 1 AND exchange_unknown THEN
+            IF cardinality(candidates) = 1
+               AND (exchange_unknown OR security_for_ticker.exchange IS NULL) THEN
                 found_id := candidates[1];
             END IF;
         END IF;
         IF found_id IS NOT NULL THEN
-            -- Null for an index, which nobody holds.
-            RETURN (SELECT s.id FROM public.securities AS s
-                     WHERE s.id = found_id AND s.asset_type IN ('stock', 'etf', 'fund'));
+            -- An index is never a holding.
+            IF NOT EXISTS (SELECT FROM public.securities AS s
+                            WHERE s.id = found_id AND s.asset_type IN ('stock', 'etf', 'fund')) THEN
+                RETURN NULL;
+            END IF;
+            -- Remember the first exchange a file names, so that a different one needs review. The
+            -- insert does nothing if another security had this ticker there on other dates.
+            IF NOT exact AND security_for_ticker.exchange IS NOT NULL THEN
+                INSERT INTO public.security_identifiers
+                    (security_id, id_type, value, exchange, valid_from, valid_to, source)
+                SELECT i.security_id, i.id_type, i.value, security_for_ticker.exchange,
+                       i.valid_from, i.valid_to, 'broker_file'
+                  FROM public.security_identifiers AS i
+                 WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
+                   AND daterange(i.valid_from, i.valid_to) @> security_for_ticker.trade_date
+                ON CONFLICT DO NOTHING;
+                IF NOT FOUND THEN
+                    RETURN NULL;
+                END IF;
+            END IF;
+            RETURN found_id;
         END IF;
         IF EXISTS (SELECT FROM public.security_identifiers AS i
                     WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker) THEN

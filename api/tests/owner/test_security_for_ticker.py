@@ -54,7 +54,16 @@ def test_several_matches_need_an_exact_exchange(owner: Connection) -> None:
     assert_needs_review(owner, ticker, None)
 
 
+def test_an_exchange_that_was_another_securitys_needs_review(owner: Connection) -> None:
+    # The undated row matches today, but XNAS can't be added to it: that was another company's.
+    ticker = new_ticker()
+    add(owner, ticker)
+    add(owner, ticker, exchange="XNAS", valid_to=date(2020, 1, 1))
+    assert_needs_review(owner, ticker, "XNAS")
+
+
 def test_an_index_is_never_returned(owner: Connection) -> None:
     ticker = new_ticker()
     add(owner, ticker, "index")
     assert_needs_review(owner, ticker)
+    assert_needs_review(owner, ticker, "XNAS")

@@ -71,7 +71,7 @@ ADR-0007 resolves a sign-in with `auth_resolve_user(issuer, subject, email)`: a 
    - **The guard test** fails for a function without exactly this path.
 9. **An import adds to the shared securities list through one function** (*added with migration 0011, #176*).
    - **The function.** `security_for_ticker(ticker text, exchange text, asset_type text, trade_date date) RETURNS uuid` finds or creates a stock, ETF or fund. It is `SECURITY DEFINER` and needs no new policy, because `shared_write` (0007) already lets `fwh_owner` write public rows. `fwh_app` still can't write them itself.
-   - **What it accepts.** Every user sees the result, so it takes no name or description and refuses a ticker with digits, which keeps a CUSIP or ISIN off a public row (ADR-0009 rule 10).
+   - **What it accepts.** Every user sees the result, so it takes no name or description and refuses a ticker with digits and any exchange outside a fixed list, which keeps a CUSIP or ISIN off a public row (ADR-0009 rule 10).
    - **When it isn't sure,** it returns null and adds nothing. The rules are in the [data model](../data-model.md#security-identifiers).
    - **What it doesn't check.** Any `fwh_app` session can add a well-formed ticker that doesn't exist. The row stays unverified until market data confirms it.
 

@@ -111,7 +111,7 @@ def test_a_missing_exchange_uses_the_only_match(
 
 def test_an_existing_security_is_never_changed(conn: Connection) -> None:
     ticker = new_ticker()
-    created = find(conn, ticker)
+    created = find(conn, ticker, "XNAS")
     before = rows(conn, created)
     assert find(conn, ticker, "XNAS", "etf", date(2020, 1, 2)) == created
     assert rows(conn, created) == before
@@ -134,8 +134,16 @@ def test_text_that_is_not_a_us_ticker_needs_review(conn: Connection, ticker: str
     assert_needs_review(conn, ticker)
 
 
-@pytest.mark.parametrize("exchange", ["xnas", "New York", ""])
-def test_an_exchange_that_is_not_a_code_needs_review(conn: Connection, exchange: str) -> None:
+def test_the_first_exchange_named_is_remembered(conn: Connection) -> None:
+    ticker = new_ticker()
+    created = find(conn, ticker)
+    assert find(conn, ticker, "XNAS") == created
+    assert_needs_review(conn, ticker, "XNYS")
+    assert [find(conn, ticker, exchange) for exchange in ("XNAS", None)] == [created] * 2
+
+
+@pytest.mark.parametrize("exchange", ["037833100", "US0378331005", "NASDAQ", "NYSE", "xnas", ""])
+def test_anything_but_a_known_exchange_code_needs_review(conn: Connection, exchange: str) -> None:
     assert_needs_review(conn, new_ticker(), exchange)
 
 
