@@ -62,6 +62,15 @@ def test_an_exchange_that_was_another_securitys_needs_review(owner: Connection) 
     assert_needs_review(owner, ticker, "XNAS")
 
 
+def test_a_securitys_own_older_exchange_row_is_no_conflict(owner: Connection) -> None:
+    ticker = new_ticker()
+    security_id = add(owner, ticker)
+    row = {"security_id": security_id, "id_type": "TICKER", "value": ticker, "exchange": "XNAS"}
+    old = {"source": "market_data", "valid_to": date(2020, 1, 1)}
+    insert(owner, "security_identifiers", row | old)
+    assert find(owner, ticker, "XNAS") == security_id
+
+
 def test_an_index_is_never_returned(owner: Connection) -> None:
     ticker = new_ticker()
     add(owner, ticker, "index")

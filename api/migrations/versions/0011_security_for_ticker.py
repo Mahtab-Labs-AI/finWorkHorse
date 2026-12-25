@@ -87,7 +87,11 @@ CREATE_FUNCTION = r"""
                  WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
                    AND daterange(i.valid_from, i.valid_to) @> security_for_ticker.trade_date
                 ON CONFLICT DO NOTHING;
-                IF NOT FOUND THEN
+                IF NOT FOUND AND EXISTS (
+                    SELECT FROM public.security_identifiers AS i
+                     WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
+                       AND i.exchange = security_for_ticker.exchange
+                       AND i.security_id <> found_id) THEN
                     RETURN NULL;
                 END IF;
             END IF;
