@@ -15,13 +15,22 @@ from hashlib import sha256
 from api.importers.reader import ImportFileError, Line, different_columns
 
 MAX_KEPT = 100  # Longer text is a description
-# A column that can't be kept as text: it may describe or name a person, or it identifies a security
+# Names of columns that can't be kept as text: they describe, name a person or identify a security
 _NOT_KEPT = re.compile(
-    r"description|memo|note|detail|comment|name|account|address|\b(?:cusip|isin)\b", re.IGNORECASE
+    r"desc|memo|note|detail|comment|remark|name|owner|holder|payee|beneficiary|client|customer"
+    r"|account|acct|address|mail|phone|cusip|sedol|(?<![a-z])isin",
+    re.IGNORECASE,
 )
-_ISO_DATE = re.compile(r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b")
-# An e-mail address, an account number such as 1234-5678, or the end of one, such as ...123
-_PERSONAL = re.compile(r"@|[0-9](?:[ -]?[0-9]){6}|(?:\.{3}|…|[Xx*]{2,}-?)[0-9]{3}")
+_SECURITY_NUMBER = re.compile(r"[0-9A-Z][0-9]{2}[0-9A-Z]{5}[0-9]|[A-Z]{2}[0-9A-Z]{9}[0-9]")
+_DAY = r"(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}/[0-9]{2}/[0-9]{4})"
+_DATE = re.compile(rf"(?<![0-9]){_DAY}(?:[T ][0-9]{{2}}:[0-9]{{2}}(?::[0-9]{{2}})?)?(?![0-9])")
+_AMOUNT = re.compile(r"-?\$[0-9,]+(?:\.[0-9]+)?|-?[0-9,]+\.[0-9]+")
+# An e-mail address, seven digits such as 1234-5678 or a phone number, or the end of an account
+# number, such as ...123, XX-123 or x123
+_PERSONAL = re.compile(
+    r"@|[0-9](?:[ ./()-]{0,3}[0-9]){6}"
+    r"|(?:\.{3}|…|ending (?:in )?|(?<![Xx*])(?:[Xx*]{2,}|(?<![A-Za-z])[Xx*])[ -]?)[0-9]{3}"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,7 +79,8 @@ class MappingError(ImportFileError):
 
 
 def looks_personal(text: str) -> bool:
-    return bool(_PERSONAL.search(_ISO_DATE.sub(",", text)))
+    """Whether text may hold an e-mail address or an account, phone or tax number."""
+    return not _AMOUNT.fullmatch(text) and bool(_PERSONAL.search(_DATE.sub(",", text)))
 
 
 def fingerprint(headings: Sequence[str]) -> str:
@@ -114,8 +124,8 @@ def map_columns(
         cells = dict(enumerate(line.cells))
         row = tuple(cells.get(places[name], "") if name else "" for name in sources)
         wrong_length = ("",) if len(cells) != len(headings) else ()
-        kept = ((label, cells.get(places[name], "")) for name, label in mapping.kept.items())
-        extra = tuple((label, text) for label, text in kept if text)
+        kept = [] if wrong_length else mapping.kept.items()
+        extra = tuple((label, cells[places[name]]) for name, label in kept if cells[places[name]])
         mapped.append(Line(line.number, row + wrong_length, line.cells, extra))
     return mapped
 
@@ -185,15 +195,17 @@ def _check_kept(headings: Sequence[str], lines: list[Line], mapping: ColumnMap) 
     labels = [label.strip().casefold() for label in mapping.kept.values()]
     if len(set(labels)) != len(labels):
         raise MappingError("Two kept columns have the same label.")
+    whole = [line.cells for line in lines if len(line.cells) == len(headings)]
     for name, label in mapping.kept.items():
         if headings.count(name) != 1 or name in mapping.columns.values():
             raise MappingError("A kept column isn't in the file, is there twice or is matched.")
         place = headings.index(name)
-        texts = {name, label, *(line.cells[place] for line in lines if place < len(line.cells))}
+        texts = {name, label, *(cells[place] for cells in whole)}
         if (
             not label.strip()
             or any(map(_NOT_KEPT.search, (name, label)))
-            or any(looks_personal(text) or len(text) > MAX_KEPT for text in texts)
+            or any(len(text) > MAX_KEPT or looks_personal(text) for text in texts)
+            or any(map(_SECURITY_NUMBER.fullmatch, texts))
         ):
             raise MappingError(
                 f"Column {place + 1} can't be kept: it may hold a description, personal details "

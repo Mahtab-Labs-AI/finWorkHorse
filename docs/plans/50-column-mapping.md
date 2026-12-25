@@ -134,6 +134,8 @@ The mapping code knows nothing about Schwab: each bank's code passes in its colu
 > **Changed after the code review of #215:** the user must always say which column is Description, or that there is none. The check on the trades looks only at their four numbers, so an empty symbol or a bad date doesn't count. **In a mapped file, a trade must match to the cent,** or it goes to review: the allowance of one cent (#52) could hide a fee of one cent in another column (M13). A file with a separate Trade Date column is stopped (M14), because Date is the posted date and lots need the trade date.
 >
 > **Added by the maintainer after the review of #218:** the preview (part 3) warns about every ignored column that holds dollar amounts, and shows its total. A fee in such a column is lost when Amount is before fees, and no check can catch that.
+>
+> **Changed after the code review of #217:** the rules for kept columns below are wider in the code. They also refuse short forms such as "Acct" and "Desc", words such as "Remarks", "Owner" and "Phone", numbers with other separators, "x1234" and "ending 1234", and columns or values that look like a CUSIP or ISIN. Dates and amounts are always fine. Rows of the wrong length don't count.
 
 No database. Files:
 - **New `api/importers/mapping.py`:** `KnownLayout` (what a bank's code knows), `ColumnMap` (what the user confirmed), `suggest`, `apply`, `fingerprint`, `looks_private`, and `MappingNeededError` with the open columns. That error is a kind of `ImportFileError` with today's text, so existing callers and tests see no difference.

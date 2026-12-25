@@ -4,7 +4,14 @@ from collections.abc import Mapping
 
 import pytest
 
-from api.importers.mapping import ColumnMap, MappingError, MappingNeededError, fingerprint, suggest
+from api.importers.mapping import (
+    ColumnMap,
+    MappingError,
+    MappingNeededError,
+    fingerprint,
+    looks_personal,
+    suggest,
+)
 from api.importers.reader import ImportFileError
 from api.importers.rows import ParsedFile
 from api.importers.schwab import COLUMNS, LAYOUT, read_schwab
@@ -241,19 +248,21 @@ def test_nothing_shows_text_from_the_file() -> None:
     assert not any(text in shown for text in (SECRET, "HIDDEN", "My label"))
 
 
+PERSONAL = [
+    *("person@example.test", "ref 1234567", "1234-5678", "1234/5678", "1234  5678", "12345678"),
+    *("555.123.4567", "(555) 123-4567", "123.45.6789", "Brokerage ...123", "XXXX-1234", "AXX123"),
+    *("x1234", "*1234", "ending in 1234", "00000A107", "US00000A1079"),
+]
+
+
 @pytest.mark.parametrize(
     ("name", "label", "value"),
     [
-        ("Security Description", "Text", "x"),
+        *((name, "Text", "x") for name in ("Security Description", "Desc", "Account", "Acct")),
+        *((name, "Text", "x") for name in ("Remarks", "Owner", "CUSIP_No", "ISINCode")),
         ("Venue", "My notes", "x"),
-        ("Account", "Place", "x"),
-        ("CUSIP", "Code", "x"),
         ("Venue", " ", "x"),
-        ("Venue", "Venue", "person@example.test"),
-        ("Venue", "Venue", "ref 1234567"),
-        ("Venue", "Venue", "1234-5678"),
-        ("Venue", "Venue", "Brokerage ...123"),
-        ("Venue", "Venue", "XXXX-1234"),
+        *(("Venue", "Venue", value) for value in PERSONAL),
         ("Venue", "Venue", "x" * 101),
     ],
 )
@@ -265,7 +274,13 @@ def test_a_column_that_may_hold_personal_details_is_not_kept(
     assert value == "x" or value not in str(error.value)
 
 
-@pytest.mark.parametrize("value", ["2026-03-02", "03/02/2026", "XNYS", "1,010.50", "$0.01", "T+1"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        *("2026-03-02", "03/02/2026", "2026-03-02T10:15:00", "03/02/2026 10:15:00", "1,010.50"),
+        *("$0.01", "-$1234567.89", "1.2345678", "XNYS", "T+1", "TX123", "settles 03/02/2026"),
+    ],
+)
 def test_an_ordinary_value_is_kept(value: str) -> None:
     (item,) = read([*COLUMNS, "Venue"], [*BUY, value], kept={"Venue": "Place"}).transactions
     assert item.extra == (("Place", value),)
@@ -293,3 +308,19 @@ def test_a_split_keeps_the_new_shares_text() -> None:
     old = [*new[:2], "000000AA1", "ALDER XXXREVERSE SPLIT", "-30", "", "", "", "old"]
     (item,) = read([*COLUMNS, "Venue"], new, old, kept={"Venue": "Place"}).transactions
     assert item.extra == (("Place", "new"),)
+
+
+def test_a_row_of_the_wrong_length_does_not_decide_what_is_kept() -> None:
+    parsed = read([*COLUMNS, "Venue"], [*BUY, "XNYS"], [*BUY, "1234567", "x"], kept={"Venue": "V"})
+    assert parsed.transactions[0].extra == (("V", "XNYS"),)
+    assert [row.reason for row in parsed.review] == ["columns"]
+
+
+def test_isin_is_only_found_as_a_word() -> None:
+    (item,) = read([*COLUMNS, "Rising"], [*BUY, "x"], kept={"Rising": "Rising"}).transactions
+    assert item.extra
+
+
+def test_a_long_text_is_checked_quickly() -> None:
+    for text in ("x" * 100_000, "*" * 100_000, "1" * 6 + " " * 100_000):
+        assert not looks_personal(text)
