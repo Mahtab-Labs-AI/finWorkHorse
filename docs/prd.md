@@ -89,7 +89,7 @@ MVP = must ship first; v1 = next release; v2 = later.
 | FR-06 | Lots | Corporate actions adjust lots: splits, reverse splits, symbol changes and delistings (MVP, see FR-47); spin-offs (v1) | MVP / v1 |
 | FR-07 | Grouping | Group by asset class, sector, industry, account, country, market cap, underlying, custom tag; any grouping nested under another | MVP |
 | FR-08 | Drill-down | Click any group to drill to the next level, down to asset and lot; breadcrumb back up; sunburst for the top two levels, icicle/treemap + table below | MVP |
-| FR-09 | Returns | $ and % return for every position and group: unrealized, realized, income, account costs, total; TWR and MWR (XIRR) for any date range | MVP |
+| FR-09 | Returns | $ and % return for every position and group: unrealized, realized, income, account costs, total; TWR and MWR (XIRR) for any date range, both cumulative, plus the yearly XIRR when held for a year or more | MVP |
 | FR-10 | Allocation history | Allocation by any grouping over a selectable range, daily / weekly / monthly; trades and deposits marked on the timeline | MVP |
 | FR-11 | Compare groups | Line chart of cumulative return for 2–8 selected groups over time, rebased to 100 | MVP |
 | FR-12 | Risk | Volatility, Sortino, max drawdown, skew, Sharpe (Advanced), Calmar, beta, alpha, VaR/CVaR; rolling versions in v1 | MVP / v1 |
@@ -129,7 +129,7 @@ MVP = must ship first; v1 = next release; v2 = later.
 | FR-46 | Market data | Market calendar in price sync: weekends, holidays, early closes | MVP |
 | FR-47 | Corporate actions | Delisted and renamed securities: history kept, new activity still allowed, final value handled | MVP |
 | FR-48 | Settings | Display settings: date and number formats, first day of week, digest day | MVP |
-| FR-49 | Returns | Headline return selector on the dashboard: TWR, money-weighted or simple | MVP |
+| FR-49 | Returns | Headline return selector on the dashboard: TWR, money-weighted (the rate for the period, not the yearly one) or simple | MVP |
 | FR-50 | Returns | Monthly returns by calendar year, shown in Simple mode | MVP |
 | FR-51 | Charts | Buy and sell markers on each asset's price chart | MVP |
 | FR-52 | Import | Row fixes made in the app survive re-import (overrides keyed to the row hash) | MVP |

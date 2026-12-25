@@ -28,7 +28,7 @@
    },
    {
     "code": "price_stale",
-    "field": "xirr_annualized"
+    "field": "xirr_period"
    },
    {
     "code": "price_stale",
@@ -37,6 +37,10 @@
    {
     "code": "price_stale",
     "field": "unrealized_change"
+   },
+   {
+    "code": "period_under_one_year",
+    "field": "xirr_annualized"
    }
   ],
   "period_start": "2026-01-01",
@@ -47,7 +51,9 @@
   "day_change_date": "2026-11-30",
   "day_return": "0.0019319781",
   "twr": "0.0889044771",
-  "xirr_annualized": "0.0994777622",
+  "xirr_period": "0.0906575814",
+  "xirr_annualized": null,
+  "xirr_days": 334,
   "total_return_amount": "6485.050000",
   "unrealized_change": "5535.100000",
   "realized_pnl": "814.800000",

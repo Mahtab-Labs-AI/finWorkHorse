@@ -24,7 +24,7 @@ STUBS = {
 }
 # The only fields that may be an integer or plain text. Anything else must be a decimal string, a
 # date, an id or a fixed set of values, so a money or ratio field can't slip in under a new name.
-INTEGERS = {"limit", "missing_mark_count", "stale_mark_count"}
+INTEGERS = {"limit", "missing_mark_count", "stale_mark_count", "xirr_days"}
 TEXT = {
     *("currency", "data_sources", "detail", "field", "group_path", "id", "label", "node", "nodes"),
     *("cursor", "dimension", "name", "next_cursor", "occ_symbol", "ticker", "underlying_ticker"),

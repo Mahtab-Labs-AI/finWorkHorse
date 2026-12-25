@@ -2,6 +2,7 @@
 
 import csv
 import json
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -11,6 +12,7 @@ import pytest
 from pydantic import BaseModel
 
 from api.schemas.activity import LotPage, TransactionPage, TransactionType
+from api.schemas.common import FlagCode
 from api.schemas.holdings import AllocationHistory, HoldingsTree
 from api.schemas.performance import PerformanceSeries, PerformanceSummary
 from fixtures.demo import build
@@ -166,7 +168,7 @@ def test_every_flag_names_a_field_of_what_it_describes(scope: str) -> None:
 def test_a_stale_price_is_flagged_on_every_figure_it_affects() -> None:
     exact = {"realized_pnl", "income", "account_costs"}
     figures = {
-        *("market_value", "value_change", "day_change", "day_return", "twr", "xirr_annualized"),
+        *("market_value", "value_change", "day_change", "day_return", "twr", "xirr_period"),
         *("total_return_amount", "unrealized_change"),
     }
 
@@ -185,10 +187,34 @@ def test_xirr_grows_the_opening_value_and_deposits_to_the_closing_value(scope: s
         flows.append(("2026-04-30", Decimal(5000)))
     grown = Decimal(0)
     for day, amount in flows:
-        years = Decimal((end - date.fromisoformat(day)).days) / 365
-        grown += amount * (1 + Decimal(summary["xirr_annualized"])) ** years
+        share = Decimal((end - date.fromisoformat(day)).days) / summary["xirr_days"]
+        grown += amount * (1 + Decimal(summary["xirr_period"])) ** share
 
     assert abs(grown - closing) < Decimal("0.0001")
+
+
+@pytest.mark.parametrize("scope", SCOPES)
+def test_a_period_under_a_year_has_no_yearly_rate(scope: str) -> None:
+    summary = load(scope)["summary"]
+    codes = [flag["code"] for flag in summary["flags"] if flag["field"] == "xirr_annualized"]
+
+    assert summary["xirr_days"] == 334
+    assert summary["xirr_annualized"] is None
+    assert codes == ["period_under_one_year"]
+
+
+def test_without_flows_the_money_weighted_return_is_the_time_weighted_one() -> None:
+    summary = load("roth")["summary"]
+
+    assert summary["xirr_period"] == summary["twr"]
+
+
+def test_the_methodology_uses_only_flag_codes_the_api_has() -> None:
+    table = METHODOLOGY.read_text().split("| XIRR case |")[1].split("\n\n")[0]
+    named = {code for row in table.splitlines()[2:] for code in re.findall("`([a-z_]+)`", row)}
+
+    assert "period_under_one_year" in named
+    assert named - {"xirr_period", "xirr_annualized"} <= set(get_args(FlagCode))
 
 
 def test_the_accounts_add_up_to_the_whole() -> None:
