@@ -62,11 +62,12 @@ golden: ## golden-file tests; the FIFO cases fail until #59
 
 lint: lint-python lint-web ## ruff, mypy, eslint and tsc
 
-lint-python: ## ruff check, ruff format --check, mypy, import contracts
+lint-python: ## ruff check, ruff format --check, mypy, import contracts, float scan
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run mypy
 	uv run lint-imports --no-cache
+	uv run python -m tools.check_float_boundary
 
 lint-web: ## eslint and tsc
 	cd web && pnpm lint && pnpm typecheck

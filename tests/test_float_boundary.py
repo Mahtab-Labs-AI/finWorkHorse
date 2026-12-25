@@ -1,0 +1,97 @@
+"""tools/check_float_boundary.py catches a bad example of each rule (ADR-0010 section 10)."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tools.check_float_boundary import main, scan
+
+ROOT = Path(__file__).parents[1]
+
+# (bad code, the same thing done right)
+RULES = [
+    ("float(x)", "str(x)"),
+    ("list(map(float, xs))", "isinstance(x, float)"),
+    ("f(kind=float)", "def f(x: float, *y: list[float]) -> float | None: ..."),
+    ("from decimal import Decimal\nDecimal(0.1)", "from decimal import Decimal\nDecimal('0.1')"),
+    ("import decimal as d\nd.Decimal(-0.1)", "import decimal as d\nd.Decimal(-1)"),
+    ("Decimal.from_float(x)", "Decimal.from_tuple(x)"),
+    ("import math as m\nm.sqrt(x)", "import math as m\nm.gcd(4, 6)"),
+    ("from math import floor\nfloor(x)", "from math import isqrt\nisqrt(4)"),
+    ("column.astype('float64')", "column.astype('string')"),
+    ("import numpy as np\nnp.float64", "import numpy as np\nnp.int64"),
+    ("x == 0.1", "x == 1"),
+    ("0.5 != x", "x < 0.5"),
+    ("x in (1, 0.5)", "x in (1, 2)"),
+    ("rates[0.1]", "rates['0.1']"),
+    ("rates.get(0.1)", "sleep(0.1)"),
+    ("import pandas as pd\npd.read_sql(q, c)", "pd.read_sql(q, c, coerce_float=False)"),
+    ("pd.DataFrame.from_records(r)", "pd.DataFrame.from_records(r, coerce_float=False)"),
+    ("frame['pnl'].mean()", "import statistics\nstatistics.mean(xs)"),
+    ("frame.std()", "frame.sum()"),
+    ("import json\njson.loads(x)", "import json\njson.loads(x, parse_float=Decimal)"),
+    ("from json import load\nload(x, parse_float=str)", "import json\njson.dumps(x)"),
+    ("Numeric(20, 6, asdecimal=False)", "Numeric(20, 6, asdecimal=True)"),
+    ("len(xs) / 2", "Decimal(len(xs)) / 2"),
+    ("text('SELECT ln(amount)')", "text('SELECT max(amount)')"),
+    ("sql = 'percentile_cont (0.5) WITHIN GROUP'", "'''Docstring: exp(x) and power(x, 2).'''"),
+    ("sql = 'SELECT amount::float8'", "sql = 'SELECT amount::numeric'"),
+    ("sql = f'SELECT {column}::double precision'", "sql = f'SELECT {column}::text'"),
+    ("sql = f'CAST({column} AS DOUBLE PRECISION)'", "sql = f'CAST({column} AS numeric(20, 6))'"),
+    ("from sqlalchemy import func\nfunc.power(x, 2)", "from sqlalchemy import func\nfunc.sum(x)"),
+    ("import sqlalchemy as sa\nsa.cast(x, sa.Float)", "import sqlalchemy as sa\nsa.Numeric(20, 6)"),
+]
+
+
+@pytest.mark.parametrize(("bad", "good"), RULES, ids=[bad.splitlines()[-1] for bad, _ in RULES])
+def test_each_rule(bad: str, good: str) -> None:
+    assert [line for line, _, _ in scan(bad)] == [bad.count("\n") + 1]
+    assert scan(good) == []
+
+
+def write(root: Path, path: str, source: str) -> None:
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / path).write_text(source)
+
+
+def test_a_planted_file_fails_in_any_folder_but_a_float_zone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for path in ("numeric.py", "returns/xirr.py", "risk/ratios.py", "tests/test_numeric.py"):
+        write(tmp_path, f"analytics/{path}", "float(x)\n")
+    for path in ("web/node_modules/tool.py", ".venv/lib.py"):
+        write(tmp_path, path, "float(x)\n")
+    write(tmp_path, "analytics/money.py", "")
+    assert main(tmp_path, {}) == 0
+
+    for path in ("analytics/returns/twr.py", "analytics/lots/risk/x.py", "brand_new/numeric.py"):
+        write(tmp_path, path, "\nfloat(x)\n")
+    capsys.readouterr()
+    assert main(tmp_path, {}) == 1
+    assert [line.split(": ")[0] for line in capsys.readouterr().out.splitlines()] == [
+        "analytics/lots/risk/x.py:2",
+        "analytics/returns/twr.py:2",
+        "brand_new/numeric.py:2",
+    ]
+
+
+def test_an_allowed_use_passes_and_an_unused_entry_fails(tmp_path: Path) -> None:
+    allowed = {("api/keys.py", "json.load"): "no amounts"}
+    write(tmp_path, "api/keys.py", "import json\njson.load(x)\n")
+    assert main(tmp_path, allowed) == 0
+    write(tmp_path, "api/keys.py", "import json\njson.load(x)\nfloat(x)\n")
+    assert main(tmp_path, allowed) == 1
+    write(tmp_path, "api/keys.py", "")
+    assert main(tmp_path, allowed) == 1
+
+
+def test_an_empty_tree_fails(tmp_path: Path) -> None:
+    assert main(tmp_path, {}) == 1
+
+
+def test_make_lint_runs_the_scan_and_the_repo_passes() -> None:
+    assert main() == 0
+    command = ["make", "--dry-run", "lint-python"]
+    recipe = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    assert "tools.check_float_boundary" in recipe
