@@ -94,7 +94,7 @@ Long term means held more than one year, counted from the day after the trade da
 Lots, closures and valuations are derived data and are rebuilt when the rules change.
 
 - `lots`, `lot_closures`, `lot_flags`, `valuation_daily` and any persisted ratio carry `calc_version`. The code constant `CALC_VERSION` is bumped by any change to rounding, allocation, ordering or lot rules, and by any golden-file change that changes semantics.
-- A version bump enqueues one rebuild job per account (ARQ job id per account, so jobs coalesce). The job is idempotent: it writes new rows and swaps them in one transaction.
+- A version bump enqueues one rebuild job per account (ARQ job id per account, so jobs coalesce). The job is idempotent: it writes new rows and swaps them in one transaction. A lot that still exists is updated in place, because other tables point at it (*changed in #185*).
 - Realized P&L differences per closure between versions are written to `audit_log`, and the user sees a "recalculated" flag with the date.
 - Re-imports and back-dated edits mark the account dirty from the earliest affected trade date; the rebuild runs from that date forward. While dirty, the UI shows "recomputing". A failed rebuild marks the values stale, never leaves them looking current.
 
@@ -125,7 +125,7 @@ account.yaml            lot_method: FIFO, currency: USD
 transactions.csv        canonical internal format with seq (not a broker CSV)
 expected.lots.csv       open_txn_id, open_date, qty_open, qty_remaining, cost_total, cost_remaining, basis_status, status
 expected.closures.csv   open_txn_id, close_txn_id, qty, proceeds, cost, realized_pnl, term
-expected.flags.csv      txn_id, flag, qty_unmatched
+expected.flags.csv      txn_id, flag, qty_unmatched, proceeds_unmatched
 ```
 
 Lots are keyed by `open_txn_id` from `transactions.csv`, not by a database id. Every number is a string at storage scale: money 6 places, quantities 8.

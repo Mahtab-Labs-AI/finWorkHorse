@@ -226,7 +226,7 @@ Responses carry `as_of` (last price date) and `data_sources` so the UI can show 
 
 ### Signs and units
 
-These apply to API responses. Money, prices, quantities and ratios are JSON strings (ADR-0010 section 4 rule 7).
+These apply to API responses. Money, prices, quantities and ratios are JSON strings (ADR-0010 section 4 rule 7). Stored transactions, lots and closures have the same signs. The lot engine doesn't: it takes positive quantities and a side, and `api/lots/stored.py` is the only code that converts between the two (#196).
 
 | Value | Rule |
 | --- | --- |
