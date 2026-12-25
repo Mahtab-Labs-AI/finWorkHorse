@@ -1,0 +1,4 @@
+"Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Amount"
+"07/06/2026 as of 07/02/2026","Cash Dividend","ALDX","ALDER EXAMPLE INC","","","","$2.00"
+"07/03/2026","Buy","ALDX","ALDER EXAMPLE INC","1","$10.00","","-$10.00"
+"07/02/2026","Buy","ALDX","ALDER EXAMPLE INC","2","$10.00","","-$20.00"

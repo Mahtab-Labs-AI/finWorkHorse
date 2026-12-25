@@ -1,0 +1,72 @@
+"""What a broker file is read into: transactions, and the rows that need a person."""
+
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+from api.schemas.activity import TransactionType
+
+# Why a row needs a person. The text for each is in MESSAGES.
+Reason = Literal[
+    "columns",
+    "corporate_action",
+    "missing",
+    "option",
+    "sign",
+    "split",
+    "symbol",
+    "unexpected_value",
+    "unknown_action",
+    "unreadable",
+]
+
+# Never quote the file here: messages reach logs, and a cell can hold anything.
+MESSAGES: dict[Reason, str] = {
+    "columns": "The row has too few or too many columns.",
+    "corporate_action": "Mergers, spin-offs and other reorganizations need to be entered by hand.",
+    "missing": "A value that this kind of row needs is empty.",
+    "option": "Option rows can't be read yet.",
+    "sign": "The quantity, amount or fees don't fit this kind of row.",
+    "split": "A split needs two matching rows, one for the new shares and one for the old.",
+    "symbol": "The symbol isn't a US ticker. Bonds can't be read yet.",
+    "unexpected_value": "The row has a value that this kind of row shouldn't have.",
+    "unknown_action": "The importer doesn't know this action.",
+    "unreadable": "A date or number can't be read.",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ImportedTransaction:
+    """One transaction with the stored signs (docs/architecture.md, "Signs and units")."""
+
+    lines: tuple[int, ...]  # The lines of the file it came from; a split has two
+    type: TransactionType
+    trade_date: date  # The effective date, when the broker gives two
+    posted_date: date
+    seq: int  # Order within the trade date, from 1
+    symbol: str | None
+    description: str = field(repr=False)
+    qty: Decimal | None
+    price: Decimal | None
+    amount: Decimal
+    fees: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewRow:
+    line: int
+    reason: Reason
+    cells: tuple[str, ...] = field(repr=False)  # As in the file, to show to its owner
+
+    @property
+    def message(self) -> str:
+        return MESSAGES[self.reason]
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedFile:
+    """Every line of the file but the header and blank ones is in one of the two lists."""
+
+    transactions: list[ImportedTransaction]  # Oldest first
+    review: list[ReviewRow]  # In the file's order

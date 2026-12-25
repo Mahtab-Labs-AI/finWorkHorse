@@ -72,7 +72,7 @@ FX tables arrive in v2 (USD-only MVP), but the type is fixed now so v2 needs no 
 | Display | `ROUND_HALF_UP` to the currency's minor unit from `currencies`, never a fixed 2 |
 | Analytics totals | Sum unrounded stored values |
 
-Checked on Nov 28, 2026 against an anonymized Schwab transactions export (76 rows, not committed): Schwab rounds trade amounts half-up. Two half-cent cases tell the methods apart (4193.985 shown as 4193.99, 8500.485 as 8500.49; half-even would give .98 and .48), and all 49 buys and sells equal qty x price rounded half-up, plus fees on buys and minus fees on sells. The importer may use that identity as a cross-check, but the broker's `amount` stays the source of truth. Fidelity and IBKR are still to be checked.
+Checked on Nov 28, 2026 against an anonymized Schwab transactions export (76 rows, not committed): Schwab rounds trade amounts half-up. Two half-cent cases tell the methods apart (4193.985 shown as 4193.99, 8500.485 as 8500.49; half-even would give .98 and .48), and all 49 buys and sells equal qty x price rounded half-up, plus fees on buys and minus fees on sells. *Checked again in #181* on a longer export: 999 of 1,001 trades match exactly and two differ by one cent. The importer may use that identity as a cross-check with a one-cent tolerance, but the broker's `amount` stays the source of truth. Fidelity and IBKR are still to be checked.
 
 ### 6. Lot ordering, oversells and missing history
 
@@ -189,7 +189,7 @@ The same Schwab export contains row types that the FIFO cases F01–F13 do not c
 | Reorganized Issue | Paired reorganization rows for one holding | Corporate actions (FR-06) |
 | Qualified Dividend | Income; no lot change | Returns (FR-09, #71) |
 | Bank Interest | Cash income with no security | Cash and returns (FR-09) |
-| Date "MM/DD/YYYY as of MM/DD/YYYY" | Carries a second, effective date; the importer keeps both, and which one drives lot dates and holding periods is decided in the importer task | Schwab importer (E2) |
+| Date "MM/DD/YYYY as of MM/DD/YYYY" | Carries a second, effective date. *Decided in #181:* the effective ("as of") date is the trade date, so it drives lot dates and holding periods. The importer keeps the posted date too | Schwab importer (E2) |
 
 ## Alternatives considered
 

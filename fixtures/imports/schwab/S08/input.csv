@@ -1,0 +1,8 @@
+"Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Amount"
+"10/05/2026","Stock Split","GUMX","GUM EXAMPLE INC","25","","",""
+"10/02/2026","Reverse Split","ALDX","ALDER EXAMPLE INC","30","","",""
+"10/02/2026","Reverse Split","000000CC3","ALDER EXAMPLE XXXREVERSE SPLIT EFF: 10/02/26","-300","","",""
+"10/02/2026","Reverse Split","BIRX","BIRCH EXAMPLE INC","3","","",""
+"10/02/2026","Reverse Split","000000DD4","BIRCH EXAMPLE XXXREVERSE SPLIT EFF: 10/02/26","-70","","",""
+"10/01/2026","Stock Split","ELMX","ELM EXAMPLE INC","50","","",""
+"10/01/2026","Stock Split Adj","000000EE5","ELM EXAMPLE INCFORWARD SPLIT WITH STOCK SPLIT SHARES","-5","","",""
