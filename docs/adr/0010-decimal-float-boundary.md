@@ -162,7 +162,7 @@ Lots are keyed by `open_txn_id` from `transactions.csv`, not by a database id. E
 
 Out of scope for #59: other lot methods, splits (FR-06), options lots (FR-22), transfers in, wash sales.
 
-**Returns golden files (#71)** are written when #71 is refined in S3. They must cover about a quarter of history reusing F04 and F05 lots, a dividend, a deposit and a withdrawal; assert exactly that unrealized + realized + income equals MV(end) - MV(start) - net flows; test TWR at both account level (deposits are flows) and asset level (buys, sells and income are flows); and use a relative tolerance for XIRR. *(Amended 2026-12-24, #144: "+ income" removed, because an account already holds it as cash; income added to the asset-level flows. The formulas are in [analytics-methodology.md](../analytics-methodology.md).)*
+**Returns golden files (#71)** are written when #71 is refined in S3. They must cover about a quarter of history reusing F04 and F05 lots, a dividend, a deposit and a withdrawal; assert exactly that unrealized + realized + income + account costs equals MV(end) - MV(start) - net flows; test TWR at both account level (deposits are flows) and asset level (buys, sells, income and linked fees are flows); and use a relative tolerance for XIRR. *(Amended 2026-12-24, #144: "+ income" removed, because an account already holds it as cash; income added to the asset-level flows. Amended again for #170: account costs added as the fourth part. The formulas are in [analytics-methodology.md](../analytics-methodology.md).)*
 
 ## Consequences
 

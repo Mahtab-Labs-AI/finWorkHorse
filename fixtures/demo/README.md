@@ -43,6 +43,9 @@ Docker, run `uv run uvicorn fixtures.demo.server:app --port 8001`, then in `web/
 
 **Worked out by hand**
 
+- Taxable account costs: the 25.00 account fee on 2026-06-30, so -25.00.
+- Roth income: 35.00 from BRY1, and 60.00 from WLD1 less 9.00 of foreign tax withheld (a row of its
+  own), so 86.00.
 - Closed put spread: received 358.70 - 181.30 = 177.40, paid 101.30 - 38.70 = 62.60, so it made
   114.80 after 5.20 of fees.
 - ALD1: 50 shares for 7000.00, then a 2:1 split: 100 shares, still 7000.00.

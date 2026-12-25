@@ -25,7 +25,7 @@ Stored transactions use the same signs as the API ([Signs and units](../architec
 
 3. **The importer never works out accrued interest from what is left over.** If a broker includes it in the amount without saying so, the check above fails and the row waits for the user. If a broker reports it as a row of its own, that row is stored as its own `interest` transaction with its own `row_hash`, and the trade's `accrued_interest` stays null. Merging the two would let a re-import add the interest again.
 
-4. **A coupon is an `interest` transaction linked to the bond** through `security_id`, with no quantity. Bank and margin interest use the same type without a security.
+4. **A coupon is an `interest` transaction linked to the bond** through `security_id`, with no quantity. Bank interest uses the same type without a security. *(Amended 2026-12-24, #170: margin interest and stock borrow charges are stored as `fee`, so that the type, not the sign, separates income from costs. One exception: if a broker reports a single net interest row for a month, a net charge is a `fee` and a net credit is `interest`. A reversal always takes the type of the row it reverses.)*
 
 5. **Maturity and calls are a new type, `redemption`.** The quantity is negative, the amount is the cash received, and the lots close at that amount less any accrued interest. At maturity the price is normally 1. A call can pay a different price or cover only part of the holding; a partial call closes lots by the account's lot method. Preferred shares that are called use the same type. A coupon that the broker reports as a row of its own stays an `interest` transaction.
 
