@@ -18,8 +18,8 @@ MAX_KEPT = 100  # Longer text is a description
 # Names of columns that can't be kept as text: they describe, name a person or identify a security
 _NOT_KEPT = re.compile(
     r"desc|memo|note|detail|comment|remark|name|owner|holder|payee|beneficiary|client|customer"
-    r"|account|acct|address|mail|phone|ssn|tax.?id|issuer|company|^\W*security\W*$"
-    r"|cusip|sedol|(?<![a-z])isin",
+    r"|account|acct|a/c|iban|address|mail|phone|birth|dob|passport|ssn|social|tax.?(?:id|payer)"
+    r"|issuer|company|security(?!\W*type)|cusip|sedol|(?<![a-z])isin|(?-i:ISIN)",
     re.IGNORECASE,
 )
 _DATE = re.compile(
@@ -30,6 +30,7 @@ _DATE = re.compile(
 _AMOUNT = re.compile(
     r"[-(]*(?:\$-?[0-9,]+(?:\.[0-9]+)?|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?%)\)?"
 )
+_SEDOL = re.compile(r"[0-9B-DF-HJ-NP-TV-Z]{6}[0-9]")  # May have only two digits
 _NUMBER = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
 _ISO_DATE = re.compile(r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b")
 # An e-mail address, an account number such as 1234-5678, or the end of one, such as ...123
@@ -89,7 +90,7 @@ def looks_personal(text: str) -> bool:
 def can_keep(text: str) -> bool:
     """Only text of a known harmless form: a date, an amount, a number of up to six digits, or words
     with at most two digits. Numbers of accounts, people and securities have more."""
-    if len(text) > MAX_KEPT or "@" in text:
+    if len(text) > MAX_KEPT or "@" in text or _SEDOL.fullmatch(text):
         return False
     if _DATE.fullmatch(text) or _AMOUNT.fullmatch(text):
         return True

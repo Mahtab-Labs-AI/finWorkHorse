@@ -259,7 +259,7 @@ REFUSED = [
         "XXXX-1234",
     ),
     *("x1234", "*1234", "####1234", "\u2022\u20221234", "Ending in 1234", "\u0661\u0662\u0663 x"),
-    *("00000A107", "00000a107", "CUSIP 00000A107", "US00000A1079", "x" * 101),
+    *("00000A107", "00000a107", "CUSIP 00000A107", "US00000A1079", "B0XXXX7", "x" * 101),
 ]
 
 
@@ -269,6 +269,9 @@ REFUSED = [
         *((name, "Text", "x") for name in ("Security Description", "Desc", "Account", "Acct")),
         *((name, "Text", "x") for name in ("Remarks", "Owner", "CUSIP_No", "ISINCode")),
         *((name, "Text", "x") for name in ("SSN", "Tax ID", "Security", "Issuer")),
+        *((name, "Text", "03/02/1970") for name in ("Date of Birth", "DOB", "Passport")),
+        *((name, "Text", "1234") for name in ("Social Security", "Taxpayer ID", "A/C No", "IBAN")),
+        *((name, "Text", "x") for name in ("Security ID", "Security Number", "BondISIN")),
         ("Venue", "My notes", "x"),
         ("Venue", " ", "x"),
         *(("Venue", "Venue", value) for value in REFUSED),
@@ -333,9 +336,10 @@ def test_a_row_of_the_wrong_length_does_not_decide_what_is_kept() -> None:
     assert [row.reason for row in parsed.review] == ["columns"]
 
 
-def test_isin_is_only_found_as_a_word() -> None:
-    (item,) = read([*COLUMNS, "Rising"], [*BUY, "x"], kept={"Rising": "Rising"}).transactions
-    assert item.extra
+@pytest.mark.parametrize("name", ["Rising", "Security Type", "Settle Date", "Reg Fee"])
+def test_an_ordinary_name_is_kept(name: str) -> None:
+    (item,) = read([*COLUMNS, name], [*BUY, "x"], kept={name: name}).transactions
+    assert item.extra == ((name, "x"),)
 
 
 def test_a_long_text_is_checked_quickly() -> None:
