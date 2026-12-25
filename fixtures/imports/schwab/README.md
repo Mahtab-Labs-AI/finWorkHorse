@@ -5,7 +5,8 @@ row, amount or company comes from a real account. A golden file changes only wit
 
 - `input.csv` is the export: newest row first. Line 1 is the header.
 - `transactions.csv` is what must be read, in order. `lines` are the lines it came from; a split
-  uses two. Numbers are written as Schwab gives them, with the stored signs.
+  uses two. Numbers are written as Schwab gives them, with the stored signs. `broker_label` is the
+  Action as Schwab wrote it; a split has the action of the new shares' line.
 - `review.csv` lists every other line, with the reason it needs a person.
 
 | Case | Covers |

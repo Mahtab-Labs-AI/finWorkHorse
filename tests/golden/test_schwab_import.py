@@ -33,6 +33,7 @@ def as_row(item: ImportedTransaction) -> dict[str, str]:
         "seq": str(item.seq),
         "posted_date": item.posted_date.isoformat(),
         "type": item.type,
+        "broker_label": item.broker_label,
         "symbol": item.symbol or "",
         **{name: "" if value is None else f"{value:f}" for name, value in numbers.items()},
     }

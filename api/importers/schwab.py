@@ -215,7 +215,8 @@ def _split(new_line: Line, old_line: Line) -> ImportedTransaction | None:
     """The split in two rows, or None if they aren't clearly one.
 
     Schwab adds the new shares under the ticker, and right below removes the old ones under a
-    nine-character security number. The transaction's quantity is the net change.
+    nine-character security number. The transaction's quantity is the net change, and its label
+    is the new shares' action.
     """
     if new_line.cells[1] not in SPLITS:
         return None
@@ -263,6 +264,7 @@ def _make(
     return ImportedTransaction(
         lines=(row.line,),
         type=kind,
+        broker_label=row.action,
         trade_date=row.trade_date,
         posted_date=row.posted_date,
         seq=0,  # Set by _in_order
