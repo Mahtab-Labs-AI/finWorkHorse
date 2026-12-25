@@ -11,6 +11,7 @@ import jwt
 from api.auth.config import Provider
 from api.auth.discovery import (
     FETCH_ERRORS,
+    FETCH_RETRY_SECONDS,
     FETCH_TIMEOUT_SECONDS,
     Discovery,
     ProviderUnavailable,
@@ -19,7 +20,6 @@ from api.auth.discovery import (
 logger = logging.getLogger(__name__)
 
 CLOCK_SKEW_SECONDS = 60
-FETCH_RETRY_SECONDS = 5
 REQUIRED_CLAIMS = ["exp", "iat", "iss", "aud", "sub", "nonce", "email"]
 # Google sends either spelling. We store one, so a person can't end up with two users.
 ISSUER_ALIASES = {"https://accounts.google.com": "accounts.google.com"}

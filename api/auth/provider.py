@@ -101,7 +101,10 @@ class ProviderClient:
         try:
             answer = fetch_json(self._discovery.endpoints().token, form)
         except HTTPError as error:
-            return None, _refusal(error)
+            reason = _refusal(error)
+            if reason not in OAUTH_ERRORS:
+                self._discovery.forget()  # not a token endpoint's answer: it may have moved
+            return None, reason
         except FETCH_ERRORS:
             self._discovery.forget()
             return None, "no_answer"

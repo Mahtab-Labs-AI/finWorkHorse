@@ -1,11 +1,15 @@
 """The authorization request and the code exchange, for both providers (ADR-0007 decision 2)."""
 
 import dataclasses
+import io
 import json
 import logging
 import time
 import traceback
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.client import IncompleteRead
+from typing import Any
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
 
@@ -164,6 +168,54 @@ def test_discovery_is_cached_and_refreshed(
     real = time.monotonic
     monkeypatch.setattr(time, "monotonic", lambda: real() + 3601)
     client.authorization_url(secrets)
+    assert issuer.fetches[DISCOVERY] == 2
+
+
+@pytest.mark.parametrize("status", [308, 404])
+def test_a_moved_token_endpoint_is_found_without_a_restart(
+    issuer: MockIssuer, client: ProviderClient, secrets: SignInSecrets, status: int
+) -> None:
+    url = client.authorization_url(secrets)
+    issuer.responses["/token"] = issuer.oauth_error("gone", status)
+    with pytest.raises(ProviderUnavailable):
+        client.identity(issuer.authorize(url), secrets)
+    client.authorization_url(secrets)
+    assert issuer.fetches[DISCOVERY] == 2
+
+    issuer.responses["/token"] = issuer.oauth_error("invalid_grant")
+    with pytest.raises(CodeRejected):  # a bad code says nothing about the endpoint
+        client.identity(issuer.authorize(url), secrets)
+    client.authorization_url(secrets)
+    assert issuer.fetches[DISCOVERY] == 2
+
+
+def test_an_outage_costs_one_wait_not_one_per_visitor(
+    issuer: MockIssuer,
+    client: ProviderClient,
+    secrets: SignInSecrets,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def slow(*args: Any, **kwargs: Any) -> io.BytesIO:
+        time.sleep(0.05)
+        return issuer._open(*args, **kwargs)
+
+    def visit(_: int) -> bool:
+        try:
+            return bool(client.authorization_url(secrets))
+        except ProviderUnavailable:
+            return False
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", lambda _, *a, **k: slow(*a, **k))
+    issuer.responses[DISCOVERY] = URLError("down")
+    with ThreadPoolExecutor(8) as pool:
+        assert not any(pool.map(visit, range(8)))
+    assert issuer.fetches[DISCOVERY] == 1
+
+    del issuer.responses[DISCOVERY]
+    real = time.monotonic
+    monkeypatch.setattr(time, "monotonic", lambda: real() + 6)
+    with ThreadPoolExecutor(8) as pool:
+        assert all(pool.map(visit, range(8)))
     assert issuer.fetches[DISCOVERY] == 2
 
 

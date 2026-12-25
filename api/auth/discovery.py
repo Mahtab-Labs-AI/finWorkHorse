@@ -1,6 +1,7 @@
 """OIDC discovery: where one provider's sign-in page, token endpoint and keys are (ADR-0007)."""
 
 import json
+import threading
 import time
 import urllib.request
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 FETCH_TIMEOUT_SECONDS = 5
+FETCH_RETRY_SECONDS = 5
 FETCH_ERRORS = (OSError, HTTPException, ValueError)  # unreachable, cut off or not JSON
 CACHE_SECONDS = 3600
 
@@ -48,21 +50,42 @@ class Discovery:
     def __init__(self, issuer: str) -> None:
         self._issuer = issuer
         self._cached: tuple[float, Endpoints] | None = None
+        self._failed_at: float | None = None
+        self._refresh = threading.Lock()
 
     def endpoints(self) -> Endpoints:
+        if endpoints := self._fresh():
+            return endpoints
+        # Anyone may start a sign-in. One thread fetches, and after a failure the others fail fast
+        # instead of each sitting through a timeout of their own.
+        with self._refresh:
+            if endpoints := self._fresh():
+                return endpoints
+            failed_at = self._failed_at
+            if failed_at is not None and time.monotonic() - failed_at < FETCH_RETRY_SECONDS:
+                raise ConnectionError("the last discovery fetch just failed")
+            try:
+                endpoints = self._fetch()
+            except Exception:
+                self._failed_at = time.monotonic()
+                raise
+            self._failed_at = None
+            self._cached = (time.monotonic(), endpoints)
+            return endpoints
+
+    def _fresh(self) -> Endpoints | None:
         cached = self._cached  # a local copy, because another thread may clear the attribute
-        if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
-            return cached[1]
+        return cached[1] if cached and time.monotonic() - cached[0] < CACHE_SECONDS else None
+
+    def _fetch(self) -> Endpoints:
         document = fetch_json(self._issuer.rstrip("/") + "/.well-known/openid-configuration")
         if not isinstance(document, dict) or document.get("issuer") != self._issuer:
             raise ValueError("the discovery document is for another issuer")
-        endpoints = Endpoints(
+        return Endpoints(
             authorization=_https(document, "authorization_endpoint"),
             token=_https(document, "token_endpoint"),
             jwks=_https(document, "jwks_uri"),
         )
-        self._cached = (time.monotonic(), endpoints)
-        return endpoints
 
     def forget(self) -> None:
         """Read the document again next time: an endpoint that just failed may have moved."""
