@@ -36,6 +36,7 @@ def closure(holder: Holder, lot_id: UUID, txn_id: UUID, **changes: object) -> di
         "account_id": holder.account_id,
         "lot_id": lot_id,
         "close_txn_id": txn_id,
+        "close_date": date(2026, 2, 2),
         "qty": Decimal(10),
         "proceeds": Decimal(299),
         "cost": Decimal(256),
@@ -194,6 +195,39 @@ def test_shorts_options_and_unknown_basis_are_accepted(
     insert(conn, "lot_closures", closure(a, *sold) | changes)
 
 
+def test_an_assignment_closes_on_the_date_of_its_stock_trade(
+    conn: Connection, a: Holder, sold: tuple[UUID, UUID]
+) -> None:
+    """The broker can report the two rows on different days (ADR-0014 section 3)."""
+    dates = {"trade_date": date(2026, 2, 20), "seq": 10}
+    assigned = add_sale(conn, a, type="option_assignment", amount=Decimal(0), **dates)
+    changes = {"close_date": date(2026, 2, 23), "qty": Decimal(-1), "term": None}
+    row = closure(a, sold[0], assigned, **changes, **amounts("199.35", "0", "199.35", "0"))
+    insert(conn, "lot_closures", row)
+    sql = """SELECT close_date, trade_date FROM lot_closures
+             JOIN transactions ON transactions.id = close_txn_id"""
+    assert tuple(conn.execute(text(sql)).one()) == (date(2026, 2, 23), date(2026, 2, 20))
+
+
+def test_a_closure_needs_a_date(conn: Connection, a: Holder, sold: tuple[UUID, UUID]) -> None:
+    with pytest.raises(DBAPIError, match='null value in column "close_date"'):
+        insert(conn, "lot_closures", closure(a, *sold, close_date=None))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"proceeds_unmatched": None},
+        {"row_type": "buy_to_close", "proceeds_unmatched": Decimal("-120.4")},
+    ],
+    ids=["unknown amount", "money paid"],
+)
+def test_the_unmatched_amount_can_be_unknown_or_negative(
+    conn: Connection, a: Holder, sold: tuple[UUID, UUID], changes: dict[str, object]
+) -> None:
+    insert(conn, "lot_flags", flag(a, sold[1]) | changes)
+
+
 def test_other_flags_have_no_amounts(conn: Connection, a: Holder, sold: tuple[UUID, UUID]) -> None:
     """One row can have several reasons, such as an oversell whose holding period is unclear."""
     insert(conn, "lot_flags", flag(a, sold[1]))
@@ -235,7 +269,7 @@ UNNAMED = {"security_id": None, "reason": "unsupported_type", **NO_AMOUNTS}
         ("lot_flags", {"security_id": None}, "security_known"),
         ("lot_flags", {"row_type": " "}, "row_type_not_blank"),
         ("lot_flags", NO_AMOUNTS, "unmatched"),
-        ("lot_flags", {"proceeds_unmatched": None}, "unmatched"),
+        ("lot_flags", {"qty_unmatched": None}, "unmatched"),
         ("lot_flags", {"qty_unmatched": Decimal(0)}, "unmatched"),
         ("lot_flags", {"reason": "unsupported_type"}, "unmatched"),
         ("lot_flags", {"proceeds_unmatched": NAN}, "no_nan"),

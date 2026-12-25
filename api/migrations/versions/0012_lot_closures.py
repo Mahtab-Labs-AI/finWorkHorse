@@ -40,6 +40,9 @@ def upgrade() -> None:
         sa.Column("account_id", sa.Uuid(), nullable=False, index=True),
         sa.Column("lot_id", sa.Uuid(), nullable=False),
         sa.Column("close_txn_id", sa.Uuid(), nullable=False, index=True),
+        # The closing transaction's trade date, or the stock trade's for a paired assignment or
+        # exercise, which takes effect on that date (ADR-0014 section 3).
+        sa.Column("close_date", sa.Date(), nullable=False),
         quantity("qty"),  # Signed like its lot: negative for a short one
         # Money received and money paid, for long and short lots alike. Proceeds are negative when
         # the fees are more than the sale brought in.
@@ -98,8 +101,8 @@ def upgrade() -> None:
         sa.Column("reason", sa.Text(), nullable=False),
         # The type of the transaction, so the app can say what made the lots incomplete.
         sa.Column("row_type", sa.Text(), nullable=False),
-        # What a sale couldn't match to a lot, and its share of the net proceeds. Neither is in any
-        # closure or P&L.
+        # What a trade couldn't match to a lot, and its share of the net amount: negative for money
+        # paid, null (never zero) when unknown. Neither is in any closure or P&L.
         quantity("qty_unmatched", nullable=True),
         money("proceeds_unmatched", nullable=True),
         *currency(),
@@ -125,7 +128,7 @@ def upgrade() -> None:
         no_nan("qty_unmatched", "proceeds_unmatched"),
         sa.CheckConstraint(
             "CASE WHEN reason = 'insufficient_lots'"
-            " THEN num_nonnulls(qty_unmatched, proceeds_unmatched) = 2 AND qty_unmatched > 0"
+            " THEN qty_unmatched IS NOT NULL AND qty_unmatched > 0"
             " ELSE num_nonnulls(qty_unmatched, proceeds_unmatched) = 0 END",
             name="unmatched",
         ),
