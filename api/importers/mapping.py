@@ -18,19 +18,22 @@ MAX_KEPT = 100  # Longer text is a description
 # Names of columns that can't be kept as text: they describe, name a person or identify a security
 _NOT_KEPT = re.compile(
     r"desc|memo|note|detail|comment|remark|name|owner|holder|payee|beneficiary|client|customer"
-    r"|account|acct|address|mail|phone|cusip|sedol|(?<![a-z])isin",
+    r"|account|acct|address|mail|phone|ssn|tax.?id|issuer|company|^\W*security\W*$"
+    r"|cusip|sedol|(?<![a-z])isin",
     re.IGNORECASE,
 )
-_SECURITY_NUMBER = re.compile(r"[0-9A-Z][0-9]{2}[0-9A-Z]{5}[0-9]|[A-Z]{2}[0-9A-Z]{9}[0-9]")
-_DAY = r"(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}/[0-9]{2}/[0-9]{4})"
-_DATE = re.compile(rf"(?<![0-9]){_DAY}(?:[T ][0-9]{{2}}:[0-9]{{2}}(?::[0-9]{{2}})?)?(?![0-9])")
-_AMOUNT = re.compile(r"-?\$[0-9,]+(?:\.[0-9]+)?|-?[0-9,]+\.[0-9]+")
-# An e-mail address, seven digits such as 1234-5678 or a phone number, or the end of an account
-# number, such as ...123, XX-123 or x123
-_PERSONAL = re.compile(
-    r"@|[0-9](?:[ ./()-]{0,3}[0-9]){6}"
-    r"|(?:\.{3}|…|ending (?:in )?|(?<![Xx*])(?:[Xx*]{2,}|(?<![A-Za-z])[Xx*])[ -]?)[0-9]{3}"
+_DATE = re.compile(
+    r"(?:(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12][0-9]|3[01])/(?:19|20)[0-9]{2}"
+    r"|(?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]))"
+    r"(?:[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2})?)?"
 )
+_AMOUNT = re.compile(
+    r"[-(]*(?:\$-?[0-9,]+(?:\.[0-9]+)?|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?%)\)?"
+)
+_NUMBER = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
+_ISO_DATE = re.compile(r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b")
+# An e-mail address, an account number such as 1234-5678, or the end of one, such as ...123
+_PERSONAL = re.compile(r"@|[0-9](?:[ -]?[0-9]){6}|(?:\.{3}|…|(?<![Xx*])[Xx*]{2,}-?)[0-9]{3}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,8 +82,18 @@ class MappingError(ImportFileError):
 
 
 def looks_personal(text: str) -> bool:
-    """Whether text may hold an e-mail address or an account, phone or tax number."""
-    return not _AMOUNT.fullmatch(text) and bool(_PERSONAL.search(_DATE.sub(",", text)))
+    """Whether a column's name may hold an e-mail address or an account number."""
+    return bool(_PERSONAL.search(_ISO_DATE.sub(",", text)))
+
+
+def can_keep(text: str) -> bool:
+    """Only text of a known harmless form: a date, an amount, a number of up to six digits, or words
+    with at most two digits. Numbers of accounts, people and securities have more."""
+    if len(text) > MAX_KEPT or "@" in text:
+        return False
+    if _DATE.fullmatch(text) or _AMOUNT.fullmatch(text):
+        return True
+    return sum(map(str.isdigit, text)) <= (6 if _NUMBER.fullmatch(text) else 2)
 
 
 def fingerprint(headings: Sequence[str]) -> str:
@@ -200,12 +213,12 @@ def _check_kept(headings: Sequence[str], lines: list[Line], mapping: ColumnMap) 
         if headings.count(name) != 1 or name in mapping.columns.values():
             raise MappingError("A kept column isn't in the file, is there twice or is matched.")
         place = headings.index(name)
-        texts = {name, label, *(cells[place] for cells in whole)}
         if (
             not label.strip()
             or any(map(_NOT_KEPT.search, (name, label)))
-            or any(len(text) > MAX_KEPT or looks_personal(text) for text in texts)
-            or any(map(_SECURITY_NUMBER.fullmatch, texts))
+            or any(map(looks_personal, (name, label)))
+            or len(label) > MAX_KEPT
+            or not all(can_keep(cells[place]) for cells in whole)
         ):
             raise MappingError(
                 f"Column {place + 1} can't be kept: it may hold a description, personal details "

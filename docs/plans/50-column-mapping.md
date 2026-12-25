@@ -135,7 +135,7 @@ The mapping code knows nothing about Schwab: each bank's code passes in its colu
 >
 > **Added by the maintainer after the review of #218:** the preview (part 3) warns about every ignored column that holds dollar amounts, and shows its total. A fee in such a column is lost when Amount is before fees, and no check can catch that.
 >
-> **Changed after the code review of #217:** the rules for kept columns below are wider in the code. They also refuse short forms such as "Acct" and "Desc", words such as "Remarks", "Owner" and "Phone", numbers with other separators, "x1234" and "ending 1234", and columns or values that look like a CUSIP or ISIN. Dates and amounts are always fine. Rows of the wrong length don't count.
+> **Changed after the code review of #217:** a list of forbidden forms always misses some, so a kept value must now have a known harmless form: a date, an amount with "$", thousands commas or "%", a number of up to six digits, or words with at most two digits. One other value in the column, and it can't be kept. More names are refused too, such as Acct, Remarks, Phone, SSN and CUSIP. Rows of the wrong length don't count.
 
 No database. Files:
 - **New `api/importers/mapping.py`:** `KnownLayout` (what a bank's code knows), `ColumnMap` (what the user confirmed), `suggest`, `apply`, `fingerprint`, `looks_private`, and `MappingNeededError` with the open columns. That error is a kind of `ImportFileError` with today's text, so existing callers and tests see no difference.

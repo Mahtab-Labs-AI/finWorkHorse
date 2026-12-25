@@ -9,7 +9,6 @@ from api.importers.mapping import (
     MappingError,
     MappingNeededError,
     fingerprint,
-    looks_personal,
     suggest,
 )
 from api.importers.reader import ImportFileError
@@ -248,10 +247,19 @@ def test_nothing_shows_text_from_the_file() -> None:
     assert not any(text in shown for text in (SECRET, "HIDDEN", "My label"))
 
 
-PERSONAL = [
+REFUSED = [
     *("person@example.test", "ref 1234567", "1234-5678", "1234/5678", "1234  5678", "12345678"),
-    *("555.123.4567", "(555) 123-4567", "123.45.6789", "Brokerage ...123", "XXXX-1234", "AXX123"),
-    *("x1234", "*1234", "ending in 1234", "00000A107", "US00000A1079"),
+    *("555.123.4567", "(555) 123-4567", "123.45.6789", "555.1234567", "12345678.0", "1234-56-78"),
+    *(
+        "12/34/5678",
+        "1234_5678",
+        "1234\u20135678",
+        "1234\u00a05678",
+        "Brokerage ...123",
+        "XXXX-1234",
+    ),
+    *("x1234", "*1234", "####1234", "\u2022\u20221234", "Ending in 1234", "\u0661\u0662\u0663 x"),
+    *("00000A107", "00000a107", "CUSIP 00000A107", "US00000A1079", "x" * 101),
 ]
 
 
@@ -260,10 +268,10 @@ PERSONAL = [
     [
         *((name, "Text", "x") for name in ("Security Description", "Desc", "Account", "Acct")),
         *((name, "Text", "x") for name in ("Remarks", "Owner", "CUSIP_No", "ISINCode")),
+        *((name, "Text", "x") for name in ("SSN", "Tax ID", "Security", "Issuer")),
         ("Venue", "My notes", "x"),
         ("Venue", " ", "x"),
-        *(("Venue", "Venue", value) for value in PERSONAL),
-        ("Venue", "Venue", "x" * 101),
+        *(("Venue", "Venue", value) for value in REFUSED),
     ],
 )
 def test_a_column_that_may_hold_personal_details_is_not_kept(
@@ -277,8 +285,17 @@ def test_a_column_that_may_hold_personal_details_is_not_kept(
 @pytest.mark.parametrize(
     "value",
     [
-        *("2026-03-02", "03/02/2026", "2026-03-02T10:15:00", "03/02/2026 10:15:00", "1,010.50"),
-        *("$0.01", "-$1234567.89", "1.2345678", "XNYS", "T+1", "TX123", "settles 03/02/2026"),
+        *("2026-03-02", "03/02/2026", "3/12/2026", "2026-03-02T10:15:00", "03/02/2026 10:15:00"),
+        *(
+            "$0.01",
+            "-$1234567.89",
+            "($1,234,567.89)",
+            "1,010.50",
+            "12.345678%",
+            "-1.2345",
+            "123456",
+        ),
+        *("XNYS", "T+1", "Good Til Cancel"),
     ],
 )
 def test_an_ordinary_value_is_kept(value: str) -> None:
@@ -322,5 +339,14 @@ def test_isin_is_only_found_as_a_word() -> None:
 
 
 def test_a_long_text_is_checked_quickly() -> None:
-    for text in ("x" * 100_000, "*" * 100_000, "1" * 6 + " " * 100_000):
-        assert not looks_personal(text)
+    text = "x" * 100_000
+    with pytest.raises(MappingNeededError):
+        read_schwab(file([*COLUMNS, text], [*BUY, ""]))
+    with pytest.raises(MappingError, match="Column 9"):
+        read([*COLUMNS, "Venue"], [*BUY, text], kept={"Venue": "Venue"})
+
+
+def test_a_field_may_have_a_number_in_its_name() -> None:
+    headings = renamed(quantity="Quantity (x100)")
+    columns = {**SAME, "Quantity": "Quantity (x100)"}
+    assert read(headings, BUY, columns=columns).transactions
