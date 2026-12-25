@@ -75,7 +75,8 @@ CREATE_FUNCTION = r"""
                             WHERE s.id = found_id AND s.asset_type IN ('stock', 'etf', 'fund')) THEN
                 RETURN NULL;
             END IF;
-            -- Remember the first exchange a file names, so that a different one needs review. The
+            -- Remember the first exchange a file names, so that a different one needs review. That
+            -- file may be the wrong one: a call without an exchange still finds the security. The
             -- insert does nothing if another security had this ticker there on other dates.
             IF NOT exact AND security_for_ticker.exchange IS NOT NULL THEN
                 INSERT INTO public.security_identifiers
