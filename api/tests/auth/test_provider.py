@@ -155,6 +155,20 @@ def test_discovery_must_name_https_endpoints(
         client.authorization_url(secrets)
 
 
+@pytest.mark.parametrize("named", ["https://evil.example", "one slash away", None])
+def test_a_discovery_document_for_another_issuer_is_refused(
+    issuer: MockIssuer, client: ProviderClient, secrets: SignInSecrets, named: str | None
+) -> None:
+    if named == "one slash away":
+        named = issuer.issuer.rstrip("/") + ("" if issuer.issuer.endswith("/") else "/")
+    names = ("authorization_endpoint", "token_endpoint", "jwks_uri")
+    document = dict.fromkeys(names, "https://idp.example.com/x") | {"issuer": named}
+    issuer.responses[DISCOVERY] = json.dumps(document).encode()
+
+    with pytest.raises(ProviderUnavailable):
+        client.authorization_url(secrets)
+
+
 def test_discovery_is_cached_and_refreshed(
     issuer: MockIssuer,
     client: ProviderClient,

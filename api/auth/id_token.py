@@ -122,6 +122,7 @@ class IdTokenValidator:
         except (jwt.PyJWKClientConnectionError, jwt.PyJWKSetError, *FETCH_ERRORS):
             return "provider_unavailable"
         except jwt.PyJWKClientError:
+            self._discovery.forget()  # the keys may have moved, with the old address still up
             return "unknown_key"
         try:
             claims = jwt.decode(
@@ -164,11 +165,10 @@ class IdTokenValidator:
         )
 
     def _key_client(self) -> _KeyClient:
-        """The provider's key client, from OIDC discovery on first use or after a failure."""
+        """The key client for the address that discovery gives now."""
+        address = self._discovery.endpoints().jwks
         keys = self._keys  # a local copy, because another thread may clear the attribute
-        if keys is None:
+        if keys is None or keys.uri != address:
             # Caches the key set, and refetches it once for an unknown kid, at most every 30 s.
-            keys = self._keys = _KeyClient(
-                self._discovery.endpoints().jwks, timeout=FETCH_TIMEOUT_SECONDS
-            )
+            keys = self._keys = _KeyClient(address, timeout=FETCH_TIMEOUT_SECONDS)
         return keys
