@@ -55,7 +55,8 @@ def sell(conn: Connection, holder: Holder, qty: int = 4, **changes: object) -> U
 
 
 def lots_deleted(conn: Connection) -> int:
-    """By the current transaction."""
+    """A running count: compare two calls in one transaction. It can start above zero, because
+    PostgreSQL may still count earlier transactions on the same pooled connection."""
     sql = "SELECT n_tup_del FROM pg_stat_xact_user_tables WHERE relname = 'lots'"
     return int(conn.execute(text(sql)).scalar_one())
 
@@ -149,14 +150,15 @@ def test_a_lot_that_still_exists_is_never_deleted(conn: Connection, a: Holder) -
     [before] = saved(conn, a.account_id)["lots"]
     sell(conn, a)
     add(conn, a, seq=2)
+    deleted = lots_deleted(conn)
     rebuild_lots(conn, a.account_id)
+    assert lots_deleted(conn) - deleted == 0
 
     after = {row.open_txn_id: row for row in saved(conn, a.account_id)["lots"]}
     assert len(after) == 2
     changed = after[before.open_txn_id]
     assert (changed.id, changed.created_at) == (before.id, before.created_at)
     assert (before.qty_remaining, changed.qty_remaining) == (10, 6)
-    assert lots_deleted(conn) == 0
 
 
 def test_an_unsupported_row_is_flagged_and_its_lots_are_deleted(
@@ -166,10 +168,12 @@ def test_an_unsupported_row_is_flagged_and_its_lots_are_deleted(
     rebuild_lots(conn, a.account_id)
     split = {"type": "split", "price": None, "amount": Decimal(0), "fees": Decimal(0)}
     txn_id = add(conn, a, trade_date=date(2026, 3, 2), **split)
+    deleted = lots_deleted(conn)
     rebuild_lots(conn, a.account_id)
+    assert lots_deleted(conn) - deleted == 1
 
     rows = saved(conn, a.account_id)
-    assert (rows["lots"], rows["lot_closures"], lots_deleted(conn)) == ([], [], 1)
+    assert (rows["lots"], rows["lot_closures"]) == ([], [])
     [flag] = rows["lot_flags"]
     assert (flag.txn_id, flag.security_id) == (txn_id, a.security_id)
     assert (flag.reason, flag.row_type) == ("unsupported_type", "split")
