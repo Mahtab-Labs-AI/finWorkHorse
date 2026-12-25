@@ -33,6 +33,7 @@ def add_sale(conn: Connection, holder: Holder, **changes: object) -> UUID:
 def closure(holder: Holder, lot_id: UUID, txn_id: UUID, **changes: object) -> dict[str, object]:
     return {
         "user_id": holder.user_id,
+        "account_id": holder.account_id,
         "lot_id": lot_id,
         "close_txn_id": txn_id,
         "qty": Decimal(10),
@@ -108,8 +109,12 @@ def test_parents_must_belong_to_the_user(
     set_current_user(conn, a.user_id)
     for lot_id, txn_id in ((their_lot, their_buy), (uuid4(), uuid4())):
         for table, row, key in (
-            ("lot_closures", closure(a, *sold) | {"lot_id": lot_id}, "lot_id"),
-            ("lot_closures", closure(a, *sold) | {"close_txn_id": txn_id}, "close_txn_id"),
+            ("lot_closures", closure(a, *sold) | {"lot_id": lot_id}, "lot_id_account_id"),
+            (
+                "lot_closures",
+                closure(a, *sold) | {"close_txn_id": txn_id},
+                "close_txn_id_account_id",
+            ),
             ("lot_flags", flag(a, sold[1]) | {"txn_id": txn_id}, "txn_id_account_id"),
         ):
             with (
@@ -119,10 +124,16 @@ def test_parents_must_belong_to_the_user(
                 insert(conn, table, row)
 
 
-def test_a_flag_and_its_transaction_share_an_account(
-    conn: Connection, a: Holder, sold: tuple[UUID, UUID]
-) -> None:
+def test_results_stay_in_one_account(conn: Connection, a: Holder, sold: tuple[UUID, UUID]) -> None:
     other = create_account(conn, a.user_id)
+    sale = add_sale(conn, a, account_id=other, import_batch_id=None)
+    for changes, key in (
+        ({"close_txn_id": sale}, "close_txn_id"),
+        ({"account_id": other}, "lot_id"),
+    ):
+        name = f'"lot_closures_{key}_account_id_user_id_fk"'
+        with pytest.raises(DBAPIError, match=name), conn.begin_nested():
+            insert(conn, "lot_closures", closure(a, *sold) | changes)
     with pytest.raises(DBAPIError, match='"lot_flags_txn_id_account_id_user_id_fk"'):
         insert(conn, "lot_flags", flag(a, sold[1], account_id=other))
 
@@ -161,7 +172,7 @@ NO_PNL = {"basis_status": "unknown", "realized_pnl": None}
         {"qty": Decimal(-1), "term": None, **amounts("199.35", "0", "199.35", "0")},
         {"qty": Decimal(1), "term": None, **amounts("0", "300.65", "-300.65", "0")},
         {"qty": Decimal(-1), **amounts("-0.30", "0", "0", "-0.30")},
-        {**NO_PNL, "cost": None},
+        {**NO_PNL, "cost": None, "premium_carried": None},
         {**NO_PNL, "qty": Decimal(-1), "proceeds": None},
         NO_PNL,
     ],
@@ -183,19 +194,23 @@ def test_shorts_options_and_unknown_basis_are_accepted(
     insert(conn, "lot_closures", closure(a, *sold) | changes)
 
 
-def test_unsupported_rows_are_flagged_without_amounts(
-    conn: Connection, a: Holder, sold: tuple[UUID, UUID]
-) -> None:
-    bought = insert(conn, "transactions", a.buy(seq=2))
-    for txn_id, reason, row_type in (
-        (sold[1], "unsupported_type", "split"),
-        (bought, "unsupported_asset", "buy"),
+def test_other_flags_have_no_amounts(conn: Connection, a: Holder, sold: tuple[UUID, UUID]) -> None:
+    """One row can have several reasons, such as an oversell whose holding period is unclear."""
+    insert(conn, "lot_flags", flag(a, sold[1]))
+    for reason, row_type, security_id in (
+        ("unsupported_type", "split", a.security_id),
+        ("unsupported_type", "other", None),  # The import couldn't tell which security it is
+        ("unsupported_asset", "buy", a.security_id),
+        ("unpaired_event", "option_assignment", a.security_id),
+        ("unclear_term", "buy_to_close", a.security_id),
+        ("needs_review", "return_of_capital", a.security_id),
     ):
-        names = {"reason": reason, "row_type": row_type}
-        insert(conn, "lot_flags", flag(a, txn_id, **names, **NO_AMOUNTS))
+        names = {"reason": reason, "row_type": row_type, "security_id": security_id}
+        insert(conn, "lot_flags", flag(a, sold[1], **names, **NO_AMOUNTS))
 
 
 NAN = Decimal("NaN")
+UNNAMED = {"security_id": None, "reason": "unsupported_type", **NO_AMOUNTS}
 
 
 @pytest.mark.parametrize(
@@ -206,6 +221,7 @@ NAN = Decimal("NaN")
         ("lot_closures", {"realized_pnl": None}, "realized_pnl"),
         ("lot_closures", {"proceeds": None}, "realized_pnl"),
         ("lot_closures", {"cost": None}, "realized_pnl"),
+        ("lot_closures", {"premium_carried": None}, "realized_pnl"),
         ("lot_closures", {"basis_status": "unknown"}, "realized_pnl"),
         ("lot_closures", {"qty": Decimal(0)}, "qty_not_zero"),
         ("lot_closures", amounts("299", "-1", "0", "300"), "cost_not_negative"),
@@ -216,6 +232,7 @@ NAN = Decimal("NaN")
         ("lot_closures", {"currency": "EUR"}, "currency_usd_only"),
         ("lot_closures", {"calc_version": 0}, "calc_version_positive"),
         ("lot_flags", {"reason": "other"}, "reason"),
+        ("lot_flags", {"security_id": None}, "security_known"),
         ("lot_flags", {"row_type": " "}, "row_type_not_blank"),
         ("lot_flags", NO_AMOUNTS, "unmatched"),
         ("lot_flags", {"proceeds_unmatched": None}, "unmatched"),
@@ -241,10 +258,19 @@ def test_bad_rows_are_refused(
 
 
 @pytest.mark.parametrize(
-    ("table", "key"), [("lot_closures", "lot_id_close_txn_id"), ("lot_flags", "txn_id_security_id")]
+    ("table", "key", "changes"),
+    [
+        ("lot_closures", "lot_id_close_txn_id", {}),
+        ("lot_flags", "txn_id_security_id_reason", {}),
+        ("lot_flags", "txn_id_security_id_reason", UNNAMED),
+    ],
 )
-def test_a_result_is_saved_once(conn: Connection, a: Holder, table: str, key: str) -> None:
-    row = saved(conn, a)[table]
+def test_a_result_is_saved_once(
+    conn: Connection, a: Holder, table: str, key: str, changes: dict[str, object]
+) -> None:
+    row = saved(conn, a)[table] | changes
+    if changes:
+        insert(conn, table, row)
     with pytest.raises(DBAPIError, match=f'"{table}_{key}_uq"'):
         insert(conn, table, row)
 

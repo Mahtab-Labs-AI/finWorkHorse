@@ -29,12 +29,15 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # The target of the lot_id key below.
+    op.create_unique_constraint(None, "lots", ["id", "account_id", "user_id"])
     # Both tables can be rebuilt, so neither stops an import from being undone: their rows go with
     # the transaction. No calc_version has a default, so none can be forgotten.
     op.create_table(
         "lot_closures",
         id_column(),
         user_id_column(),
+        sa.Column("account_id", sa.Uuid(), nullable=False, index=True),
         sa.Column("lot_id", sa.Uuid(), nullable=False),
         sa.Column("close_txn_id", sa.Uuid(), nullable=False, index=True),
         quantity("qty"),  # Signed like its lot: negative for a short one
@@ -42,8 +45,9 @@ def upgrade() -> None:
         # the fees are more than the sale brought in.
         money("proceeds", nullable=True),
         money("cost", nullable=True),
-        # The option premium moved into the shares on assignment or exercise; zero for shares.
-        money("premium_carried"),
+        # The option premium moved into the shares on assignment or exercise; zero for shares,
+        # and null only when the basis is unknown.
+        money("premium_carried", nullable=True),
         money("realized_pnl", nullable=True),
         *currency(),
         # Null when there is no gain to date, or the holding period needs review (ADR-0014).
@@ -51,12 +55,15 @@ def upgrade() -> None:
         sa.Column("basis_status", sa.Text(), nullable=False),
         sa.Column("calc_version", sa.Integer(), nullable=False),
         created_at(),
+        # account_id in both keys: a lot is never closed by another account's sale.
         sa.ForeignKeyConstraint(
-            ["lot_id", "user_id"], ["lots.id", "lots.user_id"], ondelete="CASCADE"
+            ["lot_id", "account_id", "user_id"],
+            ["lots.id", "lots.account_id", "lots.user_id"],
+            ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
-            ["close_txn_id", "user_id"],
-            ["transactions.id", "transactions.user_id"],
+            ["close_txn_id", "account_id", "user_id"],
+            ["transactions.id", "transactions.account_id", "transactions.user_id"],
             ondelete="CASCADE",
         ),
         # Two rebuilds that overlap would otherwise store every closure twice.
@@ -70,7 +77,7 @@ def upgrade() -> None:
         # An unknown basis has no P&L. Any other has every amount, and they add up.
         sa.CheckConstraint(
             "CASE WHEN basis_status = 'unknown' THEN realized_pnl IS NULL"
-            " ELSE num_nonnulls(proceeds, cost, realized_pnl) = 3"
+            " ELSE num_nonnulls(proceeds, cost, premium_carried, realized_pnl) = 4"
             " AND realized_pnl = proceeds - cost - premium_carried END",
             name="realized_pnl",
         ),
@@ -83,8 +90,9 @@ def upgrade() -> None:
         user_id_column(),
         sa.Column("account_id", sa.Uuid(), nullable=False, index=True),
         # Not always the transaction's own: an assigned option also flags its underlying stock.
+        # Null when an unsupported row names no security.
         sa.Column(
-            "security_id", sa.Uuid(), sa.ForeignKey("securities.id"), nullable=False, index=True
+            "security_id", sa.Uuid(), sa.ForeignKey("securities.id"), nullable=True, index=True
         ),
         sa.Column("txn_id", sa.Uuid(), nullable=False),
         sa.Column("reason", sa.Text(), nullable=False),
@@ -102,8 +110,16 @@ def upgrade() -> None:
             ["transactions.id", "transactions.account_id", "transactions.user_id"],
             ondelete="CASCADE",
         ),
-        sa.UniqueConstraint("txn_id", "security_id"),
-        one_of("reason", "insufficient_lots", "unsupported_type", "unsupported_asset"),
+        sa.UniqueConstraint("txn_id", "security_id", "reason", postgresql_nulls_not_distinct=True),
+        # The last three are for options and short lots (ADR-0014, #62 and #190).
+        one_of(
+            "reason",
+            *("insufficient_lots", "unsupported_type", "unsupported_asset"),
+            *("unpaired_event", "unclear_term", "needs_review"),
+        ),
+        sa.CheckConstraint(
+            "security_id IS NOT NULL OR reason = 'unsupported_type'", name="security_known"
+        ),
         not_blank("row_type"),
         sa.CheckConstraint("calc_version > 0", name="calc_version_positive"),
         no_nan("qty_unmatched", "proceeds_unmatched"),
@@ -120,3 +136,4 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("lot_flags")
     op.drop_table("lot_closures")
+    op.drop_constraint("lots_id_account_id_user_id_uq", "lots")
