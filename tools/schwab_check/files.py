@@ -1,0 +1,243 @@
+"""Schwab's realized gain/loss and positions exports.
+
+We had no sample: the layouts come from public projects (docs/plans/186-schwab-check.md). A layout
+that isn't exactly known is refused, and a line that can't be read is kept apart, never skipped.
+"""
+
+import csv
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+
+from analytics.lots import Term
+from api.importers.reader import (
+    ImportFileError,
+    Line,
+    NeedsReviewError,
+    money,
+    quantity,
+    read_lines,
+    us_date,
+)
+
+REALIZED = (
+    *("Symbol", "Name", "Closed Date", "Opened Date", "Quantity", "Proceeds Per Share"),
+    *("Cost Per Share", "Proceeds", "Cost Basis (CB)", "Gain/Loss ($)", "Gain/Loss (%)"),
+    *("Long Term Gain/Loss", "Short Term Gain/Loss", "Term", "Unadjusted Cost Basis"),
+    *("Wash Sale?", "Disallowed Loss", "Transaction Closed Date", "Transaction Cost Basis"),
+    *("Total Transaction Gain/Loss ($)", "Total Transaction Gain/Loss (%)"),
+    *("LT Transaction Gain/Loss ($)", "LT Transaction Gain/Loss (%)"),
+    *("ST Transaction Gain/Loss ($)", "ST Transaction Gain/Loss (%)"),
+)
+OLD_COST = "Cost Basis"  # The name of "Cost Basis (CB)" until about 2020
+QUANTITIES = ("Qty (Quantity)", "Quantity")
+# Only to name the headings that `columns` shows. The file may have others.
+POSITIONS = {
+    *("Symbol", "Description", *QUANTITIES, "Price", "Cost Basis", "Security Type", "Ratings"),
+    *("Mkt Val (Market Value)", "Market Value", "Reinvest?", "Reinvest Capital Gains?"),
+    *("Price Chng % (Price Change %)", "Price Chng $ (Price Change $)"),
+    *("Day Chng % (Day Change %)", "Day Chng $ (Day Change $)"),
+    *("Gain % (Gain/Loss %)", "Gain $ (Gain/Loss $)", "% of Acct (% of Account)"),
+}
+NOT_HOLDINGS = {
+    *("Cash & Cash Investments", "Cash & Money Market", "Cash and Money Market"),
+    *("Account Total", "Positions Total"),
+}
+MISSING = {"", "--", "N/A", "Missing"}  # Schwab has no history for the lot
+TERMS: dict[str, Term | None] = {"Short Term": "short", "Long Term": "long"}
+WASH_SALE = {"Yes": True, "No": False, "": False}
+_DAY = r"[0-9]{2}/[0-9]{2}/[0-9]{4}"
+_REALIZED_TITLE = re.compile(
+    rf"Realized Gain/Loss - Lot Details for (.+) as of .+ from ({_DAY}) to ({_DAY})"
+)
+_POSITIONS_TITLE = re.compile(
+    rf"Positions for account (.+) as of .+, ({_DAY}|[0-9]{{4}}/[0-9]{{2}}/[0-9]{{2}})"
+)
+CUT_OFF = {1_500, 10_000}  # The limits per export that guides give
+
+
+@dataclass(frozen=True, slots=True)
+class ClosedLot:
+    """One line. None means that Schwab shows no value."""
+
+    line: int
+    symbol: str
+    closed: date
+    opened: date | None
+    qty: Decimal
+    proceeds: Decimal | None
+    cost: Decimal | None
+    gain: Decimal | None
+    term: Term | None
+    wash_sale: bool
+    disallowed: Decimal | None
+    # Schwab doesn't document these two: evidence of a wash sale only, never used for a match
+    unadjusted_cost: Decimal | None
+    transaction_cost: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class RealizedFile:
+    account: str = field(repr=False)
+    start: date
+    end: date
+    lots: list[ClosedLot]
+    unread: list[Line] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Holding:
+    line: int
+    symbol: str
+    qty: Decimal
+    cost: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class PositionsFile:
+    account: str = field(repr=False)
+    day: date
+    holdings: list[Holding]
+    unread: list[Line] = field(repr=False)
+
+
+def read_realized(data: bytes) -> RealizedFile:
+    export = "Schwab realized gain/loss export with lot details"
+    title, headings, table = _open(data, _REALIZED_TITLE, export)
+    old = tuple(OLD_COST if name == "Cost Basis (CB)" else name for name in REALIZED)
+    lines = read_lines(table, old if headings == old else REALIZED, export)
+    refuse_cut_off(len(lines))
+    lots, unread = [], []
+    for line in lines:
+        if line.cells[0] == "Total":
+            continue
+        try:
+            lots.append(_closed_lot(line))
+        except NeedsReviewError:
+            unread.append(line)
+    return RealizedFile(title[1], _day(title[2]), _day(title[3]), lots, unread)
+
+
+def read_positions(data: bytes) -> PositionsFile:
+    export = "Schwab positions export of one account"
+    title, headings, table = _open(data, _POSITIONS_TITLE, export)
+    places = [
+        [place for place, name in enumerate(headings) if name in names]
+        for names in (("Symbol",), QUANTITIES, ("Cost Basis",))
+    ]
+    if any(len(found) != 1 for found in places):
+        raise ImportFileError(f"This is not a {export}: the column names are different.")
+    [symbol], [qty], [cost] = places
+    holdings, unread = [], []
+    for line in read_lines(table, headings, export):
+        cells = line.cells
+        if cells[0] in NOT_HOLDINGS:
+            continue
+        try:
+            if len(cells) != len(headings) or not cells[symbol]:
+                raise NeedsReviewError("columns")
+            held = _needed(quantity(_value(cells[qty])))
+            holdings.append(Holding(line.number, cells[symbol], held, money(_value(cells[cost]))))
+        except NeedsReviewError:
+            unread.append(line)
+    return PositionsFile(title[1], _day(title[2]), holdings, unread)
+
+
+def known_headings(data: bytes, known: Sequence[str] | set[str]) -> list[str | None]:
+    """The headings, with None for one that isn't known: it could be anything, even a name.
+    An empty heading stays empty.
+
+    They are in the first line or, under a title, in the second one with text.
+    """
+    try:
+        lines = [line for line in data.split(b"\n", 5)[:5] if line.strip()][:2]
+        rows = [_cells(line) for line in lines]
+    except ImportFileError:
+        return []
+    found = [[name if not name or name in known else None for name in row] for row in rows]
+    return max(found, key=lambda names: sum(map(bool, names)), default=[])
+
+
+def refuse_cut_off(rows: int) -> None:
+    if rows in CUT_OFF:
+        raise ImportFileError(
+            "The file has exactly 1,500 or 10,000 rows, so it may be cut off. "
+            "Export shorter date ranges."
+        )
+
+
+def same_account(one: str, other: str) -> bool:
+    """False if both names end in digits that differ. Schwab shows the last three or four."""
+    endings = [re.search(r"[0-9]{3}$", name.strip()) for name in (one, other)]
+    return len({ending[0] for ending in endings if ending}) < 2
+
+
+def _open(
+    data: bytes, title: re.Pattern[str], export: str
+) -> tuple[re.Match[str], tuple[str, ...], bytes]:
+    """The title, the headings, and the table that starts with them."""
+    first, _, table = data.partition(b"\n")
+    if not first.strip():
+        raise ImportFileError("The file is empty.")
+    match = title.fullmatch(" ".join(_cells(first)[0].split()))
+    if not match:
+        raise ImportFileError(f"This is not a {export}: the title line is different.")
+    table = table.lstrip(b"\r\n")
+    return match, _cells(table.partition(b"\n")[0]), table
+
+
+def _cells(line: bytes) -> tuple[str, ...]:
+    try:
+        rows = list(csv.reader([line.decode("utf-8-sig")], strict=True))
+    except (UnicodeDecodeError, csv.Error):
+        raise ImportFileError("This is not a valid CSV file.") from None
+    return tuple(cell.strip() for cell in rows[0]) if rows and rows[0] else ("",)
+
+
+def _closed_lot(line: Line) -> ClosedLot:
+    if len(line.cells) != len(REALIZED):
+        raise NeedsReviewError("columns")
+    row = dict(zip(REALIZED, line.cells, strict=True))
+    if row["Term"] not in TERMS and row["Term"] not in MISSING:
+        raise NeedsReviewError("unexpected_value")
+    if row["Wash Sale?"] not in WASH_SALE:
+        raise NeedsReviewError("unexpected_value")
+    try:
+        opened = us_date(row["Opened Date"])
+    except NeedsReviewError:
+        opened = None  # "Various", or no history
+    return ClosedLot(
+        line=line.number,
+        symbol=row["Symbol"],
+        closed=us_date(row["Closed Date"]),
+        opened=opened,
+        qty=_needed(quantity(_value(row["Quantity"]))),
+        proceeds=money(_value(row["Proceeds"])),
+        cost=money(_value(row["Cost Basis (CB)"])),
+        gain=money(_value(row["Gain/Loss ($)"])),
+        term=TERMS.get(row["Term"]),
+        wash_sale=WASH_SALE[row["Wash Sale?"]],
+        disallowed=money(_value(row["Disallowed Loss"])),
+        unadjusted_cost=money(_value(row["Unadjusted Cost Basis"])),
+        transaction_cost=money(_value(row["Transaction Cost Basis"])),
+    )
+
+
+def _value(cell: str) -> str:
+    return "" if cell in MISSING else cell
+
+
+def _needed(value: Decimal | None) -> Decimal:
+    if value is None:
+        raise NeedsReviewError("missing")
+    return value
+
+
+def _day(text: str) -> date:
+    """A date from a title: MM/DD/YYYY, or YYYY/MM/DD."""
+    try:
+        return us_date(text) if text[2] == "/" else date.fromisoformat(text.replace("/", "-"))
+    except (NeedsReviewError, ValueError):
+        raise ImportFileError("The date in the title line can't be read.") from None

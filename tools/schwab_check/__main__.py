@@ -1,0 +1,101 @@
+"""python -m tools.schwab_check columns <folder>
+
+Everything printed here may be pasted into a public issue: only fixed sentences and known headings.
+"""
+
+import sys
+import traceback
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+from analytics.money import install_context
+from api.importers.reader import ImportFileError
+from api.importers.schwab import COLUMNS
+from tools.schwab_check.files import (
+    OLD_COST,
+    POSITIONS,
+    REALIZED,
+    PositionsFile,
+    RealizedFile,
+    known_headings,
+    read_positions,
+    read_realized,
+    same_account,
+)
+from tools.schwab_check.folder import read_folder
+from tools.schwab_check.ours import read_history
+
+ROOT = Path(__file__).resolve().parents[2]
+OK, REFUSED, CRASHED = 0, 2, 5
+
+
+def main(args: Sequence[str] | None = None) -> int:
+    install_context()
+    try:
+        match sys.argv[1:] if args is None else args:
+            case ["columns", folder]:
+                return columns(folder)
+            case _:  # argparse would repeat the arguments, and with them the path
+                raise ImportFileError("Use: python -m tools.schwab_check columns <folder>")
+    except ImportFileError as error:
+        print(error)
+        return REFUSED
+    except (Exception, KeyboardInterrupt) as error:
+        print(f"The program stopped: {type(error).__name__} at {_place(error)}")
+        return CRASHED
+
+
+def _place(error: BaseException) -> str:
+    """The last line of our own code, without the message, which could hold a value or a path."""
+    for frame in reversed(traceback.extract_tb(error.__traceback__)):
+        path = Path(frame.filename)
+        if path.is_relative_to(ROOT) and path.relative_to(ROOT).parts[0] in (
+            *("tools", "api", "analytics"),
+        ):
+            return f"{path.relative_to(ROOT)}:{frame.lineno}"
+    return "an unknown place"
+
+
+def columns(name: str) -> int:
+    """Say which headings are known, and whether the files can be used together."""
+    exports = read_folder(name)
+    print("Column headings only: safe to paste.")
+    for number, data in enumerate(exports.transactions, 1):
+        _show(f"Transactions file {number}", known_headings(data, COLUMNS))
+    history = _try(lambda: read_history(exports.transactions))
+    _show("realized.csv", known_headings(exports.realized, {*REALIZED, OLD_COST}))
+    realized = _try(lambda: read_realized(exports.realized))
+    _show("positions.csv", known_headings(exports.positions, POSITIONS))
+    positions = _try(lambda: read_positions(exports.positions))
+    if not (history and realized and positions):
+        return REFUSED
+    if not same_account(realized.account, positions.account):
+        raise ImportFileError("realized.csv and positions.csv are of different accounts.")
+    last = max((item.posted_date for item in history.transactions), default=positions.day)
+    if positions.day < last:
+        raise ImportFileError("positions.csv is older than the last transaction.")
+    return REFUSED if realized.unread or positions.unread else OK
+
+
+def _show(name: str, headings: list[str | None]) -> None:
+    print(f"\n{name}")
+    print("  Known headings:", ", ".join(each for each in headings if each) or "none")
+    for column, heading in enumerate(headings, 1):
+        if not heading:
+            print(f"  {'Unknown' if heading is None else 'Empty'} heading in column {column}")
+
+
+def _try[File](read: Callable[[], File]) -> File | None:
+    try:
+        file = read()
+    except ImportFileError as error:
+        print(f"  Layout: not known. {error}")
+        return None
+    print("  Layout: known")
+    if isinstance(file, RealizedFile | PositionsFile) and file.unread:
+        print("  Some lines can't be read. Tell the developer, but don't paste the lines.")
+    return file
+
+
+if __name__ == "__main__":
+    sys.exit(main())
