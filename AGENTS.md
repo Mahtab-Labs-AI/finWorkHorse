@@ -77,7 +77,7 @@ make logs              # follow the logs of every service
 make test              # test-python (pytest), then test-web (vitest)
 make test-visual       # compare screenshots of the web app with web/visual/screens/ (needs only Docker)
 make update-visual     # rewrite those reference screenshots
-make golden            # golden-file tests; the FIFO cases fail until the lot engine (#59) lands
+make golden            # golden-file tests only
 make lint              # lint-python (ruff check, ruff format --check, mypy, lint-imports, float scan), then lint-web (eslint, tsc)
 make openapi           # write web/src/api/openapi.json; run it after any change to the API contract
 make build-web         # full Vite and Tailwind production build

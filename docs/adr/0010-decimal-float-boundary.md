@@ -65,7 +65,8 @@ FX tables arrive in v2 (USD-only MVP), but the type is fixed now so v2 needs no 
 | --- | --- |
 | Per transaction | The broker's `amount` and `fees` are the source of truth, stored as given; never rebuilt from qty x price. Buy fees are part of the lot's `cost_total`; a sell's proceeds are the broker's net amount after fees. A bond's accrued interest is in neither ([ADR-0013](0013-bond-transactions.md)) |
 | Storage | `ROUND_HALF_EVEN` when quantizing: money 6 places, prices and quantities 8, FX rates 12, ratios 10. Intermediate math keeps full precision |
-| Lot cost on a close | A partial close takes `cost_total x q / qty_open`. The close that empties the lot takes `cost_total` minus the sum of earlier closure costs. Splitting from the original cost, not the remaining cost, keeps every result independent of the order of earlier partial sells |
+| Lot cost on a close | A partial close takes `cost_total x q / qty_open`. The close that empties the lot takes `cost_total` minus the sum of earlier closure costs. Splitting from the original cost, not the remaining cost, keeps every result independent of the order of earlier partial sells, except where the cap below applies |
+| Cost cap | A partial close never takes more than the cost the lot has left, so closed cost plus remaining cost is always `cost_total` and neither is ever negative. Without the cap, shares that round up can add up to more than the lot cost: 3 shares for 2.00, sold 1, 1 and 0.99999999, would leave -0.000001 (*added in #59*) |
 | Proceeds across lots | A sell's net proceeds are split by quantity across the lots it closes; the last lot matched takes the remainder |
 | Proceeds on an oversell | The matched lots together get net proceeds x matched qty / sold qty, rounded to storage scale. Each lot except the last gets net proceeds x its qty / sold qty, computed from the full net proceeds, not from the rounded matched share; the last lot matched takes the matched share minus the other lots. The unmatched share is not booked as proceeds or P&L |
 | Broker matching (gate M1) | Round each closure line to the currency's minor unit, then compare with the broker statement or 1099-B within one minor unit per line. Differences beyond that carry a reason code (for example wash-sale basis adjustment, which is out of scope for MVP lots) |
@@ -114,7 +115,7 @@ Money-zone golden files compare exactly, as strings at storage scale. Float-zone
 
 ## FIFO golden files for #59
 
-Synthetic cases in `fixtures/lots/fifo/<case-id>/`, committed and failing before the engine PR. Column lists are provisional until the lot-engine interface is settled in #59.
+Synthetic cases in `fixtures/lots/fifo/<case-id>/`, committed and failing before the engine PR. F14 came with the engine itself.
 
 ```
 README.md               what the case proves; reason for any golden change
@@ -142,6 +143,7 @@ Lots are keyed by `open_txn_id` from `transactions.csv`, not by a database id. E
 | F11 | Two sells, each spanning three lots | The last lot matched takes the proceeds remainder, even when it stays open; rounding is half-even |
 | F12 | Two symbols in one account | A sell matches only lots of its own symbol |
 | F13 | Sell more shares than held, across two lots | Matched share split from the full net proceeds; the last lot matched takes the remainder |
+| F14 | 10 shares for 0.000002, sold 3 at a time | A close never takes more cost than the lot has left; the close that empties the lot takes the rest |
 
 **F04:** buy 100 at 10.00 on 2025-01-02 (cost 1000.00); buy 50 at 12.00 on 2025-03-03 (cost 600.00); sell 120 at 15.00 on 2026-02-02 (net 1800.00).
 
@@ -181,7 +183,7 @@ Out of scope for #59: other lot methods, splits (FR-06), options lots (FR-22), t
 
 ## Open items from the Schwab export
 
-The same Schwab export contains row types that the FIFO cases F01–F13 do not cover. Each needs a rule and a synthetic golden case before gate M1:
+The same Schwab export contains row types that the FIFO cases F01–F14 do not cover. Each needs a rule and a synthetic golden case before gate M1:
 
 | Row type | Effect on lots and returns | Where it belongs |
 | --- | --- | --- |
