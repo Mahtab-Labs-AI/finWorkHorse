@@ -49,7 +49,8 @@ class PerformanceSummary(PortfolioResponse, MarkCounts):
         " cash, at the previous close. Links the two rates, unless there is a gap: days"
         " with nothing held, after an opening value or a flow and before a later flow. Fewer"
         " days than the period doesn't by itself mean a gap;"
-        " docs/analytics-methodology.md defines it."
+        " docs/analytics-methodology.md defines it. 0 when nothing was held; null only when the"
+        " holdings haven't been calculated yet, never because a rate is missing."
     )
     total_return_amount: MoneyStr | None = Field(
         description="`unrealized_change` + `realized_pnl` + `income` + `account_costs`."
