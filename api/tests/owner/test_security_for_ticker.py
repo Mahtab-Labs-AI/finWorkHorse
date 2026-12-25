@@ -82,6 +82,26 @@ def test_an_exchange_must_agree_with_every_date(owner: Connection) -> None:
     assert find(owner, ticker) == first
 
 
+@pytest.mark.parametrize("old_exchange", ["XNAS", "XNYS"])
+def test_an_earlier_companys_exchange_is_no_conflict(owner: Connection, old_exchange: str) -> None:
+    ticker, change = new_ticker(), date(2020, 1, 1)
+    old = add(owner, ticker, exchange=old_exchange, valid_to=change)
+    new = add(owner, ticker, valid_from=change)
+    assert find(owner, ticker, "XNAS") == new
+    assert_needs_review(owner, ticker, "ARCX")
+    assert find(owner, ticker, old_exchange, "stock", date(2019, 1, 2)) == old
+
+
+def test_the_securitys_own_exchange_must_agree(owner: Connection) -> None:
+    ticker = new_ticker()
+    security = {"name": "T", "asset_type": "stock", "multiplier": 1, "exchange": "XNYS"}
+    security_id = insert(owner, "securities", security)
+    row = {"security_id": security_id, "id_type": "TICKER", "value": ticker}
+    insert(owner, "security_identifiers", row | {"source": "market_data"})
+    assert_needs_review(owner, ticker, "XNAS")
+    assert find(owner, ticker, "XNYS") == security_id
+
+
 @pytest.mark.parametrize("exchange", [None, "XNYS"])
 def test_an_index_does_not_hide_a_stock(owner: Connection, exchange: str | None) -> None:
     ticker = new_ticker()

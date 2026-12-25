@@ -26,6 +26,7 @@ CREATE_FUNCTION = r"""
         found_id uuid;
         candidates uuid[];
         exact uuid[];
+        dates daterange;
     BEGIN
         IF asset_type IS NULL OR asset_type NOT IN ('stock', 'etf', 'fund') THEN
             RAISE EXCEPTION 'security_for_ticker: asset_type must be stock, etf or fund'
@@ -68,31 +69,38 @@ CREATE_FUNCTION = r"""
             IF security_for_ticker.exchange IS NULL THEN
                 RETURN found_id;
             END IF;
-            -- The match has no exchange on this date. The file's must agree with every one recorded
-            -- for the ticker, on any date. An index's exchange matters only if it is the same one,
-            -- because public rows can't overlap and so it could not be remembered.
-            IF EXISTS (SELECT FROM public.security_identifiers AS i
-                         JOIN public.securities AS s ON s.id = i.security_id
-                        WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
-                          AND CASE WHEN i.exchange = security_for_ticker.exchange
-                                   THEN i.security_id <> found_id
-                                   ELSE i.exchange IS NOT NULL
-                                        AND s.asset_type IN ('stock', 'etf', 'fund') END) THEN
+            -- Only a row without an exchange can match a file that names one.
+            SELECT daterange(i.valid_from, i.valid_to) INTO dates
+              FROM public.security_identifiers AS i
+             WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
+               AND i.security_id = found_id AND i.exchange IS NULL
+               AND daterange(i.valid_from, i.valid_to) @> security_for_ticker.trade_date;
+            -- While that row applies, the file's exchange must agree with every other one recorded.
+            -- An index's matters only if it is the same: rows can't overlap, so the file's could
+            -- not be remembered.
+            IF dates IS NULL
+               OR EXISTS (SELECT FROM public.securities AS s
+                           WHERE s.id = found_id AND s.exchange <> security_for_ticker.exchange)
+               OR EXISTS (SELECT FROM public.security_identifiers AS i
+                            JOIN public.securities AS s ON s.id = i.security_id
+                           WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
+                             AND daterange(i.valid_from, i.valid_to) && dates
+                             AND CASE WHEN i.exchange = security_for_ticker.exchange
+                                      THEN i.security_id <> found_id
+                                      ELSE i.exchange IS NOT NULL
+                                           AND s.asset_type IN ('stock', 'etf', 'fund') END) THEN
                 RETURN NULL;
             END IF;
             -- Remember the first exchange a file names, so that a different one needs review. That
             -- file may be the wrong one: a call without an exchange still finds the security.
             INSERT INTO public.security_identifiers
                 (security_id, id_type, value, exchange, valid_from, valid_to, source)
-            SELECT i.security_id, i.id_type, i.value, security_for_ticker.exchange,
-                   i.valid_from, i.valid_to, 'broker_file'
-              FROM public.security_identifiers AS i
-             WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
-               AND i.security_id = found_id AND i.exchange IS NULL
-               AND daterange(i.valid_from, i.valid_to) @> security_for_ticker.trade_date
-               AND NOT EXISTS (SELECT FROM public.security_identifiers AS e
-                                WHERE e.id_type = 'TICKER' AND e.value = i.value
-                                  AND e.exchange = security_for_ticker.exchange);
+            SELECT found_id, 'TICKER', security_for_ticker.ticker, security_for_ticker.exchange,
+                   lower(dates), upper(dates), 'broker_file'
+             WHERE NOT EXISTS (SELECT FROM public.security_identifiers AS i
+                                WHERE i.id_type = 'TICKER' AND i.value = security_for_ticker.ticker
+                                  AND i.exchange = security_for_ticker.exchange
+                                  AND daterange(i.valid_from, i.valid_to) && dates);
             RETURN found_id;
         END IF;
         IF EXISTS (SELECT FROM public.security_identifiers AS i
