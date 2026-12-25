@@ -29,7 +29,7 @@ analytics/        pure Python, no web or database imports
   reconciliation/ comparison with broker statements
   risk/           risk and relative metrics
 workers/          ARQ jobs: imports, price sync, valuation rebuild, broker sync
-tools/            portfolio tool layer shared by the API, MCP server and AI assistant
+tools/            portfolio tool layer shared by the API, MCP server and AI assistant; repo checks
 mcp/              our read-only MCP server (Streamable HTTP and stdio)
 web/              React app
 infra/            Dockerfiles, Terraform
@@ -49,8 +49,9 @@ uv sync                    # install Python 3.12, the workspace packages and dev
 uv run pytest              # tests
 uv run ruff check .        # lint (analytics/ also bans web, database and network imports)
 uv run ruff format --check .
-uv run mypy                # strict type check of api/, analytics/ and workers/
+uv run mypy                # strict type check of api/, analytics/, tools/ and workers/
 uv run lint-imports        # import contracts: float libraries only in the float zones (ADR-0010)
+uv run python -m tools.check_float_boundary  # float scan: no float() and similar outside the float zones
 ```
 
 The web app in `web/` uses pnpm with Node 22.22.2 or later (`web/.nvmrc`; install refuses older versions). Run these inside `web/`:
@@ -77,7 +78,7 @@ make test              # test-python (pytest), then test-web (vitest)
 make test-visual       # compare screenshots of the web app with web/visual/screens/ (needs only Docker)
 make update-visual     # rewrite those reference screenshots
 make golden            # golden-file tests; the FIFO cases fail until the lot engine (#59) lands
-make lint              # lint-python (ruff check, ruff format --check, mypy, lint-imports), then lint-web (eslint, tsc)
+make lint              # lint-python (ruff check, ruff format --check, mypy, lint-imports, float scan), then lint-web (eslint, tsc)
 make openapi           # write web/src/api/openapi.json; run it after any change to the API contract
 make build-web         # full Vite and Tailwind production build
 make migrations-check  # step up, db tests as fwh_app, owner tests as fwh_owner, step down, on a *_test database

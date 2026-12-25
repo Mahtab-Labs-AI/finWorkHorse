@@ -5,6 +5,7 @@ shows full figures under a narrower label. For development only; never part of t
 """
 
 import json
+from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
@@ -46,7 +47,8 @@ def _load(filters: PortfolioFilters, *, any_period: bool = False, any_node: bool
         if refused:
             raise _not_covered(name)
     scope = SCOPES[chosen.pop()] if len(chosen) == 1 else "all"
-    return json.loads((HERE / "responses" / f"{scope}.json").read_text())
+    saved = (HERE / "responses" / f"{scope}.json").read_text()
+    return json.loads(saved, parse_float=Decimal)
 
 
 def _not_covered(name: str) -> HTTPException:

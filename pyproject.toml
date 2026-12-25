@@ -34,7 +34,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "INP"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["api", "analytics", "workers"]
+files = ["api", "analytics", "tools", "workers", "conftest.py"]
 
 [tool.pytest.ini_options]
 # tests/ holds cross-package and end-to-end tests (ADR-0006); pytest skips it while it doesn't exist.
@@ -49,13 +49,13 @@ markers = [
 
 # ADR-0010 section 10, default deny: float libraries only in the float zones. Indirect imports count.
 [tool.importlinter]
-root_packages = ["analytics", "api", "workers"]
+root_packages = ["analytics", "api", "tools", "workers"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Only the float zones import float libraries or analytics.numeric"
 type = "forbidden"
-source_modules = ["analytics", "api", "workers"]
+source_modules = ["analytics", "api", "tools", "workers"]
 forbidden_modules = [
     "numpy", "pandas", "scipy", "pyxirr", "arch", "analytics.numeric",
     "quantstats", "quantstats_lumi", # quantstats-lumi installs as quantstats_lumi

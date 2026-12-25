@@ -1,14 +1,25 @@
 """FastAPI application. docker compose runs it with `uvicorn api.main:app`."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 
-from api.auth.config import lifespan
+from analytics.money import install_context
+from api.auth.config import lifespan as auth_lifespan
 from api.schemas.activity import LotPage, PageFilters, TransactionPage
 from api.schemas.common import NotImplementedYet, PortfolioFilters, refuse_repeated_filters
 from api.schemas.holdings import AllocationFilters, AllocationHistory, HoldingsTree
 from api.schemas.performance import PerformanceSeries, PerformanceSummary, SeriesFilters
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    install_context()  # before any request: worker threads copy it (ADR-0010 section 3)
+    async with auth_lifespan(app):
+        yield
+
 
 app = FastAPI(title="finWorkHorse API", lifespan=lifespan)
 

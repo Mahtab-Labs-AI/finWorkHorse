@@ -2,7 +2,7 @@
 
 import csv
 import decimal
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
 from decimal import Decimal
@@ -15,19 +15,8 @@ from analytics.money import Money, Qty, Ratio, allocate, install_context
 
 GOLDEN = Path(__file__).parents[2] / "fixtures" / "golden" / "money" / "allocation.csv"
 ROWS = list(csv.DictReader(GOLDEN.read_text().splitlines()))
-
-
-@pytest.fixture
-def pinned_context() -> Iterator[None]:
-    """install_context(), undone afterwards: DefaultContext is shared by the whole process."""
-    default, names = decimal.DefaultContext, ("prec", "rounding", "traps")
-    original = default.copy()  # kept alive: its traps mapping is a view into it
-    saved = {name: getattr(original, name) for name in names}
-    with decimal.localcontext():
-        install_context()
-        yield
-    for name, value in saved.items():
-        setattr(default, name, value)
+# Read at collection: later, a test that starts the API may have pinned the context itself.
+PINNED = [c.traps[decimal.FloatOperation] for c in (decimal.DefaultContext, decimal.getcontext())]
 
 
 @pytest.mark.parametrize("row", ROWS, ids=lambda row: f"{row['case']}-{row['lots']}")
@@ -110,14 +99,35 @@ def test_ratio_is_not_a_decimal_and_rejects_bad_values() -> None:
             Ratio(Decimal(bad))
 
 
-@pytest.mark.usefixtures("pinned_context")
-def test_install_context_blocks_decimal_from_float() -> None:
-    def check() -> tuple[int, str]:
-        with pytest.raises(decimal.FloatOperation):
-            Decimal(0.1)  # noqa: RUF032
-        context = decimal.getcontext()
-        return context.prec, context.rounding
+def check_pinned() -> None:
+    with pytest.raises(decimal.FloatOperation):
+        Decimal(0.1)  # noqa: RUF032
+    context = decimal.getcontext()
+    assert (context.prec, context.rounding) == (28, decimal.ROUND_HALF_EVEN)
 
-    assert check() == (28, decimal.ROUND_HALF_EVEN)
+
+def test_the_test_session_starts_pinned() -> None:
+    assert PINNED == [True, True]
+    check_pinned()
     with ThreadPoolExecutor(1) as pool:  # new threads copy DefaultContext
-        assert pool.submit(check).result() == (28, decimal.ROUND_HALF_EVEN)
+        pool.submit(check_pinned).result()
+
+
+@pytest.mark.usefixtures("unpinned_context")
+def test_install_context_blocks_decimal_from_float() -> None:
+    assert Decimal(0.5) == Decimal("0.5")  # noqa: RUF032 (what a float-zone test may do)
+    for context in (decimal.DefaultContext, decimal.getcontext()):  # not Python's defaults
+        context.prec, context.rounding = 5, decimal.ROUND_UP
+    install_context()
+    check_pinned()
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(check_pinned).result()
+
+
+def test_mypy_rejects_a_float_or_a_ratio_as_money() -> None:
+    # mypy also rejects an unneeded ignore, so make lint fails if it stops seeing these.
+    one = Qty(Decimal(1))
+    with pytest.raises(AttributeError):
+        allocate(0.1, [one], one)  # type: ignore[arg-type]
+    with pytest.raises(AttributeError):
+        allocate(Ratio(Decimal(1)), [one], one)  # type: ignore[arg-type]
