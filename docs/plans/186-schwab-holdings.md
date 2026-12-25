@@ -64,7 +64,7 @@ Each security is one line on our side: the open lots added up, unrounded. Schwab
 - **Our lines** are the securities with open lots, those that sold more than the files bought, and those left out. A security left out years ago still counts, so our percentage can be lower than Schwab's.
 - **Sold completely on both sides:** no line. It would raise the percentage without checking any cost.
 - **Adds up:** both totals are counted before comparing. Every security in the transactions must have a line or be sold completely, and every row must be read or on the review list. If not, no counts are printed.
-- **A row that names no security** may have moved shares. The program then prints "Some rows don't say which security they belong to", and `details.csv` lists them.
+- **A row that names no security,** or only a security number after an action that the reader doesn't know as a bond's, may have moved shares that we hold. The program then prints "Some rows don't say which security they belong to", and `details.csv` lists them.
 
 ### What can be proven without Schwab's realized lines
 

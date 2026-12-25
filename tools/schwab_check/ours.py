@@ -18,6 +18,9 @@ from api.lots.stored import LotRows, StoredTransaction, build_lots
 from tools.schwab_check.files import posted_days
 from tools.schwab_check.folder import UNUSABLE
 
+NUMBER = r"[0-9A-Z]{8}[0-9]"  # A CUSIP: a bond, or shares in a reorganization
+SUFFIXED = r"[A-Z]{1,5}(?:/[A-Z]+)+"  # A preferred share (/PRA) or a warrant (/WS)
+CONTRACT = r"[A-Z]{1,6}(?:/[A-Z])?[0-9]? [0-9]{2}/[0-9]{2}/[0-9]{4} [0-9.,]+ [CP]"
 DELIVERIES = {"Assigned", "Exchange or Exercise"}
 REASONS = {
     "corporate_action": "corporate action",
@@ -56,7 +59,7 @@ class OurSide:
     transactions: dict[str, Filed[ImportedTransaction]]  # By the txn_id that the lots use
     lots: LotRows  # Without the securities that are left out
     left_out: list[LeftOut]
-    unplaced: list[Filed[ReviewRow]]  # They may move shares, but of which security?
+    unplaced: list[Filed[ReviewRow]]  # They may move shares of a ticker that they don't show
 
 
 def join_files(files: Sequence[ParsedFile]) -> History:
@@ -96,9 +99,8 @@ def build_ours(history: History, average_cost: bytes = b"") -> OurSide:
     symbols = {row.item.symbol for row in history.transactions if row.item.symbol}
     symbols |= {name for row in history.review if (name := _name(row.item))}
     for row in history.review:
-        if found := list(_left_out(row, symbols)):
-            left_out += found
-        elif not _is_cash(row.item):
+        left_out += _left_out(row, symbols)
+        if _is_unplaced(row.item):
             unplaced.append(row)
     stored = [_stored(txn_id, row.item) for txn_id, row in rows.items()]
     for flag in build_lots(stored).flags:
@@ -135,19 +137,29 @@ def _average_cost(data: bytes) -> list[str]:
     return found
 
 
+def _is_unplaced(row: ReviewRow) -> bool:
+    if name := _name(row):
+        # A known action is about the bond itself. Any other may be about shares that we hold
+        return re.fullmatch(NUMBER, name) is not None and row.reason != "symbol"
+    return not _is_cash(row)
+
+
 def _is_cash(row: ReviewRow) -> bool:
-    """A row without a security or a quantity that isn't about shares, such as a bank transfer."""
+    """An amount without a security or a quantity, such as a bank transfer."""
     if len(row.cells) != len(COLUMNS) or row.reason in ("corporate_action", "option", "split"):
         return False
-    _, action, symbol, _, qty, *_ = row.cells
-    return not symbol and not qty and action != "" and action not in TRADES
+    _, action, symbol, _, qty, _, _, amount = row.cells
+    about_shares = action in TRADES or "Reinvest" in action
+    return amount != "" and action != "" and not (symbol or qty or about_shares)
 
 
 def _name(row: ReviewRow) -> str:
-    """The security, or nothing if the row names none."""
+    """The security, or nothing if the row names none. Other text could be a placeholder."""
     if len(row.cells) != len(COLUMNS):
         return ""  # No cell is sure to be the symbol
-    return ticker(row.cells[2]) or row.cells[2]
+    symbol = row.cells[2]
+    known = re.fullmatch(f"{NUMBER}|{SUFFIXED}|{CONTRACT}", symbol)
+    return ticker(symbol) or (symbol if known or row.reason == "option" else "")
 
 
 def _left_out(row: Filed[ReviewRow], symbols: set[str]) -> Iterator[LeftOut]:
@@ -162,8 +174,9 @@ def _left_out(row: Filed[ReviewRow], symbols: set[str]) -> Iterator[LeftOut]:
         reason = "shares moved between accounts"
     yield LeftOut(name, reason, action, row.file, row.item.line)
     if action in DELIVERIES:
-        # An option's name writes BRK.B as BRKB or BRK/B, and has a digit after a reorganization
-        root = re.sub(r"[./]|[0-9]+$", "", name.partition(" ")[0])
+        # An option's name writes BRK.B as BRKB or BRK/B, and has a digit after a reorganization.
+        # A warrant's name is the ticker and /WS
+        root = re.sub(r"/[A-Z]{2,}.*|[./]|[0-9]$", "", name.partition(" ")[0])
         for shares in sorted(each for each in symbols if each.replace(".", "") == root):
             yield LeftOut(shares, "option assigned or exercised", action, row.file, row.item.line)
 

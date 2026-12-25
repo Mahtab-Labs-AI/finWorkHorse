@@ -28,7 +28,7 @@ from tools.schwab_check.files import (
     same_account,
 )
 from tools.schwab_check.folder import read_folder
-from tools.schwab_check.ours import join_files
+from tools.schwab_check.ours import NUMBER, SUFFIXED, join_files
 
 ROOT = Path(__file__).resolve().parents[2]
 OK, REFUSED, CRASHED = 0, 2, 5
@@ -132,8 +132,8 @@ def _is_expected(row: ReviewRow) -> bool:
             us_date(day)
     except NeedsReviewError:
         return False
-    if row.reason == "symbol":  # A bond's CUSIP, a preferred share (/PRA) or a warrant (/WS)
-        return re.fullmatch(r"[0-9A-Z]{8}[0-9]|[A-Z]{1,5}(/[A-Z]+)+", row.cells[2]) is not None
+    if row.reason == "symbol":
+        return re.fullmatch(f"{NUMBER}|{SUFFIXED}", row.cells[2]) is not None
     if row.reason in ("missing", "sign"):  # Cash without a symbol, or with an unusual sign
         _, action, _, _, *trade_values, amount = row.cells
         return action not in TRADES and not any(trade_values) and amount != ""

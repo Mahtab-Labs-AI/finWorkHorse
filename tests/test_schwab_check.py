@@ -551,6 +551,21 @@ def test_a_symbol_that_is_no_ticker_leaves_out_only_that_symbol(symbol: str) -> 
     assert side.unplaced == []
 
 
+@pytest.mark.parametrize(
+    "action", ["Stock Merger", "Stock Split Adj", "Mandatory Reorg Exc", "Journal", "Mystery"]
+)
+def test_a_security_number_may_stand_for_a_ticker_that_we_hold(action: str) -> None:
+    side = ours([changed(BUY, action=action, symbol="00000EXA1", price="", amount=""), BUY])
+    assert [each.symbol for each in side.left_out] == ["00000EXA1"]
+    assert [row.item.line for row in side.unplaced] == [2]
+
+
+def test_an_exercised_warrant_leaves_out_the_shares_too() -> None:
+    warrant = changed(BUY, action="Exchange or Exercise", symbol="ALDX/WS/A")
+    side = ours([warrant, BUY])
+    assert [each.symbol for each in side.left_out] == ["ALDX/WS/A", "ALDX"]
+
+
 @pytest.mark.parametrize("action", ["Buy to Open", "Expired"])
 def test_an_option_trade_leaves_the_shares_in(action: str) -> None:
     side = ours([changed(BUY, action=action, symbol=CONTRACT), BUY])
@@ -570,6 +585,11 @@ def test_an_assignment_leaves_out_the_shares_too(action: str, shares: str, root:
         LeftOut(shares.replace("/", "."), "option assigned or exercised", action, file=1, line=2),
     ]
     assert side.lots.lots == []
+
+
+def test_a_contract_that_is_spelled_differently_still_leaves_out_its_shares() -> None:
+    side = ours([changed(BUY, action="Assigned", symbol="ALDX JUN 19 2026 $15 CALL"), BUY])
+    assert [each.symbol for each in side.left_out] == ["ALDX JUN 19 2026 $15 CALL", "ALDX"]
 
 
 def test_an_assignment_without_shares_in_the_files_leaves_out_only_the_option() -> None:
@@ -601,9 +621,12 @@ def test_rows_that_name_no_security_are_kept_apart() -> None:
         changed(BUY, **NO_SHARES, action="Assigned"),
         changed(BUY, **NO_SHARES, action="Reorganized Issue"),
         changed(BUY, action="Mystery", symbol=""),
+        changed(BUY, **NO_SHARES, action="Reinvest Shares"),
+        changed(BUY, **NO_SHARES, action="Mystery", amount=""),  # No amount, so no cash
+        changed(BUY, action="Mystery", symbol="NO NUMBER"),
     ]
     side = ours([*rows, BUY])
-    assert [(row.file, row.item.line) for row in side.unplaced] == [(1, n) for n in range(2, 9)]
+    assert [(row.file, row.item.line) for row in side.unplaced] == [(1, n) for n in range(2, 12)]
     assert (len(side.lots.lots), side.left_out) == (1, [])
 
 
