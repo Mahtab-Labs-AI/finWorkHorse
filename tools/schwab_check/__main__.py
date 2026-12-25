@@ -13,7 +13,7 @@ from pathlib import Path
 from analytics.money import install_context
 from api.importers.reader import ImportFileError, NeedsReviewError, us_date
 from api.importers.rows import ParsedFile, ReviewRow
-from api.importers.schwab import COLUMNS, JOURNAL
+from api.importers.schwab import COLUMNS, JOURNAL, TRADES
 from tools.schwab_check.files import (
     OLD_COST,
     POSITIONS,
@@ -115,8 +115,11 @@ def _is_expected(row: ReviewRow) -> bool:
             us_date(day)
     except NeedsReviewError:
         return False
-    if row.reason == "symbol":  # A bond's CUSIP
-        return re.fullmatch(r"[0-9A-Z]{8}[0-9]", row.cells[2]) is not None
+    if row.reason == "symbol":  # A bond's CUSIP, a preferred share (/PRA) or a warrant (/WS)
+        return re.fullmatch(r"[0-9A-Z]{8}[0-9]|[A-Z]{1,5}(/[A-Z]+)+", row.cells[2]) is not None
+    if row.reason in ("missing", "sign"):  # Cash without a symbol, or with an unusual sign
+        _, action, _, _, *trade_values, amount = row.cells
+        return action not in TRADES and not any(trade_values) and amount != ""
     if row.reason == "unexpected_value":  # Shares moved between accounts
         return row.cells[1] == JOURNAL
     return row.reason in EXPECTED_REVIEW and row.cells[1] != ""

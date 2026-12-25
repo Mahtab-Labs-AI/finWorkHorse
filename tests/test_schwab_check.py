@@ -42,6 +42,7 @@ HELD = ["ALDX", "ALDER EXAMPLE INC", "6", "$60.00", ""]
 TOTAL = ["Account Total", "--", "--", "$60.00", ""]
 HEADINGS = ["Symbol", "Description", "Qty (Quantity)", "Cost Basis", ""]
 BUY = ["03/02/2026", "Buy", "ALDX", "ALDER EXAMPLE INC", "10", "$10.00", "", "-$100.00"]
+NO_SHARES = {"symbol": "", "quantity": "", "price": ""}
 SELL = ["03/04/2026", "Sell", "ALDX", "ALDER EXAMPLE INC", "4", "$12.00", "", "$48.00"]
 
 
@@ -89,8 +90,9 @@ def test_a_closed_lot_is_read() -> None:
     assert (file.start, file.end) == (date(2026, 1, 1), date(2026, 12, 4))
 
 
-def test_a_lot_without_history_has_no_cost_and_no_opened_date() -> None:
-    (lot,) = read_realized(realized({"Opened Date": "Various", "Cost Basis (CB)": "--"})).lots
+@pytest.mark.parametrize("cost", ["--", "N/A", "Missing", "Incomplete"])
+def test_a_lot_without_history_has_no_cost_and_no_opened_date(cost: str) -> None:
+    (lot,) = read_realized(realized({"Opened Date": "Various", "Cost Basis (CB)": cost})).lots
     assert (lot.opened, lot.cost) == (None, None)
 
 
@@ -129,9 +131,21 @@ def test_blank_lines_above_the_title_are_skipped() -> None:
     assert read_realized(b"\r\n\r\n" + realized()).lots[0].line == 5
 
 
-def test_an_account_name_can_contain_the_words_for_all_accounts() -> None:
-    title = TITLE.replace("Individual XXXX-0123", "Small Accounts") + RANGE
-    assert read_realized(realized(title=title)).account == "Small Accounts"
+@pytest.mark.parametrize(
+    "who", ["All Accounts", "All-Accounts", "AllAccounts", "All_Accounts", "All Brokerage Accounts"]
+)
+def test_a_file_of_all_accounts_is_refused(who: str) -> None:
+    title = TITLE.replace("Individual XXXX-0123", who) + RANGE
+    with pytest.raises(ImportFileError, match="all accounts"):
+        read_realized(realized(title=title))
+    with pytest.raises(ImportFileError, match="all accounts"):
+        read_positions(positions(who=who))
+
+
+@pytest.mark.parametrize("who", ["Small Accounts", "All Subaccounts", "Overall_Accounts"])
+def test_an_account_name_can_look_like_the_words_for_all_accounts(who: str) -> None:
+    title = TITLE.replace("Individual XXXX-0123", who) + RANGE
+    assert read_realized(realized(title=title)).account == who
 
 
 def test_the_older_name_of_the_cost_column_is_known() -> None:
@@ -152,7 +166,6 @@ def test_the_older_name_of_the_cost_column_is_known() -> None:
         realized().replace(b'"Term",', b""),
         b"\r\n".join(realized().split(b"\r\n")[:2]),  # Headings only
         realized({"Symbol": "Total", "Closed Date": ""}),  # No lots
-        realized(title=TITLE.replace("Individual XXXX-0123", "All Accounts") + RANGE),
     ],
 )
 def test_an_unknown_realized_layout_is_refused(data: bytes) -> None:
@@ -199,6 +212,7 @@ def test_the_columns_can_be_in_another_order() -> None:
         ("Individual ...123", "Nickname", None),  # Nothing to compare
         ("Roth 2020", "Individual ...123", None),  # A nickname, not an account number
         ("Tax2020", "Individual ...123", None),
+        ("Individual X100", "Individual ...123", None),
         ("Individual ****0123", "Individual...123", True),
     ],
 )
@@ -208,8 +222,9 @@ def test_account_endings_are_compared_as_far_as_both_go(
     assert same_account(one, other) is same
 
 
-def test_a_holding_can_lack_a_cost_but_not_a_quantity() -> None:
-    no_cost, no_qty = ["BIRX", "", "1", "N/A", ""], ["ELMX", "", "--", "$1.00", ""]
+@pytest.mark.parametrize("cost", ["N/A", "Incomplete"])
+def test_a_holding_can_lack_a_cost_but_not_a_quantity(cost: str) -> None:
+    no_cost, no_qty = ["BIRX", "", "1", cost, ""], ["ELMX", "", "--", "$1.00", ""]
     file = read_positions(positions(no_cost, no_qty, ["GUMX"]))
     assert [(held.symbol, held.cost) for held in file.holdings] == [("BIRX", None)]
     assert len(file.unread) == 2
@@ -220,7 +235,6 @@ def test_a_holding_can_lack_a_cost_but_not_a_quantity() -> None:
     [
         b"",
         positions(who="All-Accounts").replace(b"account All", b"All"),
-        positions(who="All Accounts"),
         positions(day="yesterday"),
         positions().replace(b'"Cost Basis"', b'"Basis"'),
         positions().replace(b'"Description"', b'"Cost Basis"'),  # Twice
@@ -416,6 +430,8 @@ def test_a_layout_with_unreadable_lines_is_reported(
         {"action": ""},
         {"symbol": "ALDX.B"},
         {"action": "Cash Dividend", "price": ""},
+        {**NO_SHARES, "action": "Interest Adj", "amount": ""},
+        NO_SHARES,  # A sale of nothing
     ],
 )
 def test_unreadable_transactions_are_reported(
@@ -485,6 +501,11 @@ def test_a_row_for_review_also_shows_that_the_positions_are_old(
     [
         {"action": "Journal", "price": "", "amount": ""},  # Shares moved between accounts
         {"symbol": "00000EXA1"},  # A bond
+        {"symbol": "ALDX/PRA"},  # A preferred share
+        {"symbol": "ALDX/WS/A"},  # A warrant
+        {**NO_SHARES, "action": "Bank Interest", "amount": "-$0.24"},  # A charge or a reversal
+        {**NO_SHARES, "action": "Interest Adj", "amount": "-$0.24"},
+        {**NO_SHARES, "action": "Journal", "amount": "$0.00"},
     ],
 )
 def test_rows_that_the_reader_leaves_for_a_person_are_no_unreadable_lines(

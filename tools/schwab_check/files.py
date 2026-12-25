@@ -50,7 +50,7 @@ CASH = {
     *("Futures Cash", "Futures Positions Market Value"),
 }
 TOTALS = {"Account Total", "Positions Total"}
-MISSING = {"", "--", "N/A", "Missing"}  # Schwab has no history for the lot
+MISSING = {"", "--", "N/A", "Missing", "Incomplete"}  # Schwab has no history for the lot
 TERMS: dict[str, Term | None] = {"Short Term": "short", "Long Term": "long"}
 WASH_SALE = {"Yes": True, "No": False, "": False}
 _DAY = r"[0-9]{2}/[0-9]{2}/[0-9]{4}"
@@ -60,8 +60,9 @@ _REALIZED_TITLE = re.compile(
 _POSITIONS_TITLE = re.compile(
     rf"Positions for account (.+) as of .+, ({_DAY}|[0-9]{{4}}/[0-9]{{2}}/[0-9]{{2}})"
 )
-_ALL_ACCOUNTS = re.compile(r"\ball[ -]?accounts\b", re.IGNORECASE)
-_ENDING = re.compile(r"(?:\.{3}|…|(?<!\S)[Xx*]+-?)([0-9]{3,})$")  # ...123 or XXXX-0123
+# "All" and then "accounts" as words of their own: All-Accounts, All Brokerage Accounts
+_ALL_ACCOUNTS = re.compile(r"(?<![^\W_])all(?:[\W_](?:.*[\W_])?)?accounts(?![^\W_])", re.IGNORECASE)
+_ENDING = re.compile(r"(?:\.{3}|…|(?<!\S)[Xx*]{2,}-?)([0-9]{3,})$")  # ...123 or XXXX-0123
 _BLANK_LINES = re.compile(rb'\A[\s",]*\n')  # Also lines such as "" and ,,,
 CUT_OFF = {1_500, 10_000}  # The limits per export that guides give
 

@@ -20,6 +20,8 @@ The result is a small program that the maintainer runs on their own machine. It 
 - **Output:** four counts, matched, explained, not compared and unexplained, and the percentage compared. The kinds go only in `details.csv`. If nothing was compared, the program never exits 0.
 - **Average cost:** an optional private list of tickers leaves those securities out as not compared. Average cost itself isn't built here (#60). The output never says that the list exists or was used.
 - **Several transactions files** are accepted if their dates don't overlap.
+- **Several realized gain/loss files** are accepted too (*added after the review of PR 1*). Overlaps and gaps are refused, by the date range in each file's title line.
+- **`positions.csv` is always required** (*added after the review of PR 1*).
 - **"Shares from before the file"** needs proof from Schwab's own dates. A ticker change or a merger can look the same, so anything else is unexplained.
 - **The data folder** may not be inside any git repo or worktree.
 - **Never change the engine or an expected file just to make the numbers match.**
@@ -52,8 +54,8 @@ It reuses `read_schwab()`, `build_lots()`, `read_lines()`, `money()`, `quantity(
 | File | Needed |
 | --- | --- |
 | `transactions.csv`, or several: `transactions-1.csv`, `transactions-2.csv` … | Yes |
-| `realized.csv` | Yes |
-| `positions.csv` | For `columns`, and for `compare` from PR 3 on |
+| `realized.csv`, or several from PR 1b on: `realized-1.csv`, `realized-2.csv` … | Yes |
+| `positions.csv` | Yes, always |
 | `average_cost.txt`: one ticker per line | Optional |
 
 From the repo folder, **in an ordinary terminal, not in a Claude session and not with `!`:**
@@ -73,7 +75,7 @@ The menu names come from third-party guides, so they may differ a little. `docs/
 1. Choose a time with no trades still pending, such as a weekend. Export everything on the same day, for **the same single account**.
 2. **Transactions:** Accounts → History → Transactions. All types, no symbol filter, the longest range offered. Export as CSV.
 3. **If a file has 1,500 or 10,000 rows, or is empty, it may have been cut off,** and the program refuses it. Export shorter ranges instead: each one starts the day after the one before it ended. Write the ranges down and check that no day is missing or in two files. If one range had no activity, make it part of the next one.
-4. **Realized gain/loss:** Accounts → History → Realized Gain/Loss. From the start of the oldest transactions range to today. Show the **lot details**, not the summary, and export as CSV.
+4. **Realized gain/loss:** Accounts → History → Realized Gain/Loss. From the start of the oldest transactions range to today. Show the **lot details**, not the summary, and export as CSV. The limits of step 3 apply here too. If you export several ranges, each one starts the day after the one before it ended.
 5. **Cost basis of what is still held:** Accounts → Positions, the one account, Export. It has one line per holding.
 6. Rename the files as above. Don't open and save them in a spreadsheet first, because that can change dates and numbers.
 
@@ -84,8 +86,14 @@ The menu names come from third-party guides, so they may differ a little. `docs/
 ## Checks on the transactions files
 
 - Files are put in order by the dates on which Schwab posted the rows. The newest date in one must be before the oldest date in the next. A shared day is an overlap, and is refused.
-- A file with exactly 1,500 or 10,000 rows is refused, and so is an empty one or one with only headings. The same goes for `realized.csv`.
+- A file with exactly 1,500 or 10,000 rows is refused, and so is an empty one or one with only headings. The same goes for the realized gain/loss files.
 - A row posted in one file can have an earlier "as of" trade date that falls in the range of the file before it. So `ours.py` numbers the rows within each trade date again over all files: splits first, then older file before newer, then the reader's own order. Otherwise `build_lots()` would refuse two rows with the same date and number.
+
+## Checks on the realized gain/loss files (PR 1b)
+
+- The title line gives each file's range. In order of date, each range must start the day after the one before it ended. A shared day is an overlap and a missing day is a gap: both are refused.
+- All the files must be of the same account, as far as their titles show it.
+- Until PR 1b, only one `realized.csv` can be read.
 
 ## The layout of Schwab's files
 
@@ -107,7 +115,7 @@ If one of the first two is wrong, almost everything shows as unexplained, not as
 
 **Confirming it safely.** `columns` prints the headings it knows. For one that it doesn't know, it prints only "unknown heading in column 7", because a title line can hold a name or account number. The maintainer then reads that one heading on their own screen and passes on just that heading.
 
-**Refusing.** The realized file needs its title line and exactly the 25 known headings. The positions file needs its title line, one account, and each column we use exactly once. Anything else is refused with a fixed message. So is a positions file without its total line or older than the last transaction, a realized file with no dates in common with the transactions, or two files whose account endings differ. The program doesn't show the endings. If a title has no ending, such as a nickname, it asks the maintainer to check the account. It always asks that for the transactions files, because they don't name their account. A file of all accounts is refused.
+**Refusing.** The realized file needs its title line and exactly the 25 known headings. The positions file needs its title line, one account, and each column we use exactly once. Anything else is refused with a fixed message. So is a positions file without its total line or older than the last transaction, a realized file with no dates in common with the transactions, or two files whose account endings differ. The program doesn't show the endings. If a title has no ending, such as a nickname, it asks the maintainer to check the account. It always asks that for the transactions files, because they don't name their account. A file of all accounts is refused, such as "All Brokerage Accounts".
 
 ## Securities that are left out: "not compared"
 
@@ -146,7 +154,7 @@ A kind is given only when the numbers prove it. If any line in a compared set is
 | | Shares from before the file (PR 3) | A Schwab line for the security has an opened date before our oldest transaction, and Schwab's holding + all sales − all purchases is above zero. Every other Schwab line in the set was also opened before that, or its cost matches our purchase of that date |
 | | Other lots than FIFO, such as hand-picked lots (PR 3) | The history is complete: Schwab's holding + all sales − all purchases is zero. Each Schwab line's cost matches our purchase of its opened date, and by Schwab's own lines an older purchase still had shares left at this sale or an earlier one |
 | **Not compared** | Left out | One of the causes in the section above |
-| | No cost at Schwab | Schwab shows `--`, `N/A` or `Missing` |
+| | No cost at Schwab | Schwab shows `--`, `N/A`, `Missing` or `Incomplete` |
 | | Not a ticker, outside the dates, or a Schwab line that can't be read | |
 | **Unexplained** | Holding period | The money matches, but short or long term differs. No proven reason, so it counts here |
 | | Unexplained | Everything else, including a sale found on one side only |
@@ -160,7 +168,7 @@ If the lots differ but Schwab's own choice was FIFO, that is unexplained, becaus
 - **A holding from before the file, if none of its old shares were sold.** The positions file has no purchase dates, so nothing from Schwab proves it. #194 solves this with opening lots.
 - A wash sale caused by a purchase in another account.
 - A security that uses average cost but isn't in the private list.
-- **After PR 2 only:** shares from before the file, and other lots than FIFO. Their proof needs the positions file, which PR 3 adds. So the first run can show more unexplained lines than the final one.
+- **After PR 2 only:** shares from before the file, and other lots than FIFO. Their proof needs the comparison with the positions file, which PR 3 adds. So the first run can show more unexplained lines than the final one.
 
 ## The output
 
@@ -211,7 +219,7 @@ If several apply, 3 comes before 4, and 4 before 1. Until PR 3, the output says 
 
 ## Golden cases, written first
 
-In `fixtures/lots/schwab/C01` to `C17`, described in one README. Each has the input files in Schwab's layout and `expected.closed.csv`: every line of both sides with its count and kind. PR 3 adds `positions.csv` and `expected.holdings.csv` as new files, so no expected file from PR 2 changes. All numbers and tickers are invented. The tests copy each case to a temporary folder, because the program refuses a folder in a repo.
+In `fixtures/lots/schwab/C01` to `C17`, described in one README. Each has the input files in Schwab's layout and `expected.closed.csv`: every line of both sides with its count and kind. The input files include `positions.csv` with its total line, because the program always requires it. PR 3 adds `expected.holdings.csv` as a new file, so no expected file from PR 2 changes. All numbers and tickers are invented. The tests copy only the input files of each case to a temporary folder, because the program refuses a folder in a repo and any file that it doesn't use.
 
 | ID | Case | Expected | PR |
 | --- | --- | --- | --- |
@@ -239,14 +247,14 @@ Tests: `tests/golden/test_schwab_check.py` (run by `make golden`) and `tests/tes
 
 One issue per PR, created as sub-issues of #5 once this plan is confirmed. Each PR says "Closes" its own issue and "Refs #186". The sizes leave out the golden case files and this plan, as those are data to check, not code. With its cases, PR 2 comes to about 600 lines, like #189.
 
-**PR 1: read the files (#205, `e4/schwab-check-files`, about 850 lines).** `folder.py`, `files.py`, the `columns` command, the safe errors and this plan. Its tests are written first:
+**PR 1: read the files (#205, `e4/schwab-check-files`, about 1,100 lines after its reviews).** `folder.py`, `files.py`, the `columns` command, the safe errors and this plan. Its tests are written first:
 - known and unknown layouts, unreadable cells, empty files, and files with exactly 1,500 and 10,000 rows (and 1,499 and 1,501, which are accepted)
 - a folder in a repo, in a worktree and in a folder below one; linked files
 - the marker words
 
 → *I give the number and stop. After the merge, the maintainer runs `columns`. The next PR starts only when the maintainer says so.*
 
-**PR 1b: build our lots (#208, `e4/schwab-check-history`, about 260 lines).** `ours.py` and its tests: several transactions files in any order, overlapping by one day, and the "as of" row from C17; securities left out by a review row, an assignment or `average_cost.txt`. `columns` then also checks for overlapping dates.
+**PR 1b: build our lots (#208, `e4/schwab-check-history`, about 350 lines).** `ours.py` and its tests: several transactions files in any order, overlapping by one day, and the "as of" row from C17; securities left out by a review row, an assignment or `average_cost.txt`. `columns` then also checks for overlapping dates. It also reads several realized gain/loss files, and refuses overlaps and gaps.
 → *I give the number and stop. PR 2 starts only when the maintainer says so and the layout is confirmed.*
 
 **PR 2: compare closed lots, with details (#206, `e4/schwab-check-closures`, about 400 lines).** The cases marked 2, then `compare.py`, the four counts, the adds-up check and `--details`. A short `docs/schwab-check.md` with the export steps, the split by date, the check for gaps and what is safe to paste. ADR-0010 section 5 gains the rule for combined lines, and `AGENTS.md` the command.
