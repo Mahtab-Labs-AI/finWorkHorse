@@ -1,0 +1,159 @@
+"""Read a bank's file whose columns were renamed, moved, added or removed (#50).
+
+The user says once which column is which. The rows are then put in the layout that the bank's code
+knows, so that its own rules run unchanged. Errors name our columns, never the file's: a column name
+can hold anything. What a mapping may change: docs/architecture.md, "Changed bank files".
+"""
+
+import json
+import re
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from hashlib import sha256
+
+from api.importers.reader import ImportFileError, Line, different_columns
+
+_ISO_DATE = re.compile(r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b")
+# An e-mail address, an account number such as 1234-5678, or the end of one, such as ...123
+_PERSONAL = re.compile(r"@|[0-9](?:[ -]?[0-9]){6}|(?:\.{3}|…|[Xx*]{2,}-?)[0-9]{3}")
+
+
+@dataclass(frozen=True, slots=True)
+class KnownLayout:
+    """The columns that a bank's code reads."""
+
+    export: str  # Names the file in errors
+    columns: tuple[str, ...]
+    optional: str  # The description, the only one that a file may lack
+    numbers: frozenset[str]  # Quantity, price and money: a mix-up here changes amounts
+    other_names: Mapping[str, tuple[str, ...]]  # Only for suggestions; each name for one column
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnMap:
+    """What the user confirmed for one layout of the file. Any other column is ignored."""
+
+    fingerprint: str
+    # Our column -> the file's column. None: the user says that the file has no such column
+    columns: Mapping[str, str | None] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Question:
+    """What to ask the user. A suggestion does nothing until it is in a ColumnMap."""
+
+    headings: tuple[str, ...] = field(repr=False)
+    suggested: dict[str, str] = field(repr=False)  # Our column -> the file's column
+    missing: tuple[str, ...]  # Our columns that are needed and have no suggestion
+
+
+class MappingNeededError(ImportFileError):
+    """The columns aren't known, and no confirmed mapping is for exactly this layout."""
+
+    def __init__(self, export: str, question: Question) -> None:
+        super().__init__(different_columns(export))
+        self.question = question
+
+
+class MappingError(ImportFileError):
+    """The mapping is incomplete or wrong. The message is safe to show and to log."""
+
+
+def looks_personal(text: str) -> bool:
+    return bool(_PERSONAL.search(_ISO_DATE.sub(",", text)))
+
+
+def fingerprint(headings: Sequence[str]) -> str:
+    """Tells layouts apart. A name that looks personal can only be ignored, so it counts as "?"."""
+    names = ["?" if looks_personal(name) else name for name in headings]
+    return sha256(json.dumps(names).encode()).hexdigest()
+
+
+def suggest(layout: KnownLayout, headings: Sequence[str]) -> Question:
+    """Match equal names, then names that differ in case, spaces and punctuation or are listed in
+    `other_names`. A column that two names fit gets no suggestion."""
+    count = Counter(headings)
+    usable = [name for name in headings if name and count[name] == 1 and not looks_personal(name)]
+    suggested = {}
+    for column in layout.columns:
+        names = {_plain(name) for name in (column, *layout.other_names.get(column, ()))}
+        fits = [name for name in usable if name not in layout.columns and _plain(name) in names]
+        if column in count:
+            fits = [column] if column in usable else []
+        if len(fits) == 1:
+            suggested[column] = fits[0]
+    missing = [name for name in layout.columns if name not in {*suggested, layout.optional}]
+    return Question(tuple(headings), suggested, tuple(missing))
+
+
+def map_columns(
+    layout: KnownLayout, headings: Sequence[str], lines: list[Line], mapping: ColumnMap | None
+) -> list[Line]:
+    """The rows in the known layout. A row of the wrong length gets one empty cell, so that the
+    bank's code sends it to review."""
+    if sum(map(bool, headings)) < len(layout.columns) - 1:
+        raise ImportFileError(different_columns(layout.export))
+    if mapping is None or mapping.fingerprint != fingerprint(headings):
+        raise MappingNeededError(layout.export, suggest(layout, headings))
+    _check_columns(layout, headings, mapping)
+    places = {name: place for place, name in enumerate(headings)}
+    sources = [mapping.columns.get(column) for column in layout.columns]
+    mapped = []
+    for line in lines:
+        cells = line.cells
+        if len(cells) != len(headings):
+            mapped.append(Line(line.number, ("",), cells))
+            continue
+        row = tuple(cells[places[name]] if name else "" for name in sources)
+        mapped.append(Line(line.number, row, cells))
+    return mapped
+
+
+def renames_numbers(layout: KnownLayout, mapping: ColumnMap) -> bool:
+    return any(mapping.columns[column] != column for column in layout.numbers)
+
+
+def require_proof(passed: int, failed: int) -> None:
+    """Stop if the trades don't show that the renamed number columns are the right ones.
+
+    One bad trade doesn't stop a short file, if at least three others pass.
+    """
+    trades = passed + failed
+    if not trades:
+        raise MappingError(
+            "The file has no trades to check the renamed columns with. Export a longer period."
+        )
+    if trades >= 10:
+        enough = passed * 10 >= trades * 9
+    else:
+        enough = not failed or (failed == 1 and passed >= 3)
+    if not enough:
+        raise MappingError(
+            "Too few trades match quantity x price and fees, "
+            "so the columns are probably matched wrongly."
+        )
+
+
+def _check_columns(layout: KnownLayout, headings: Sequence[str], mapping: ColumnMap) -> None:
+    if not set(mapping.columns) <= set(layout.columns):
+        raise MappingError("The mapping has a field that doesn't exist.")
+    count = Counter(headings)
+    for column in layout.columns:
+        name = mapping.columns.get(column)
+        if column in count and name != column:
+            raise MappingError(f"{column} always means {column}, so it can't be changed.")
+        if not name:
+            if column != layout.optional:
+                raise MappingError(f"{column} is missing.")
+        elif looks_personal(name):
+            raise MappingError(f"The name of the column for {column} may hold personal details.")
+        elif count[name] != 1:
+            raise MappingError(f"The column for {column} isn't in the file, or is there twice.")
+    used = [name for name in mapping.columns.values() if name]
+    if len(set(used)) != len(used):
+        raise MappingError("One column is matched to two fields.")
+
+
+def _plain(name: str) -> str:
+    return re.sub(r"[\W_]+", "", name.replace("&", "and")).casefold()

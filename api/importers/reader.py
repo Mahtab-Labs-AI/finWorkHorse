@@ -5,7 +5,7 @@ import decimal
 import io
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -33,10 +33,30 @@ class NeedsReviewError(Exception):
 class Line:
     number: int  # Where the row starts in the file, from 1
     cells: tuple[str, ...]
+    # Only in a file with a column mapping, where `cells` are in the layout that we know
+    original: tuple[str, ...] | None = field(default=None, repr=False)
 
 
 def read_lines(data: bytes, columns: Sequence[str], export: str) -> list[Line]:
     """The rows under the header, without blank lines. `export` names the file in errors."""
+    header, lines = read_table(data)
+    if header != tuple(columns):
+        raise ImportFileError(different_columns(export))
+    return require_rows(lines)
+
+
+def different_columns(export: str) -> str:
+    return f"This is not a {export}: the column names are different."
+
+
+def require_rows(lines: list[Line]) -> list[Line]:
+    if not lines:
+        raise ImportFileError("The file has no transactions.")
+    return lines
+
+
+def read_table(data: bytes) -> tuple[tuple[str, ...], list[Line]]:
+    """The header and the rows under it, without blank lines."""
     if len(data) > MAX_BYTES:
         raise ImportFileError("The file is too large.")
     try:
@@ -52,11 +72,7 @@ def read_lines(data: bytes, columns: Sequence[str], export: str) -> list[Line]:
         raise ImportFileError("This is not a valid CSV file.") from None
     if not lines:
         raise ImportFileError("The file is empty.")
-    if lines[0].cells != tuple(columns):
-        raise ImportFileError(f"This is not a {export}: the column names are different.")
-    if len(lines) == 1:
-        raise ImportFileError("The file has no transactions.")
-    return lines[1:]
+    return lines[0].cells, lines[1:]
 
 
 def us_date(text: str) -> date:

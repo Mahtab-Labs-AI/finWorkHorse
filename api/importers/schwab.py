@@ -12,6 +12,13 @@ from datetime import date
 from decimal import Decimal
 from itertools import groupby, pairwise
 
+from api.importers.mapping import (
+    ColumnMap,
+    KnownLayout,
+    map_columns,
+    renames_numbers,
+    require_proof,
+)
 from api.importers.reader import (
     ImportFileError,
     Line,
@@ -19,7 +26,8 @@ from api.importers.reader import (
     check_amount,
     money,
     quantity,
-    read_lines,
+    read_table,
+    require_rows,
     us_date,
 )
 from api.importers.rows import ImportedTransaction, ParsedFile, Reason, ReviewRow
@@ -34,6 +42,22 @@ COLUMNS = (
     "Price",
     "Fees & Comm",
     "Amount",
+)
+LAYOUT = KnownLayout(
+    export="Schwab transactions export",
+    columns=COLUMNS,
+    optional="Description",  # Without it, splits go to review
+    numbers=frozenset({"Quantity", "Price", "Fees & Comm", "Amount"}),
+    other_names={
+        "Date": ("Trade Date", "Transaction Date"),
+        "Action": ("Transaction Type", "Type"),
+        "Symbol": ("Ticker", "Ticker Symbol"),
+        "Description": ("Security Description",),
+        "Quantity": ("Qty", "Shares"),
+        "Price": ("Unit Price",),
+        "Fees & Comm": ("Fees", "Commission", "Commissions", "Fees & Commissions"),
+        "Amount": ("Net Amount", "Total Amount"),
+    },
 )
 TRADES: dict[str, TransactionType] = {"Buy": "buy", "Sell": "sell"}
 # The type decides which part of the return a row belongs to, never its sign
@@ -60,6 +84,8 @@ REVIEW: dict[str, Reason] = {
     **dict.fromkeys(("Stock Merger", "Spin-off", "Cash In Lieu"), "corporate_action"),
     **dict.fromkeys(("Reverse Split", "Stock Split", "Stock Split Adj"), "split"),
 }
+# A trade held back for one of these may mean that the columns are matched wrongly.
+NUMBERS: set[Reason] = {"amount_mismatch", "missing", "sign", "unreadable"}
 ZERO = Decimal(0)
 
 
@@ -77,11 +103,19 @@ class _Row:
     amount: Decimal | None
 
 
-def read_schwab(data: bytes) -> ParsedFile:
-    lines = read_lines(data, COLUMNS, "Schwab transactions export")
+def read_schwab(data: bytes, mapping: ColumnMap | None = None) -> ParsedFile:
+    """`mapping` is only used for a file whose columns aren't exactly COLUMNS."""
+    headings, lines = read_table(data)
+    if headings == COLUMNS:
+        mapping = None
+    else:
+        lines = map_columns(LAYOUT, headings, lines, mapping)
+    require_rows(lines)
+    renamed = mapping is not None and renames_numbers(LAYOUT, mapping)
     _require_newest_first(lines)
     transactions: list[ImportedTransaction] = []
     review: list[ReviewRow] = []
+    failed = 0
     for _, group in groupby(lines, key=_split_day):
         rows = list(group)
         if splits := _splits(rows):
@@ -89,10 +123,27 @@ def read_schwab(data: bytes) -> ParsedFile:
             continue
         for line in rows:
             try:
-                transactions.append(_transaction(line))
+                item = _transaction(line)
+                if mapping:
+                    _check_mapped(line, item, renamed)
+                transactions.append(item)
             except NeedsReviewError as error:
-                review.append(ReviewRow(line.number, error.reason, line.cells))
+                review.append(ReviewRow(line.number, error.reason, line.original or line.cells))
+                is_trade = len(line.cells) > 1 and line.cells[1] in TRADES
+                failed += is_trade and error.reason in NUMBERS
+    if renamed:
+        require_proof(sum(item.type in TRADES.values() for item in transactions), failed)
     return ParsedFile(list(_in_order(transactions)), review)
+
+
+def _check_mapped(line: Line, item: ImportedTransaction, renamed: bool) -> None:
+    """What quantity x price can't tell: it is the same with quantity and price swapped, and for a
+    sell also with fees and amount swapped."""
+    qty, *dollars = line.cells[4:]
+    if renamed and ("$" in qty or any(cell and "$" not in cell for cell in dollars)):
+        raise NeedsReviewError("unreadable")
+    if item.type == "sell" and item.fees > item.amount:
+        raise NeedsReviewError("sign")
 
 
 def _require_newest_first(lines: list[Line]) -> None:

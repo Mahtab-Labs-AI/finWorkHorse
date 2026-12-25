@@ -1,0 +1,20 @@
+# Column mapping golden files
+
+Made-up Schwab files whose columns changed, read with a mapping (`api/importers/mapping.py`, #50). No
+row, amount or company comes from a real account. A golden file changes only with a reason in the PR.
+
+- `input.csv` is the file, and `mapping.json` is what the user confirmed: our column to the file's
+  column. Every other column is ignored.
+- `open.json`, where present, is what the app asks before that: its suggestions and what is missing.
+- `transactions.csv` and `review.csv` are as in `fixtures/imports/schwab/`. A file that must be stopped
+  has `stop.txt` instead, with the message.
+
+| Case | Covers |
+| --- | --- |
+| M01 | Columns moved, with a split, an "as of" row and a fee |
+| M02 | Action, Fees & Comm and Amount renamed |
+| M04 | Fees & Comm missing |
+| M05 | Price and Amount matched the wrong way round |
+| M06 | Quantity and Price matched the wrong way round. Every row passes quantity x price |
+| M07 | Fees and Amount matched the wrong way round, in a file with only sells |
+| M08 | A short file with a renamed Amount: one bad trade goes to review, and the other three are read |

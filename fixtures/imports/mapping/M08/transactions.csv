@@ -1,0 +1,4 @@
+lines,trade_date,seq,posted_date,type,broker_label,symbol,qty,price,amount,fees
+5,2026-07-02,1,2026-07-02,buy,Buy,ALDX,40,20.00,-800.00,0
+4,2026-07-06,1,2026-07-06,sell,Sell,ALDX,-10,21.005,210.03,0.02
+2,2026-07-08,1,2026-07-08,sell,Sell,ALDX,-5,20.00,99.99,0.01
