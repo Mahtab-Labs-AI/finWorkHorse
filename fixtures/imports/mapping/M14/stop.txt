@@ -1,0 +1,1 @@
+The app can't read a separate Trade Date column yet, and ignoring it would give wrong results.

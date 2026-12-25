@@ -12,6 +12,14 @@ from datetime import date
 from decimal import Decimal
 from itertools import groupby, pairwise
 
+from api.importers.mapping import (
+    ColumnMap,
+    KnownLayout,
+    MappingError,
+    map_columns,
+    renames_numbers,
+    require_proof,
+)
 from api.importers.reader import (
     ImportFileError,
     Line,
@@ -19,7 +27,8 @@ from api.importers.reader import (
     check_amount,
     money,
     quantity,
-    read_lines,
+    read_table,
+    require_rows,
     us_date,
 )
 from api.importers.rows import ImportedTransaction, ParsedFile, Reason, ReviewRow
@@ -34,6 +43,23 @@ COLUMNS = (
     "Price",
     "Fees & Comm",
     "Amount",
+)
+LAYOUT = KnownLayout(
+    export="Schwab transactions export",
+    columns=COLUMNS,
+    optional="Description",  # Without it, splits go to review
+    numbers=frozenset({"Quantity", "Price", "Fees & Comm", "Amount"}),
+    other_names={
+        "Date": ("Posted Date", "Post Date", "Posting Date"),  # Never the trade date
+        "Action": ("Transaction Type", "Type"),
+        "Symbol": ("Ticker", "Ticker Symbol"),
+        "Description": ("Security Description",),
+        "Quantity": ("Qty", "Shares"),
+        "Price": ("Unit Price",),
+        "Fees & Comm": ("Fees", "Commission", "Commissions", "Fees & Commissions"),
+        "Amount": ("Net Amount", "Total Amount"),
+    },
+    needs_code=("Trade Date", "Transaction Date", "Effective Date", "As Of Date"),
 )
 TRADES: dict[str, TransactionType] = {"Buy": "buy", "Sell": "sell"}
 # The type decides which part of the return a row belongs to, never its sign
@@ -77,9 +103,28 @@ class _Row:
     amount: Decimal | None
 
 
-def read_schwab(data: bytes) -> ParsedFile:
-    lines = read_lines(data, COLUMNS, "Schwab transactions export")
-    _require_newest_first(lines)
+def read_schwab(data: bytes, mapping: ColumnMap | None = None) -> ParsedFile:
+    """`mapping` is only used for a file whose columns aren't exactly COLUMNS."""
+    headings, lines = read_table(data)
+    if headings == COLUMNS:
+        mapping = None
+    else:
+        lines = map_columns(LAYOUT, headings, lines, mapping)
+    require_rows(lines)
+    renamed = mapping is not None and renames_numbers(LAYOUT, mapping)
+    try:
+        # A mapped row of the wrong length may have another date in the date's place
+        _require_newest_first(
+            [line for line in lines if mapping is None or len(line.cells) == len(COLUMNS)]
+        )
+    except ImportFileError:
+        if mapping is None or mapping.columns["Date"] == "Date":
+            raise
+        raise MappingError(
+            "The rows aren't newest first, so the column for Date may be matched wrongly."
+        ) from None
+    if renamed:
+        _prove(lines)
     transactions: list[ImportedTransaction] = []
     review: list[ReviewRow] = []
     for _, group in groupby(lines, key=_split_day):
@@ -89,10 +134,47 @@ def read_schwab(data: bytes) -> ParsedFile:
             continue
         for line in rows:
             try:
-                transactions.append(_transaction(line))
+                item = _transaction(line)
+                if mapping:
+                    _check_mapped(line, item, renamed)
+                transactions.append(item)
             except NeedsReviewError as error:
-                review.append(ReviewRow(line.number, error.reason, line.cells))
+                review.append(ReviewRow(line.number, error.reason, line.original or line.cells))
     return ParsedFile(list(_in_order(transactions)), review)
+
+
+def _prove(lines: list[Line]) -> None:
+    """Count the trades whose numbers fit, whatever their date and symbol."""
+    passed = failed = unread = 0
+    for line in lines:
+        if len(line.cells) != len(COLUMNS) or line.cells[1] not in TRADES:
+            continue
+        action, symbol = line.cells[1:3]
+        try:
+            _ticker(symbol or "X")
+        except NeedsReviewError:
+            unread += 1
+            continue
+        numbers = replace(line, cells=("01/01/2000", action, "X", "", *line.cells[4:]))
+        try:
+            _check_mapped(numbers, _transaction(numbers), renamed=True)
+            passed += 1
+        except NeedsReviewError:
+            failed += 1
+    require_proof(passed, failed, unread)
+
+
+def _check_mapped(line: Line, item: ImportedTransaction, renamed: bool) -> None:
+    """What check_amount can't tell. Quantity x price is the same with the two swapped, amount plus
+    fees is too, and its allowance of one cent can hide a fee of one cent."""
+    qty, price, fees, amount = line.cells[4:]
+    if renamed and ("$" in qty or any(cell and "$" not in cell for cell in (price, fees, amount))):
+        raise NeedsReviewError("unreadable")
+    if item.type in TRADES.values() and item.qty is not None and item.price is not None:
+        # One cent off could be a fee that is in another column
+        check_amount(item.amount + item.fees, item.qty, item.price, tolerance=ZERO)
+    if item.type == "sell" and item.fees > item.amount:
+        raise NeedsReviewError("sign")
 
 
 def _require_newest_first(lines: list[Line]) -> None:

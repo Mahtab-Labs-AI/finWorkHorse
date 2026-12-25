@@ -224,6 +224,17 @@ REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics
 
 Responses carry `as_of` (last price date) and `data_sources` so the UI can show where every number came from. Long-running work returns `202` + a job id; the UI polls `/jobs/{id}` or listens on a server-sent-events stream.
 
+### Changed bank files
+
+Banks rename, move, add and remove columns. The user then says once which column is which (#50, [plan](plans/50-column-mapping.md)). `api/importers/mapping.py` puts the rows in the layout that the bank's code knows, and that code runs unchanged. A file in the known layout needs no mapping.
+
+- **A mapping can** say which column holds each field. A known column name always means its own field.
+- **Only code can** read a separate trade date (Schwab gives both dates in one column, so such a file is stopped), pair a split's two rows, order the rows, decide signs, types and which columns are needed, and read dates and numbers.
+- **Nothing is guessed.** A suggestion does nothing until the user confirms it, a missing column stops the import, and a mapping is only used for exactly the layout it was made for. Columns that aren't matched are ignored.
+- **A wrong match is caught** by more than quantity × price, which stays the same when quantity and price are swapped, and for a sell also when fees and amount are. After a number column was renamed, prices, fees and amounts must have the bank's "$" and quantities must not, and enough trades must pass. In every mapped file, a trade must match to the cent, because one cent off could be a fee in another column, and a sell with fees above its amount goes to review.
+- **Not caught:** a date with another meaning, such as the settlement date. Only the preview shows that.
+- **Column names can hold personal details,** so errors and logs name our field, never the file's column.
+
 ### Signs and units
 
 These apply to API responses. Money, prices, quantities and ratios are JSON strings (ADR-0010 section 4 rule 7). Stored transactions, lots and closures have the same signs. The lot engine doesn't: it takes positive quantities and a side, and `api/lots/stored.py` is the only code that converts between the two (#196).

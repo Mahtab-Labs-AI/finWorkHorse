@@ -1,0 +1,72 @@
+"""Golden files of changed columns (#50). Conventions: fixtures/imports/mapping/README.md."""
+
+import csv
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from api.importers.mapping import ColumnMap, MappingError, MappingNeededError, fingerprint
+from api.importers.schwab import COLUMNS, read_schwab
+from tests.golden.test_schwab_import import as_row
+
+FIXTURES = Path(__file__).parents[2] / "fixtures" / "imports" / "mapping"
+CASES = sorted(path.name for path in FIXTURES.iterdir() if path.is_dir())
+STOPPED = [case for case in CASES if (FIXTURES / case / "stop.txt").exists()]
+READ = [case for case in CASES if case not in STOPPED]
+ASKED = [case for case in CASES if (FIXTURES / case / "open.json").exists()]
+
+
+def load(case: str) -> tuple[bytes, ColumnMap]:
+    data = (FIXTURES / case / "input.csv").read_bytes()
+    headings = next(csv.reader(io.StringIO(data.decode())))
+    return data, ColumnMap(
+        fingerprint(headings), json.loads((FIXTURES / case / "mapping.json").read_text())
+    )
+
+
+def expected(case: str, name: str) -> list[dict[str, str]]:
+    with (FIXTURES / case / f"{name}.csv").open(newline="", encoding="utf-8") as file:
+        return list(csv.DictReader(file, strict=True))
+
+
+def test_every_case_is_found() -> None:
+    assert (len(READ), len(STOPPED), len(ASKED)) == (3, 6, 2)
+
+
+@pytest.mark.parametrize("case", READ)
+def test_mapped_file(case: str) -> None:
+    parsed = read_schwab(*load(case))
+    assert [as_row(item) for item in parsed.transactions] == expected(case, "transactions")
+    review = [{"line": str(row.line), "reason": row.reason} for row in parsed.review]
+    assert review == expected(case, "review")
+
+
+@pytest.mark.parametrize("case", READ)
+def test_it_reads_the_same_as_todays_layout(case: str) -> None:
+    data, mapping = load(case)
+    today = io.StringIO()
+    writer = csv.writer(today)
+    writer.writerow(COLUMNS)
+    for row in csv.DictReader(io.StringIO(data.decode())):
+        writer.writerow([row[str(mapping.columns[column])] for column in COLUMNS])
+    known = read_schwab(today.getvalue().encode())
+    assert read_schwab(data, mapping).transactions == known.transactions
+
+
+@pytest.mark.parametrize("case", STOPPED)
+def test_a_wrong_or_incomplete_mapping_stops(case: str) -> None:
+    with pytest.raises(MappingError) as error:
+        read_schwab(*load(case))
+    assert str(error.value) == (FIXTURES / case / "stop.txt").read_text().strip()
+
+
+@pytest.mark.parametrize("case", ASKED)
+def test_what_the_app_asks(case: str) -> None:
+    with pytest.raises(MappingNeededError) as error:
+        read_schwab(load(case)[0])
+    question = error.value.question
+    assert {"suggested": question.suggested, "missing": list(question.missing)} == json.loads(
+        (FIXTURES / case / "open.json").read_text()
+    )

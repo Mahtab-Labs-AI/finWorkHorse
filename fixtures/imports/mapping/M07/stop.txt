@@ -1,0 +1,1 @@
+Too few trades match quantity x price and fees, so the columns are probably matched wrongly.

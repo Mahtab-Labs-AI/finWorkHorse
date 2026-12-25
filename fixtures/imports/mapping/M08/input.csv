@@ -1,0 +1,5 @@
+"Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Net Amount"
+"07/08/2026","Sell","ALDX","ALDER EXAMPLE INC","5","$20.00","$0.01","$99.99"
+"07/07/2026","Buy","ALDX","ALDER EXAMPLE INC","1","$10.00","","-$11.00"
+"07/06/2026","Sell","ALDX","ALDER EXAMPLE INC","10","$21.005","$0.02","$210.03"
+"07/02/2026","Buy","ALDX","ALDER EXAMPLE INC","40","$20.00","","-$800.00"
