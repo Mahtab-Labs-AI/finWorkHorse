@@ -26,13 +26,16 @@ FLOAT_STATISTICS = {
     f"statistics.{name}"
     for name in ("correlation", "covariance", "fmean", "geometric_mean", "kde", "linear_regression")
 }
+INT_OPERATORS = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
+FLOAT_KEY_METHODS = {"get", "pop", "setdefault"}
 TYPE_CHECKS = {"isinstance", "issubclass"}
 REDUCTIONS = {"mean", "median", "std", "var"}
 SQL_TYPES = {"Float", "FLOAT", "REAL", "Double", "DOUBLE", "DOUBLE_PRECISION"}
 SQL_CALL = r"(?:ln|exp|pow|power|percentile_cont)"
+SQL_CAST = r"\bfloat[48]\s*\("
 SQL_FLOAT = r"(?:float\d?|real|double\s+precision)\b"
 SQL = re.compile(
-    rf"\b{SQL_CALL}\s*\(|::\s*{SQL_FLOAT}|\bcast\s*\(.*?\bas\s+{SQL_FLOAT}",
+    rf"\b{SQL_CALL}\s*\(|{SQL_CAST}|::\s*{SQL_FLOAT}|\bcast\s*\(.*?\bas\s+{SQL_FLOAT}",
     re.IGNORECASE | re.DOTALL,
 )
 Finding = tuple[int, str, str]  # line, name, message
@@ -61,26 +64,46 @@ def _is_float(node: ast.AST) -> bool:
 
 
 def _is_int(node: ast.AST) -> bool:
+    """An int literal, int() or len(), or arithmetic that keeps them ints."""
+    if isinstance(node, ast.UnaryOp):
+        return _is_int(node.operand)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, INT_OPERATORS):
+        return _is_int(node.left) and _is_int(node.right)
     if isinstance(node, ast.Call):
         return isinstance(node.func, ast.Name) and node.func.id in ("int", "len")
     return isinstance(node, ast.Constant) and isinstance(node.value, int)
 
 
-def _floats(node: ast.AST | None) -> list[ast.AST]:
-    """Every use of the name float under this node."""
-    under = ast.walk(node) if node else ()
-    return [n for n in under if isinstance(n, ast.Name) and n.id == "float"]
-
-
 class _Scan:
     def __init__(self, tree: ast.AST) -> None:
         self.tree, self.aliases = tree, _aliases(tree)
+        # Names that check_call() handles, with the options of their call.
+        self.checked_calls: set[ast.AST] = set()
 
     def name(self, node: ast.AST) -> str:
         """The full dotted name, with ? for a part that is not a name."""
         if isinstance(node, ast.Name):
             return self.aliases.get(node.id, node.id)
         return f"{self.name(node.value)}.{node.attr}" if isinstance(node, ast.Attribute) else "?"
+
+    def type_floats(self, node: ast.AST | None) -> Iterator[ast.AST]:
+        """Every use of float as a type under this node, but none in code that runs."""
+        if node is None or isinstance(node, ast.Call | ast.Lambda):
+            return
+        if isinstance(node, ast.Name) and node.id == "float":
+            yield node
+        elif isinstance(node, ast.Subscript) and self.name(node.value).endswith("Annotated"):
+            # The rest is metadata, such as a Pydantic validator.
+            yield from self.type_floats(
+                node.slice.elts[0] if isinstance(node.slice, ast.Tuple) else node.slice
+            )
+        else:
+            for child in ast.iter_child_nodes(node):
+                yield from self.type_floats(child)
+
+    def parses_decimals(self, call: ast.Call) -> bool:
+        parsers = [k.value for k in call.keywords if k.arg == "parse_float"]
+        return any(self.name(p).rpartition(".")[2] == "Decimal" for p in parsers)
 
     def findings(self) -> Iterator[Finding]:
         # Docstrings, the pieces of an f-string that is checked as a whole, and float as a type.
@@ -91,9 +114,13 @@ class _Scan:
             elif isinstance(node, ast.JoinedStr):
                 skip.update(part for part in node.values if isinstance(part, ast.Constant))
             elif isinstance(node, ast.Call) and self.name(node.func) in TYPE_CHECKS:
-                skip.update(name for types in node.args[1:] for name in _floats(types))
+                skip.update(name for types in node.args[1:] for name in self.type_floats(types))
+            if isinstance(node, ast.Call):
+                self.checked_calls.add(node.func)
+                if self.parses_decimals(node):  # partial(json.loads, parse_float=Decimal)
+                    self.checked_calls.update(node.args)
             for field in ("annotation", "returns"):
-                skip.update(_floats(getattr(node, field, None)))
+                skip.update(self.type_floats(getattr(node, field, None)))
         for node in ast.walk(self.tree):
             if node not in skip:
                 for name, message in self.check(node):
@@ -111,8 +138,10 @@ class _Scan:
                 yield name, "this function always returns a float"
             elif name.startswith("math.") and name not in INTEGER_MATH:
                 yield name, "math functions turn a Decimal into a float"
-            elif last == "from_float":
+            elif last in ("from_float", "create_decimal_from_float"):
                 yield name, 'build a Decimal from a string, such as Decimal("0.1")'
+            elif name in ("json.load", "json.loads") and node not in self.checked_calls:
+                yield name, "pass parse_float=Decimal, or JSON numbers become floats"
             elif re.fullmatch(r".+\.float\d+", name):
                 yield name, "NumPy floats belong in the float zones"
             elif name.startswith("sqlalchemy.") and last in SQL_TYPES:
@@ -123,10 +152,12 @@ class _Scan:
             exact = any(isinstance(op, ast.Eq | ast.NotEq | ast.In | ast.NotIn) for op in node.ops)
             if exact and any(map(_is_float, [node.left, *node.comparators])):
                 yield "float comparison", "comparing a Decimal with a float is silently wrong"
+        elif isinstance(node, ast.Dict) and any(key and _is_float(key) for key in node.keys):
+            yield "float key", "a float key never matches the Decimal it looks like"
         elif isinstance(node, ast.Subscript) and _is_float(node.slice):
             yield "float lookup", "a float key never matches the Decimal it looks like"
         elif isinstance(node, ast.Subscript) and self.name(node.value).endswith("Mapped"):
-            if _floats(node.slice):
+            if any(self.type_floats(node.slice)):
                 yield "Mapped[float]", "SQLAlchemy reads this column as a float"
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             if _is_int(node.left) and _is_int(node.right):
@@ -145,21 +176,21 @@ class _Scan:
         last = name.rpartition(".")[2]
         options = {keyword.arg: keyword.value for keyword in call.keywords}
         values = [*call.args, *options.values()]
-        if last == "Decimal" and any(map(_is_float, call.args)):
+        if last == "Decimal" and any(map(_is_float, values)):
             yield name, 'build a Decimal from a string, such as Decimal("0.1")'
-        elif last == "get" and call.args and _is_float(call.args[0]):
+        elif last in FLOAT_KEY_METHODS and call.args and _is_float(call.args[0]):
             yield "float lookup", "a float key never matches the Decimal it looks like"
         elif last == "astype" or "dtype" in options:
-            dtypes = [v.value for v in values if isinstance(v, ast.Constant)]
+            columns = [v for d in values if isinstance(d, ast.Dict) for v in d.values]
+            dtypes = [v.value for v in [*values, *columns] if isinstance(v, ast.Constant)]
             if any(re.fullmatch(r"float\d*|double|f[248]", str(dtype)) for dtype in dtypes):
                 yield last, "a float dtype"
         if last in FROM_SQL and not self.is_false(options.get("coerce_float")):
             yield name, "pass coerce_float=False, or Decimals become floats"
         if last in REDUCTIONS and "." in name and not name.startswith("statistics."):
             yield name, "pandas returns a float for this"
-        parser = self.name(options.get("parse_float", call)).rpartition(".")[2]
         reads_json = name in JSON_READERS or (last == "json" and "." in name)
-        if reads_json and parser != "Decimal":
+        if reads_json and not self.parses_decimals(call):
             yield name, "pass parse_float=Decimal, or JSON numbers become floats"
         if self.is_false(options.get("asdecimal")):
             yield "asdecimal", "asdecimal=False returns floats"

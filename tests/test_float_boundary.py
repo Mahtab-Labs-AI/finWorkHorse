@@ -49,6 +49,22 @@ RULES = [
     ("sql = f'CAST({column} AS DOUBLE PRECISION)'", "sql = f'CAST({column} AS numeric(20, 6))'"),
     ("from sqlalchemy import func\nfunc.power(x, 2)", "from sqlalchemy import func\nfunc.sum(x)"),
     ("import sqlalchemy as sa\nsa.cast(x, sa.Float)", "import sqlalchemy as sa\nsa.Numeric(20, 6)"),
+    ("p: Annotated[Decimal, BeforeValidator(float)]", "p: Annotated[float, Field(gt=0)]"),
+    (
+        "def f(x: Annotated[str, V(lambda v: float(v))]): ...",
+        "def f(x: Callable[[float], int]): ...",
+    ),
+    ("import json\nmap(json.loads, xs)", "import json\npartial(json.loads, parse_float=Decimal)"),
+    ("context.create_decimal_from_float(x)", "context.create_decimal(x)"),
+    ("text('SELECT float8(amount)')", "text('SELECT round(amount)')"),
+    ("FEES = {0.1: 'low'}", "FEES = {'low': 0.1, **OTHER}"),
+    ("rates.pop(0.1)", "rates.pop('0.1')"),
+    ("rates.setdefault(0.1, x)", "rates.setdefault('0.1', x)"),
+    ("-1 / 2", "-x / 2"),
+    ("(len(xs) + 1) / 2", "(len(xs) + 1) // 2"),
+    ("frame.astype({'amount': 'float64'})", "frame.astype({'float64': 'string'})"),
+    ("read(f, dtype={'amount': 'float64'})", "read(f, dtype={'amount': 'string'})"),
+    ("Decimal(value=0.1)", "Decimal(value='0.1')"),
 ]
 
 
