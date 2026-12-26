@@ -22,3 +22,13 @@ row, amount or company comes from a real account. A golden file changes only wit
 | M08 | A short file with a renamed Amount: one bad trade goes to review, and the other three are read |
 | M13 | Fees & Comm matched to an empty column, while each sell has a fee of one cent |
 | M14 | A trade date in a column of its own, which only new code can read |
+| M15 | Two accounts in one file |
+| M16 | A row in Canadian dollars |
+| M17 | A cancelled trade |
+| M18 | One account, only US dollars and only completed trades: read as usual |
+| M19 | A cancelled trade that shows only in the settlement status |
+| M20 | Two accounts that show only in the account type |
+| M21 | Two accounts, in a column called Account Description |
+| M22 | A cancelled trade, in a column called Trade Settlement Status |
+| M23 | A fee in Canadian dollars |
+| M24 | One account type, Individual, on every row: read as usual |

@@ -270,7 +270,7 @@ REFUSED = [
         *((name, "Text", "x") for name in ("Remarks", "Owner", "CUSIP_No", "ISINCode")),
         *((name, "Text", "x") for name in ("SSN", "Tax ID", "Security", "Issuer")),
         *((name, "Text", "03/02/1970") for name in ("Date of Birth", "DOB", "Passport")),
-        *((name, "Text", "1234") for name in ("Social Security", "Taxpayer ID", "A/C No", "IBAN")),
+        *((name, "Text", "1234") for name in ("Social Security", "Taxpayer ID", "IBAN")),
         *((name, "Text", "x") for name in ("Security ID", "Security Number", "BondISIN")),
         ("Venue", "My notes", "x"),
         ("Venue", " ", "x"),
@@ -354,3 +354,146 @@ def test_a_field_may_have_a_number_in_its_name() -> None:
     headings = renamed(quantity="Quantity (x100)")
     columns = {**SAME, "Quantity": "Quantity (x100)"}
     assert read(headings, BUY, columns=columns).transactions
+
+
+ACCOUNTS, NOT_USD, STATUS = "more than one account", "other than USD", "completed trade"
+SETTLEMENT, ACCOUNT_TYPE = "settlement status", "account type"
+
+
+@pytest.mark.parametrize(
+    ("name", "values", "message"),
+    [
+        *((name, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for name in ("Account", "ACCT", "Account #")),
+        *((name, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for name in ("Account Name", "Acct. No.")),
+        *((name, ("USD", "CAD"), NOT_USD) for name in ("Currency", "currency_code", "CCY")),
+        *(("Currency", (value, ""), NOT_USD) for value in ("--", "$", "US Dollar", "USD CAD")),
+        *((name, ("", "Cancelled"), STATUS) for name in ("Status", "Trade Status", "ORDER STATUS")),
+        *(("Status", (value, "Filled"), STATUS) for value in ("Pending", "Received", "HIDDEN")),
+        *(
+            ("Settlement Status", ("Open", v), SETTLEMENT)
+            for v in ("Cancelled", "Failed", "HIDDEN")
+        ),
+        *((n, ("", "Rejected"), SETTLEMENT) for n in ("Settle Status", "SETTLEMENT_STATE")),
+        *(
+            ("Account Type", ("Cash", v), ACCOUNT_TYPE)
+            for v in ("Roth IRA", "Individual", "HIDDEN")
+        ),
+        *((n, ("IRA", "Roth IRA"), ACCOUNT_TYPE) for n in ("Acct Type", "A/C Type")),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Sub Account", "Account Title")),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Account Registration", "Sub-Acct No")),
+        ("Account Name/Number", ("HIDDEN1", "HIDDEN2"), ACCOUNTS),
+        *((n, ("Filled", "Cancelled"), STATUS) for n in ("Trade State", "Status Description")),
+        ("Currency Type", ("USD", "CAD"), NOT_USD),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Acc No", "Account Holder")),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Account Owner", "Account No. (last 4)")),
+        *((n, ("Paid", "Cancelled"), STATUS) for n in ("Payment Status", "Fill Status")),
+        *((n, ("Filled", "Cancelled"), STATUS) for n in ("Trans Status", "Txn Status")),
+        *((n, ("USD", "CAD"), NOT_USD) for n in ("Trans Currency", "Original Currency")),
+        *((n, ("USD", "CAD"), NOT_USD) for n in ("Security Currency", "Net CCY", "Currency Name")),
+        ("Account Type Description", ("Cash", "Roth IRA"), ACCOUNT_TYPE),
+        ("Type of Account", ("Cash", "Roth IRA"), ACCOUNT_TYPE),
+        ("Account Type", ("Individual", "Roth IRA"), ACCOUNT_TYPE),
+        ("Account Type Name", ("Cash", "Roth IRA"), ACCOUNT_TYPE),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Account Description", "Account Ref")),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Account Name & Number", "IRA Account")),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Trading Account", "Account Ending In")),
+        ("Account Registration Type", ("Individual", "Roth IRA"), ACCOUNTS),
+        *(
+            (n, ("Filled", "Cancelled"), STATUS)
+            for n in ("Order Execution Status", "Trade Order State")
+        ),
+        ("Trade Settlement Status", ("Pending", "Cancelled"), SETTLEMENT),
+        *((n, ("USD", "CAD"), NOT_USD) for n in ("ISO Currency", "Fee Currency", "Commission CCY")),
+    ],
+)
+def test_a_column_that_changes_the_result_stops_the_file(
+    name: str, values: tuple[str, str], message: str
+) -> None:
+    first, last = ([*BUY, value] for value in values)
+    without = {**SAME, "Description": None}
+    renamed_description = [*COLUMNS[:3], name, *COLUMNS[4:]]
+    as_description = ([*BUY[:3], value, *BUY[4:]] for value in values)
+    twice = ([*BUY, "", value] for value in values)
+    for headings, rows, columns, kept in (
+        ([*COLUMNS, name], (first, last), SAME, {}),
+        ([*COLUMNS, name], (first, last), SAME, {name: "Label"}),
+        ([*COLUMNS, name, name], twice, SAME, {}),
+        (renamed_description, as_description, without, {}),
+    ):
+        with pytest.raises(MappingError, match=message) as error:
+            read(headings, *rows, columns=columns, kept=kept)
+        assert not any(
+            text in str(error.value)
+            for text in (*filter(None, values), "Label")
+            if text not in ("USD", "Cash")
+        )
+
+
+@pytest.mark.parametrize("name", ["A/C No", "AC No", "A.C. No", "A/C_No", "Acc No"])
+def test_one_account_is_read_but_not_kept(name: str) -> None:
+    headings, row = [*COLUMNS, name], [*BUY, "1234"]
+    assert read(headings, row).transactions
+    with pytest.raises(MappingError, match="Column 9 can't be kept"):
+        read(headings, row, kept={name: "Place"})
+    with pytest.raises(MappingError, match="Column 9 can't be kept"):
+        read([*COLUMNS, "Venue"], row, kept={"Venue": name})
+
+
+def test_currency_and_status_are_also_checked_as_description() -> None:
+    for name, value, message in (("Currency", "CAD", NOT_USD), ("Status", "Pending", STATUS)):
+        row = [*BUY[:3], value, *BUY[4:]]
+        with pytest.raises(MappingError, match=message):
+            read(renamed(description=name), row, columns={**SAME, "Description": name})
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Account",
+        "Acct Name",
+        "A/C No",
+        "Brokerage Account Number",
+        "AC No",
+        "A.C. No",
+        "A/C_No",
+        "Acc No",
+    ],
+)
+def test_an_account_is_never_the_description(name: str) -> None:
+    with pytest.raises(MappingError, match="account can't be matched to Description") as error:
+        read(renamed(description=name), BUY, columns={**SAME, "Description": name})
+    assert name not in str(error.value).replace("an account", "")
+
+
+@pytest.mark.parametrize(
+    ("name", "values"),
+    [
+        ("Account", ("One", "", "One")),
+        ("Account", ("One", "ONE", "one")),
+        ("Account Registration Type", ("Individual", "Individual", "")),
+        ("Trade Settlement Status", ("Settled", "Pending", "")),
+        ("Account Status", ("Active", "Closed", "")),  # Not about the trade
+        ("To Account", ("One", "Two", "")),  # The other side of a transfer
+        ("Currency", ("USD", "", "usd")),
+        ("Status", ("Completed", "", "EXECUTED")),
+        ("Status", ("Filled", "Paid", "Cleared")),
+        ("Settlement Status", ("Settled", "Pending", "")),  # The trade itself is done
+        ("Settlement Status", ("Unsettled", "OPEN", "Completed")),
+        ("Account Type", ("Cash", "MARGIN", "")),  # One account can have both
+        ("Acct Type", ("Short", "Margin", "Cash")),
+        ("Account Type", ("Individual", "", "INDIVIDUAL")),  # Only one type
+        ("A/C Type", ("IRA", "IRA", "IRA")),
+        ("State", ("NY", "NJ", "")),  # Could be a place
+        ("Mystery", ("One", "CAD", "Cancelled")),  # An unknown name isn't caught
+    ],
+)
+def test_a_column_that_changes_nothing_is_read(name: str, values: tuple[str, ...]) -> None:
+    parsed = read([*COLUMNS, name], *([*BUY, value] for value in values))
+    assert (len(parsed.transactions), parsed.review) == (3, [])
+
+
+@pytest.mark.parametrize("name", ["Account", "Currency", "Status"])
+def test_a_row_of_the_wrong_length_does_not_stop_the_file(name: str) -> None:
+    good, shifted = [*BUY, "USD" if name == "Currency" else "Filled"], [*BUY, "x", "y"]
+    parsed = read([*COLUMNS, name], good, shifted)
+    assert [row.reason for row in parsed.review] == ["columns"]

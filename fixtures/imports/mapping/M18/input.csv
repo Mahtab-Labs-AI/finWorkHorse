@@ -1,0 +1,3 @@
+"Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Amount","Account Number","Currency","Status"
+"07/06/2026","Sell","ALDX","ALDER EXAMPLE INC","10","$21.005","$0.02","$210.03","First","USD","Completed"
+"07/02/2026","Buy","ALDX","ALDER EXAMPLE INC","40","$20.00","","-$800.00","First","","Filled"

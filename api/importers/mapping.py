@@ -36,6 +36,45 @@ _ISO_DATE = re.compile(r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b")
 # An e-mail address, an account number such as 1234-5678, or the end of one, such as ...123
 _PERSONAL = re.compile(r"@|[0-9](?:[ -]?[0-9]){6}|(?:\.{3}|…|(?<![Xx*])[Xx*]{2,}-?)[0-9]{3}")
 
+# Columns whose values can change the result, whatever the user does with them. Names as _plain
+# writes them, so "Acct #" is "acct"
+_ACCOUNT_WORD = (
+    r"(?:sub|brokerage|client|customer|trading|investment|ira)*(?:accounts?|acct|acc|ac)"
+)
+_ACCOUNT = re.compile(
+    rf"{_ACCOUNT_WORD}(?:name|number|num|no|nbr|id|nickname|title|registration(?:type)?|holder"
+    r"|owner|last4?|and|description|desc|reference|ref|alias|label|suffix|ending(?:in)?)*"
+)
+_COMPLETED = {"cleared", "complete", "completed", "executed", "filled", "paid", "posted", "settled"}
+_TRADE = r"(?:trade|transaction|trans|txn|order|execution|exec|fill|payment|activity)"
+_ABOUT = r"(?:code|desc|description)?"
+# (names, the only values that may be there besides blanks, what is wrong otherwise)
+_ONLY = (
+    (
+        re.compile(
+            r"(?:trade|trading|transaction|trans|txn|settlement|settle|cash|price|amount|net|local"
+            r"|base|original|security|account|iso|fees?|commission)?"
+            r"(?:currency|ccy|curr)(?:code|iso|type|name)?"
+        ),
+        {"usd"},
+        "The file has a currency other than USD. Only US dollars can be read.",
+    ),
+    (
+        # A state on its own could be a place
+        re.compile(rf"(?:{_TRADE}*status|{_TRADE}+state){_ABOUT}"),
+        _COMPLETED,
+        "The file has a status that doesn't clearly mean a completed trade or payment.",
+    ),
+    (
+        # A trade that is done can still wait for its settlement
+        re.compile(rf"{_TRADE}*(?:settlement|settle)(?:status|state){_ABOUT}"),
+        _COMPLETED | {"open", "pending", "unsettled"},
+        "The file has a settlement status that doesn't clearly mean a trade that was done.",
+    ),
+)
+_ACCOUNT_TYPE = re.compile(rf"{_ACCOUNT_WORD}type(?:{_ABOUT}|name)|typeof{_ACCOUNT_WORD}")
+_ONE_ACCOUNT = {"cash", "margin", "short"}  # Types that one account can have together
+
 
 @dataclass(frozen=True, slots=True)
 class KnownLayout:
@@ -130,7 +169,9 @@ def map_columns(
     if mapping is None or mapping.fingerprint != fingerprint(headings):
         raise MappingNeededError(layout.export, suggest(layout, headings))
     _check_columns(layout, headings, mapping)
-    _check_kept(headings, lines, mapping)
+    whole = [line.cells for line in lines if len(line.cells) == len(headings)]
+    _check_values(headings, whole)
+    _check_kept(headings, whole, mapping)
     places = {name: place for place, name in enumerate(headings)}
     sources = [mapping.columns.get(column) for column in layout.columns]
     mapped = []
@@ -191,6 +232,8 @@ def _check_columns(layout: KnownLayout, headings: Sequence[str], mapping: Column
                 raise MappingError(f"{column} is missing.")
         elif looks_personal(name):
             raise MappingError(f"The name of the column for {column} may hold personal details.")
+        elif column == layout.optional and _names_account(name):
+            raise MappingError(f"An account can't be matched to {column}.")
         elif count[name] != 1:
             raise MappingError(f"The column for {column} isn't in the file, or is there twice.")
     used = [name for name in mapping.columns.values() if name]
@@ -205,11 +248,27 @@ def _check_columns(layout: KnownLayout, headings: Sequence[str], mapping: Column
             )
 
 
-def _check_kept(headings: Sequence[str], lines: list[Line], mapping: ColumnMap) -> None:
+def _check_values(headings: Sequence[str], rows: list[tuple[str, ...]]) -> None:
+    """Stop if the rows aren't all completed trades in USD in one account. A column whose name isn't
+    known can't be checked."""
+    for place, name in enumerate(map(_plain, headings)):
+        values = {row[place].casefold() for row in rows if row[place]}
+        if _ACCOUNT.fullmatch(name) and len(values) > 1:
+            raise MappingError("The file has more than one account. Export one account at a time.")
+        if _ACCOUNT_TYPE.fullmatch(name) and len(values) > 1 and not values <= _ONE_ACCOUNT:
+            raise MappingError(
+                "The file has more than one account type, so it may have more than one account. "
+                "Only Cash, Margin and Short can be in one file together."
+            )
+        for names, allowed, message in _ONLY:
+            if names.fullmatch(name) and not values <= allowed:
+                raise MappingError(message)
+
+
+def _check_kept(headings: Sequence[str], rows: list[tuple[str, ...]], mapping: ColumnMap) -> None:
     labels = [label.strip().casefold() for label in mapping.kept.values()]
     if len(set(labels)) != len(labels):
         raise MappingError("Two kept columns have the same label.")
-    whole = [line.cells for line in lines if len(line.cells) == len(headings)]
     for name, label in mapping.kept.items():
         if headings.count(name) != 1 or name in mapping.columns.values():
             raise MappingError("A kept column isn't in the file, is there twice or is matched.")
@@ -217,14 +276,20 @@ def _check_kept(headings: Sequence[str], lines: list[Line], mapping: ColumnMap) 
         if (
             not label.strip()
             or any(map(_NOT_KEPT.search, (name, label)))
+            or any(map(_names_account, (name, label)))
             or any(map(looks_personal, (name, label)))
             or len(label) > MAX_KEPT
-            or not all(can_keep(cells[place]) for cells in whole)
+            or not all(can_keep(cells[place]) for cells in rows)
         ):
             raise MappingError(
                 f"Column {place + 1} can't be kept: it may hold a description, personal details "
                 "or a security's number."
             )
+
+
+def _names_account(name: str) -> bool:
+    plain = _plain(name)
+    return "account" in plain or "acct" in plain or bool(_ACCOUNT.fullmatch(plain))
 
 
 def _plain(name: str) -> str:
