@@ -1,0 +1,5 @@
+open_txn_id,close_txn_id,close_date,security_id,before,after
+t1,t3,2025-02-03,AAA,50.000000,25.000000
+t2,t3,2025-02-03,AAA,15.000000,30.000000
+t1,t4,2025-02-04,AAA,none,30.000000
+t2,t4,2025-02-04,AAA,20.000000,none
