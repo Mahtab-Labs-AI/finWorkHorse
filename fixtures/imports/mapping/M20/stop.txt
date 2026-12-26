@@ -1,1 +1,1 @@
-The file has an account type other than Cash, Margin or Short, so it may have more than one account.
+The file has more than one account type, so it may have more than one account. Only Cash, Margin and Short can be in one file together.

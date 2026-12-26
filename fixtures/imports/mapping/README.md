@@ -31,3 +31,4 @@ row, amount or company comes from a real account. A golden file changes only wit
 | M21 | Two accounts, in a column called Account Description |
 | M22 | A cancelled trade, in a column called Trade Settlement Status |
 | M23 | A fee in Canadian dollars |
+| M24 | One account type, Individual, on every row: read as usual |

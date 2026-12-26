@@ -378,7 +378,7 @@ SETTLEMENT, ACCOUNT_TYPE = "settlement status", "account type"
             ("Account Type", ("Cash", v), ACCOUNT_TYPE)
             for v in ("Roth IRA", "Individual", "HIDDEN")
         ),
-        *((n, ("IRA", ""), ACCOUNT_TYPE) for n in ("Acct Type", "A/C Type")),
+        *((n, ("IRA", "Roth IRA"), ACCOUNT_TYPE) for n in ("Acct Type", "A/C Type")),
         *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Sub Account", "Account Title")),
         *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Account Registration", "Sub-Acct No")),
         ("Account Name/Number", ("HIDDEN1", "HIDDEN2"), ACCOUNTS),
@@ -392,6 +392,7 @@ SETTLEMENT, ACCOUNT_TYPE = "settlement status", "account type"
         *((n, ("USD", "CAD"), NOT_USD) for n in ("Security Currency", "Net CCY", "Currency Name")),
         ("Account Type Description", ("Cash", "Roth IRA"), ACCOUNT_TYPE),
         ("Type of Account", ("Cash", "Roth IRA"), ACCOUNT_TYPE),
+        ("Account Type", ("Individual", "Roth IRA"), ACCOUNT_TYPE),
         ("Account Type Name", ("Cash", "Roth IRA"), ACCOUNT_TYPE),
         *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Account Description", "Account Ref")),
         *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Account Name & Number", "IRA Account")),
@@ -480,6 +481,8 @@ def test_an_account_is_never_the_description(name: str) -> None:
         ("Settlement Status", ("Unsettled", "OPEN", "Completed")),
         ("Account Type", ("Cash", "MARGIN", "")),  # One account can have both
         ("Acct Type", ("Short", "Margin", "Cash")),
+        ("Account Type", ("Individual", "", "INDIVIDUAL")),  # Only one type
+        ("A/C Type", ("IRA", "IRA", "IRA")),
         ("State", ("NY", "NJ", "")),  # Could be a place
         ("Mystery", ("One", "CAD", "Cancelled")),  # An unknown name isn't caught
     ],

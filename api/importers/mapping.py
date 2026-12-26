@@ -71,14 +71,9 @@ _ONLY = (
         _COMPLETED | {"open", "pending", "unsettled"},
         "The file has a settlement status that doesn't clearly mean a trade that was done.",
     ),
-    (
-        # One account can have all three
-        re.compile(rf"{_ACCOUNT_WORD}type(?:{_ABOUT}|name)|typeof{_ACCOUNT_WORD}"),
-        {"cash", "margin", "short"},
-        "The file has an account type other than Cash, Margin or Short, "
-        "so it may have more than one account.",
-    ),
 )
+_ACCOUNT_TYPE = re.compile(rf"{_ACCOUNT_WORD}type(?:{_ABOUT}|name)|typeof{_ACCOUNT_WORD}")
+_ONE_ACCOUNT = {"cash", "margin", "short"}  # Types that one account can have together
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,6 +255,11 @@ def _check_values(headings: Sequence[str], rows: list[tuple[str, ...]]) -> None:
         values = {row[place].casefold() for row in rows if row[place]}
         if _ACCOUNT.fullmatch(name) and len(values) > 1:
             raise MappingError("The file has more than one account. Export one account at a time.")
+        if _ACCOUNT_TYPE.fullmatch(name) and len(values) > 1 and not values <= _ONE_ACCOUNT:
+            raise MappingError(
+                "The file has more than one account type, so it may have more than one account. "
+                "Only Cash, Margin and Short can be in one file together."
+            )
         for names, allowed, message in _ONLY:
             if names.fullmatch(name) and not values <= allowed:
                 raise MappingError(message)
