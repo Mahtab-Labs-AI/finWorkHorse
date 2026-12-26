@@ -17,7 +17,11 @@ from api.main import app
 from api.tests.conftest import USER_ID
 
 # The only routes that answer someone who isn't signed in. Add one here only on purpose.
-PUBLIC = {"/health", "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
+PUBLIC = {
+    *("/health", "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"),
+    # Nobody is signed in yet at these (#213).
+    *("/api/v1/auth/providers", "/api/v1/auth/{provider}/sign-in"),
+}
 SAFE = {"GET", "HEAD", "OPTIONS"}
 
 

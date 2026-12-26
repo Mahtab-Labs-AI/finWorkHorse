@@ -15,7 +15,7 @@ from api.schemas.activity import LotPage, PageFilters, TransactionPage
 from api.schemas.common import NotImplementedYet, PortfolioFilters, refuse_repeated_filters
 from api.schemas.holdings import AllocationFilters, AllocationHistory, HoldingsTree
 from api.schemas.performance import PerformanceSeries, PerformanceSummary, SeriesFilters
-from api.schemas.session import SessionInfo
+from api.schemas.session import ProviderList, SessionInfo
 from fixtures.demo.build import END, HERE, PERIOD, _id
 
 SCOPES = {_id("account", key): key for key in ("taxable", "roth")}
@@ -126,6 +126,11 @@ def session_info() -> SessionInfo:
 @app.post("/api/v1/auth/sign-out", status_code=204)
 def sign_out() -> None:
     return None
+
+
+@app.get("/api/v1/auth/providers")
+def providers() -> ProviderList:
+    return ProviderList(providers=["demo"])
 
 
 app.include_router(v1)

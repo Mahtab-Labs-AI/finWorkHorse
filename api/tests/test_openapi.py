@@ -28,7 +28,7 @@ INTEGERS = {"limit", "missing_mark_count", "stale_mark_count", "xirr_days"}
 TEXT = {
     *("currency", "data_sources", "detail", "field", "group_path", "id", "label", "node", "nodes"),
     *("cursor", "dimension", "name", "next_cursor", "occ_symbol", "ticker", "underlying_ticker"),
-    *("amr", "csrf_token", "provider"),
+    *("amr", "csrf_token", "provider", "providers"),
 }
 FASTAPI_SCHEMAS = {"HTTPValidationError", "ValidationError"}
 
