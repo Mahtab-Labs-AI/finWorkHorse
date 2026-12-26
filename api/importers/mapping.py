@@ -142,14 +142,16 @@ class MappingError(ImportFileError):
 
 
 class WordsNeededError(MappingError):
-    """No trade has a known word, so nothing shows whether the renamed columns are right."""
+    """No trade can show whether the renamed columns are right, and there are new words."""
 
     def __init__(self, words: tuple[str, ...]) -> None:
         super().__init__(
-            "The file has no trades with a known action to check the renamed columns with. "
-            "Match its new words first, or export a longer period."
+            "No trade has both a known action and a symbol that can be read, so the renamed "
+            "columns can't be checked. Match the new words, check the columns for Action and "
+            "Symbol, or export a longer period."
         )
-        self.words = words  # As in the file, to show to its owner
+        # As in the file, to show to its owner. Without those that can't be matched
+        self.words = tuple(filter(can_match, words))
 
 
 def looks_personal(text: str) -> bool:
@@ -165,6 +167,16 @@ def can_keep(text: str) -> bool:
     if _DATE.fullmatch(text) or _AMOUNT.fullmatch(text):
         return True
     return sum(map(str.isdigit, text)) <= (6 if _NUMBER.fullmatch(text) else 2)
+
+
+def can_match(word: str) -> bool:
+    """Whether a word for a kind of row has no sign of a description or personal details."""
+    return (
+        any(map(str.isalpha, word))
+        and not _NOT_A_WORD.search(word)
+        and not looks_personal(word)
+        and can_keep(word)
+    )
 
 
 def fingerprint(headings: Sequence[str]) -> str:
@@ -349,12 +361,7 @@ def _check_word(bank: KnownWords, word: str, meaning: str) -> None:
         raise MappingError(
             "A word that opens or closes a short position can't be a plain buy or sale."
         )
-    if (
-        not any(map(str.isalpha, word))
-        or _NOT_A_WORD.search(word)
-        or looks_personal(word)
-        or not can_keep(word)
-    ):
+    if not can_match(word):
         raise MappingError(
             "A word can't be matched: it may hold a description or personal details."
         )

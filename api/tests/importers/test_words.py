@@ -134,12 +134,22 @@ def test_new_words_are_asked_for_when_no_trade_is_known() -> None:
     headings = renamed(amount="Net Amount")
     mapping = ColumnMap(fingerprint(headings), RENAMED)
     rows = [[BUY[0], word, *BUY[2:]] for word in ("HIDDEN", "HIDDEN", "Cash Dividend", "HIDDEN2")]
-    with pytest.raises(WordsNeededError, match="Match its new words") as error:
+    with pytest.raises(WordsNeededError, match="Match the new words") as error:
         read_schwab(file(headings, *rows), mapping)
     assert error.value.words == ("HIDDEN", "HIDDEN2")
     assert "HIDDEN" not in repr(error.value) + str(error.value)
     # A trade that is known is enough
     assert len(read_schwab(file(headings, *rows, BUY), mapping).transactions) == 1
+
+
+def test_a_wrong_column_is_named_and_words_that_would_be_refused_are_not_asked_for() -> None:
+    headings = renamed(amount="Net Amount")
+    mapping = ColumnMap(fingerprint(headings), RENAMED)
+    bond = [*BUY[:2], "000000AA1", *BUY[3:]]
+    rows = [[BUY[0], word, *BUY[2:]] for word in ("To account 1234567", "Wire Funds")]
+    with pytest.raises(WordsNeededError, match="the columns for Action and Symbol") as error:
+        read_schwab(file(headings, bond, *rows), mapping)
+    assert error.value.words == ("Wire Funds",)
 
 
 @pytest.mark.parametrize(
