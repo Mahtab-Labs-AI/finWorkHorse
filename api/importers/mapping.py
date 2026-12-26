@@ -17,16 +17,20 @@ from api.importers.reader import ImportFileError, Line, different_columns
 from api.schemas.activity import TransactionType
 
 MAX_KEPT = 100  # Longer text is a description
+# These announce a text or a person, in the name of a column and in a word for a kind of row
+_TEXT_OR_PERSON = (
+    r"desc|memo|note|detail|comment|remark|name|owner|payee|beneficiary|client|customer"
+    r"|account|acct|iban|address|phone|birth|passport|ssn|tax.?(?:id|payer)"
+)
 # Names of columns that can't be kept as text: they describe, name a person or identify a security
 _NOT_KEPT = re.compile(
-    r"desc|memo|note|detail|comment|remark|name|owner|holder|payee|beneficiary|client|customer"
-    r"|account|acct|a/c|iban|address|mail|phone|birth|dob|passport|ssn|social|tax.?(?:id|payer)"
+    rf"{_TEXT_OR_PERSON}|holder|a/c|mail|dob|social"
     r"|issuer|company|security(?!\W*type)|cusip|sedol|(?<![a-z])isin|(?-i:ISIN)",
     re.IGNORECASE,
 )
-# In a word for a kind of row, these announce a text or a person
+# "Shareholder Distribution" is a kind of row
+_NOT_A_WORD = re.compile(rf"{_TEXT_OR_PERSON}|(?<!share)(?<!stock)(?<!unit)holder", re.IGNORECASE)
 _NOT_PLAIN = re.compile(r"short|cover|open|clos")  # A trade with a short position or an option
-_NOT_A_WORD = re.compile(r"desc|memo|note|detail|comment|name|account|acct|address", re.IGNORECASE)
 _DATE = re.compile(
     r"(?:(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12][0-9]|3[01])/(?:19|20)[0-9]{2}"
     r"|(?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]))"

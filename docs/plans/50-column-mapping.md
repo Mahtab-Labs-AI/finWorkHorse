@@ -167,6 +167,8 @@ Unit tests: two possible matches, two columns for one field, repeated and empty 
 >
 > **Changed after the code review of #230:** a word with short, cover, open or close in it can't be a plain buy or sale (ADR-0014). Negative interest without a symbol goes to review, as for Bank Interest, so tax withheld on bank interest does too. When a number column was renamed and no trade has a known word, `WordsNeededError` gives the unknown words, instead of saying that the file has no trades.
 >
+> **Changed after the code review of #231:** a word is also refused when it names a payee, beneficiary, owner, holder, client or customer, or has remark, phone, birth, passport, IBAN, SSN or tax ID in it, as for a kept column. Words such as "Shareholder Distribution" and "Security Transfer" can still be matched.
+>
 > **Added by the maintainer after #225:** a currency column that spells out US dollars is read (M25), and the error for any other value now says that it "isn't clearly USD", which is also true for "$".
 
 Files: `mapping.py`, `schwab.py`, `rows.py`. `ImportedTransaction` gains `hash_label`, the known word that #51 puts in `row_hash`.

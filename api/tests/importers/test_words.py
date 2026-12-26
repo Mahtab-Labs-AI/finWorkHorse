@@ -57,12 +57,23 @@ def test_a_type_that_the_reader_cannot_check_is_refused(meaning: str) -> None:
         *("", "--", "12", "$5.00", "03/02/2026", "x" * 101, "person@example.test"),
         *("Transfer 1234567", "Transfer ...123", "Transfer 1234-5678", "Transfer x1234"),
         *("Name of payer", "To account", "Memo", "Description", "Home address"),
+        *("Wire to beneficiary Jane Example", "Payee Jane Example", "Owner Jane Example"),
+        *("Holder Jane Example", "Client Jane Example", "Customer Jane Example", "Remarks"),
+        *("Phone", "IBAN", "SSN", "Passport", "Date of birth", "Tax ID", "Taxpayer"),
     ],
 )
 def test_a_word_that_may_hold_personal_details_is_refused(word: str) -> None:
     with pytest.raises(MappingError, match="can't be matched") as error:
         read(BUY, words={word: "deposit"})
     assert not word or word not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "word", ["Shareholder Distribution", "Security Transfer", "Company Dividend", "Check Mailed"]
+)
+def test_a_word_for_a_kind_of_row_is_not_taken_for_personal_details(word: str) -> None:
+    (item,) = read(row(word), words={word: "deposit"}).transactions
+    assert item.broker_label == word
 
 
 @pytest.mark.parametrize(
