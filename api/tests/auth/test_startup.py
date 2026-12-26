@@ -88,6 +88,15 @@ def test_starts_with_a_safe_configuration(
         ("AUTH_ALLOWED_EMAILS", " , "),
         ("REDIS_URL", ""),
         ("REDIS_URL", "http://redis.example.com"),
+        ("REDIS_URL", "redis://:pass/word@redis.example.com:6379/0"),
+        ("REDIS_URL", "redis://:12?34@redis.example.com:6379/0"),
+        ("REDIS_URL", "redis://:12#34@redis.example.com:6379/0"),
+        ("REDIS_URL", "redis:///0"),
+        ("REDIS_URL", "redis://redis.example.com:abc/0"),
+        ("REDIS_URL", "redis://redis.example.com:0/0"),
+        ("REDIS_URL", "redis://redis..example.com/0"),
+        ("REDIS_URL", "redis://redis.example.com/not-a-number"),
+        ("REDIS_URL", "redis://[::1/0"),
         ("AUTH_ALLOWED_EMAILS", "a@example.com;b@example.com"),
         ("AUTH_ALLOWED_EMAILS", "example.com"),
         ("AUTH_PROVIDERS", "google,bad-name"),
@@ -102,6 +111,8 @@ def test_bad_setting_is_named_without_its_value(
 
     if value.strip():
         assert value not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__ or caught.value.__context__ is None
 
 
 def test_settings_never_print_a_secret_or_an_address() -> None:
@@ -128,7 +139,8 @@ def test_settings_never_print_a_secret_or_an_address() -> None:
         ("AUTH_ALLOWED_EMAILS", "person@example.com", False),
         ("AUTH_REQUIRE_MFA", "true", False),
         ("AUTH_ALLOWED_EMAILS", "second@example.com,person@example.com", True),
-        ("AUTH_GOOGLE_CLIENT_SECRET", "rotated-secret", True),
+        # The key: without it, a copy of Redis could confirm a guessed address.
+        ("AUTH_GOOGLE_CLIENT_SECRET", "rotated-secret", False),
     ],
 )
 def test_the_fingerprint_changes_with_who_may_sign_in(name: str, value: str, same: bool) -> None:

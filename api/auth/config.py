@@ -6,6 +6,7 @@ AUTH_ALLOWED_EMAILS (who may sign in) and REDIS_URL are required too. AUTH_NAME_
 AUTH_REQUIRE_MFA default to false.
 """
 
+import hmac
 import json
 import os
 import re
@@ -13,6 +14,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 
@@ -41,10 +43,12 @@ class AuthSettings:
     redis_url: str = field(default="", repr=False)
 
     def fingerprint(self) -> str:
-        """Changes when the rules on who may sign in do, which ends every session."""
+        """Changes with the sign-in rules or a client secret, which ends every session."""
         providers = sorted([p.name, p.issuer, p.client_id] for p in self.providers)
         rules = [providers, sorted(self.allowed_emails), self.require_mfa]
-        return sha256(json.dumps(rules).encode()).hexdigest()
+        # Keyed, because sessions store it: a copy of Redis can't confirm a guessed address.
+        key = json.dumps(sorted(p.client_secret for p in self.providers))
+        return hmac.new(key.encode(), json.dumps(rules).encode(), sha256).hexdigest()
 
 
 def _flag(env: Mapping[str, str], name: str) -> bool:
@@ -97,6 +101,29 @@ def _allowed_emails(env: Mapping[str, str]) -> frozenset[str]:
     return emails
 
 
+def _redis_url(env: Mapping[str, str]) -> str:
+    # Checked in full: redis-py would quote part of a password it can't parse, or quietly use
+    # localhost or database 0.
+    url = env.get("REDIS_URL", "")
+    try:
+        parts = urlsplit(url)
+        valid = (
+            parts.scheme in ("redis", "rediss")
+            and bool((parts.hostname or "").encode("idna"))
+            and parts.port != 0
+            and re.fullmatch(r"(/[0-9]*)?", parts.path) is not None
+            and not (parts.query or parts.fragment or re.search(r"\s", url))
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise AuthConfigError(
+            "REDIS_URL must be redis://host:port/number, or rediss://. Percent-encode special"
+            " characters in its password"
+        )
+    return url
+
+
 def load_settings(env: Mapping[str, str]) -> AuthSettings:
     names = [name.strip() for name in env.get("AUTH_PROVIDERS", "").split(",") if name.strip()]
     if len(set(names)) != len(names):
@@ -105,11 +132,8 @@ def load_settings(env: Mapping[str, str]) -> AuthSettings:
     require_mfa = _flag(env, "AUTH_REQUIRE_MFA")
     if not providers:
         return AuthSettings(providers, require_mfa)
-    redis_url = env.get("REDIS_URL", "")
-    if not re.fullmatch(r"rediss?://\S+", redis_url):
-        raise AuthConfigError("REDIS_URL must be a redis:// or rediss:// URL")
     settings = AuthSettings(
-        providers, require_mfa, _public_url(env), _allowed_emails(env), redis_url
+        providers, require_mfa, _public_url(env), _allowed_emails(env), _redis_url(env)
     )
     incapable = [provider.name for provider in settings.providers if not provider.mfa_capable]
     if settings.require_mfa and incapable:
