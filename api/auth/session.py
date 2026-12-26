@@ -62,8 +62,11 @@ class SessionStore:
     def connect(cls, url: str, settings: str) -> Self:
         """Connects on first use, so the app starts without Redis."""
         timeout = REDIS_TIMEOUT_SECONDS
+        # Off by default in redis-py 5: any host's valid certificate would do.
+        tls: dict[str, Any] = {"ssl_check_hostname": True} if url.startswith("rediss://") else {}
         return cls(
-            Redis.from_url(url, socket_connect_timeout=timeout, socket_timeout=timeout), settings
+            Redis.from_url(url, socket_connect_timeout=timeout, socket_timeout=timeout, **tls),
+            settings,
         )
 
     def close(self) -> None:
@@ -99,11 +102,11 @@ class SessionStore:
                 session = Session(
                     **{**data, "user_id": UUID(data["user_id"]), "amr": tuple(data["amr"])}
                 )
-            except (KeyError, TypeError, ValueError):
+                left = session.started_at + MAX_SECONDS - int(time.time())
+            except (AttributeError, KeyError, TypeError, ValueError):
                 # Stored by a version of the app with other fields: sign in again, don't crash.
                 self._redis.delete(key)
                 return None
-            left = session.started_at + MAX_SECONDS - int(time.time())
             # Changed settings end it too: this person may no longer be allowed in.
             if left <= 0 or session.settings != self._settings:
                 self._redis.delete(key)

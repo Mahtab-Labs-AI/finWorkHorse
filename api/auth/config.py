@@ -106,10 +106,12 @@ def _redis_url(env: Mapping[str, str]) -> str:
     # localhost or database 0.
     url = env.get("REDIS_URL", "")
     try:
+        url.encode()  # fails for a password that isn't UTF-8, which redis-py can't send
         parts = urlsplit(url)
         valid = (
             url.startswith(("redis://", "rediss://"))  # redis-py wants lower case too
             and bool((parts.hostname or "").encode("idna"))
+            and "%" not in (parts.hostname or "")  # redis-py would decode it after this check
             and parts.port != 0
             and re.fullmatch(r"(/[0-9]{0,9})?", parts.path) is not None
             and not (parts.query or parts.fragment or re.search(r"\s", url))

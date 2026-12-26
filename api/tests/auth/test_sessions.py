@@ -1,6 +1,7 @@
 """Sign-in sessions: how long they last, and what Redis holds (ADR-0007 decision 2)."""
 
 import json
+import re
 import socket
 import time
 from collections.abc import Callable
@@ -65,8 +66,9 @@ def test_an_unknown_cookie_has_no_session(sessions: SessionStore, cookie: str) -
 
 
 def test_a_session_ends_an_hour_after_the_last_request(
-    sessions: SessionStore, cookie: str, later: Callable[[int], None]
+    sessions: SessionStore, cookie: str, redis: Any, later: Callable[[int], None]
 ) -> None:
+    assert 0 < redis.ttl(redis.keys()[0]) <= HOUR  # also when no request ever follows
     for _ in range(3):
         later(HOUR - 60)
         assert sessions.read(cookie)
@@ -83,6 +85,7 @@ def test_a_session_in_use_still_ends_after_twelve_hours(
     later(HOUR // 2 - 60)
     assert sessions.read(cookie)
     assert redis.ttl(redis.keys()[0]) <= 60  # Redis drops it on time too
+    redis.persist(redis.keys()[0])  # the app's own check, without help from Redis
     later(60)
     assert sessions.read(cookie) is None
 
@@ -99,9 +102,11 @@ def test_changed_settings_end_every_session(redis: Any, cookie: str) -> None:
     [
         lambda stored: stored.replace(b'"amr"', b'"renamed"'),
         lambda stored: stored.replace(b"{", b'{"added_later": 1, ', 1),
+        lambda stored: re.sub(rb'"started_at": [0-9]+', b'"started_at": "2026"', stored),
+        lambda stored: re.sub(rb'"user_id": "[^"]+"', b'"user_id": 7', stored),
         lambda stored: b"not json",
     ],
-    ids=["a field missing", "a field added", "not json"],
+    ids=["a field missing", "a field added", "another time", "another user ID", "not json"],
 )
 def test_a_session_stored_by_another_version_has_ended(
     sessions: SessionStore, cookie: str, redis: Any, rewrite: Callable[[bytes], bytes]
@@ -197,6 +202,15 @@ def test_the_log_explains_a_wrong_database_number_and_quotes_nothing(
     assert ("REDIS_URL" in caplog.text) is names_the_setting
     assert "ResponseError" in caplog.text
     assert answer not in caplog.text
+
+
+def test_an_encrypted_connection_checks_the_host_name() -> None:
+    def connection(url: str) -> Any:
+        store: Any = SessionStore.connect(url, "settings")
+        return store._redis.connection_pool.make_connection()
+
+    assert connection("rediss://redis.example.com").check_hostname is True
+    assert connection("redis://redis.example.com")  # which refuses the TLS setting
 
 
 def test_a_silent_redis_does_not_hold_the_request(monkeypatch: pytest.MonkeyPatch) -> None:

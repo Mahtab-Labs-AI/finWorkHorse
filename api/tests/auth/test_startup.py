@@ -99,6 +99,8 @@ def test_starts_with_a_safe_configuration(
         ("REDIS_URL", "redis://redis.example.com/not-a-number"),
         ("REDIS_URL", "redis://redis.example.com/9999999999"),  # too big for any Redis
         ("REDIS_URL", "redis://[::1/0"),
+        ("REDIS_URL", "redis://redis%2e%2eexample.com/0"),  # redis-py decodes the host
+        ("REDIS_URL", "redis://:pass\udcff@redis.example.com/0"),  # not UTF-8
         ("AUTH_ALLOWED_EMAILS", "a@example.com;b@example.com"),
         ("AUTH_ALLOWED_EMAILS", "example.com"),
         ("AUTH_PROVIDERS", "google,bad-name"),
@@ -138,6 +140,7 @@ def test_settings_never_print_a_secret_or_an_address() -> None:
     [
         ("AUTH_PROVIDERS", "google", False),
         ("AUTH_GOOGLE_CLIENT_ID", "another-client", False),
+        ("AUTH_GOOGLE_ISSUER", "https://another.example.com", False),
         ("AUTH_ALLOWED_EMAILS", "person@example.com", False),
         ("AUTH_REQUIRE_MFA", "true", False),
         ("AUTH_ALLOWED_EMAILS", "second@example.com,person@example.com", True),
@@ -159,3 +162,5 @@ def test_sessions_exist_only_with_a_provider(
     start(monkeypatch, env)
 
     assert (app.state.sessions is not None) is bool(env)
+    if env:  # or changed settings would not end a session
+        assert app.state.sessions._settings == app.state.auth.fingerprint()
