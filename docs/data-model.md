@@ -29,7 +29,7 @@ Schema conventions are in [ADR-0009](adr/0009-schema-conventions.md). In short: 
 | `prices_daily` | security\_id, date, open, high, low, close, adj\_close, volume, currency, source, mark\_quality (last\_trade, close, mid, broker\_mark, stale, missing) | Shared | PK (security\_id, date), partitioned by year. mark\_quality matters for options, which often do not trade on a given day (FR-22) |
 | `corporate_actions` | security\_id, type (split, dividend, symbol change, spin-off), ex\_date, ratio, cash\_amount, currency, new\_multiplier | Shared | Drives lot adjustments |
 | `valuation_daily` | user\_id, account\_id, security\_id, date, qty, market\_value, cost\_basis, net\_flow, income, currency, mark\_quality | Tenant | Materialized; feeds every chart. Option market value = qty × price × multiplier; mark\_quality is copied from the price used (FR-22, FR-45) |
-| `audit_log` | id, user\_id, entity, action, before, after, at | Tenant | Every import, edit, override |
+| `audit_log` | id, user\_id, action, entity, entity\_id, before, after, at | Tenant | What changed, for imports, edits, sign-ins and new lot rules. The app adds entries and reads the user's own, and can't change or delete one. See Audit log. Migration 0014 |
 
 **Added for benchmarks, options, brokers, AI and MCP**
 
@@ -123,6 +123,31 @@ The guard test (`api/tests/db/test_guard.py`, ADR-0009 rule 12) fails if a table
 Benchmarks read `prices_daily.adj_close` so every comparison is total return.
 
 **Grouping engine.** A view is defined by a grouping path: an ordered list of dimensions, e.g. `[asset_class, sector, industry, security, lot]` or `[account, sector, security]`. Dimensions = account, account group, any taxonomy scheme level, tag, asset type, holding term. The API aggregates `valuation_daily` along the path, splitting by classification weight, and returns a tree. Drill-down = asking for one node's children; the same tree powers the sunburst, the treemap, the table and the allocation-history chart.
+
+### Audit log
+
+`audit_log` (migration 0014) is written only through `record` in `api/audit.py`, in the same transaction as the change it describes. Both are saved, or neither is.
+
+**Rights.** `fwh_app` can read a user's own entries and add to them. It has no right to change or delete one, and it can't set `id` or `at`, so app code can't backdate an entry. `fwh_owner` and the superuser still can: the log protects against bugs in the app, not against someone with their passwords.
+
+**What an entry holds.** `entity` is the kind of thing, as its table's name in the singular, and `entity_id` is which one. `before` is null when it didn't exist yet, and `after` when it no longer does.
+
+| Event | action / entity | before | after | Written by |
+| --- | --- | --- | --- | --- |
+| Import saved | `import_committed` / `import_batch` | status | status, account id, kind, row count | #50 |
+| Import undone | `import_undone` / `import_batch` | status, account id, row count | status | #51 |
+| Edit | `created`, `edited` or `deleted` / the table | the changed fields | the changed fields | each edit feature |
+| Realized P&L changed by new lot rules | `realized_pnl_recalculated` / `account` | the old closure | the new closure | #202 |
+| Sign-in | `sign_in` / `user` | null | provider, whether MFA was reported | #48 |
+
+A closure is its opening and closing transaction ids, closing date, security id, realized P&L, currency and calc\_version. An unknown P&L is a null inside `before` or `after`, never zero.
+
+- **Money is text,** at the scale of its column (`"500.000000"`), next to its `currency`. `record` refuses a float, NaN and infinity.
+- **Never in an entry:** tokens, keys, email addresses, account numbers, file names, broker descriptions, `broker_label`, account names or notes. When such a field is edited, the entry only names it, in a `text_changed` list. `record` refuses any text that isn't a short code: letters, underscores and at most 3 digits, up to 40 characters. It can't tell a single plain word, such as a one-word account name, from a code.
+- **Size.** `before` and `after` are JSON objects of at most 4,096 bytes each. A larger one fails the whole transaction.
+- **A new action** goes in the list in `api/audit.py` and in the table above. The database checks only the format ([ADR-0009](adr/0009-schema-conventions.md) rule 7).
+- **What it describes can be deleted.** `entity_id` has no foreign key, so deleting an account keeps its entries. A cascading key would let the app delete entries that way.
+- **A user with entries can't be deleted** until account deletion is specified. It should delete the entries too, because they are that person's data.
 
 ### Security identifiers
 
