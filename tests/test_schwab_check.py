@@ -1,4 +1,4 @@
-"""Reading Schwab's files for the comparison (#205, #210). All data is made up."""
+"""Reading Schwab's files for the comparison (#205, #208, #210). All data is made up."""
 
 import os
 from datetime import date
@@ -20,6 +20,7 @@ from tools.schwab_check.files import (
     same_account,
 )
 from tools.schwab_check.folder import read_folder
+from tools.schwab_check.ours import LeftOut, OurSide, build_ours, join_files
 
 SECRET = "SECRET98765432"
 TITLE = (
@@ -431,6 +432,221 @@ def test_a_file_that_may_be_cut_off_is_refused(count: int) -> None:
 def test_one_row_more_or_less_is_accepted() -> None:
     for count in (1499, 1501):
         assert len(read_transactions(transactions(*[BUY] * count)).transactions) == count
+
+
+# Our side: several transactions files as one history
+
+
+def ours(*files: list[list[str]], average_cost: bytes = b"") -> OurSide:
+    history = join_files([read_transactions(transactions(*rows)) for rows in files])
+    return build_ours(history, average_cost)
+
+
+@pytest.mark.parametrize("newest_first", [True, False])
+def test_files_are_joined_in_the_order_of_their_dates(newest_first: bool) -> None:
+    files = [[SELL], [BUY]] if newest_first else [[BUY], [SELL]]
+    side = ours(*files)
+    assert [(lot.qty_remaining, lot.cost_remaining) for lot in side.lots.lots] == [(6, 60)]
+    # Lines start again in every file, so each row keeps the number that `columns` shows
+    places = [(row.file, row.item.lines, row.item.type) for row in side.transactions.values()]
+    sold, bought = (1, 2) if newest_first else (2, 1)
+    assert places == [(bought, (2,), "buy"), (sold, (2,), "sell")]
+
+
+@pytest.mark.parametrize(
+    "newer",
+    [
+        changed(SELL, date="03/02/2026"),
+        changed(SELL, date="03/02/2026 as of 03/01/2026"),  # The day of posting counts
+        changed(SELL, date="03/02/2026", action="Mystery"),  # On the review list
+    ],
+)
+def test_files_that_share_a_day_are_refused(
+    folder: Path, capsys: pytest.CaptureFixture[str], newer: list[str]
+) -> None:
+    with pytest.raises(ImportFileError, match="overlap"):
+        ours([SELL, newer], [BUY])
+    (folder / "transactions-2.csv").write_bytes(transactions(SELL, newer))
+    (folder / "transactions.csv").write_bytes(transactions(BUY))
+    code, out = run(capsys, "columns", str(folder))
+    assert (code, "The dates of two transactions files overlap." in out) == (2, True)
+
+
+def test_files_with_dates_inside_another_files_dates_are_refused() -> None:
+    inside = changed(BUY, date="03/03/2026")
+    with pytest.raises(ImportFileError, match="overlap"):
+        ours([SELL, BUY], [inside])
+
+
+def test_a_file_without_a_readable_date_is_refused() -> None:
+    with pytest.raises(ImportFileError, match="No date"):
+        ours([changed(BUY, date="yesterday")], [SELL])
+
+
+def test_a_late_row_is_numbered_after_the_older_files_rows() -> None:
+    late = changed(SELL, date="03/05/2026 as of 03/02/2026")
+    side = ours([late], [BUY])
+    assert [row.item.seq for row in side.transactions.values()] == [1, 2]
+    assert [(closure.qty, closure.realized_pnl) for closure in side.lots.closures] == [(4, 8)]
+
+
+def test_a_late_split_still_comes_first_on_its_date() -> None:
+    day = "03/05/2026 as of 03/02/2026"
+    new = [day, "Reverse Split", "ALDX", "ALDER EXAMPLE INC", "1", "", "", ""]
+    old = [day, "Reverse Split", "00000EXA1", "ALDER EXXXREVERSE SPLIT", "-10", "", "", ""]
+    side = ours([new, old], [BUY])
+    rows = [(row.item.type, row.item.seq, row.item.lines) for row in side.transactions.values()]
+    assert rows == [("split", 1, (2, 3)), ("buy", 2, (2,))]
+
+
+# Our side: securities that are left out
+
+
+CONTRACT = "ALDX 06/19/2026 15.00 C"
+CASH_ONLY = {"quantity": "", "price": "", "amount": "$5.00"}
+
+
+@pytest.mark.parametrize(
+    ("cells", "reason"),
+    [
+        ({"action": "Reinvest Shares"}, "reinvested dividend"),
+        ({"action": "Reinvest Dividend", **CASH_ONLY}, "reinvested dividend"),
+        ({"action": "Return Of Capital", **CASH_ONLY}, "return of capital"),
+        ({"action": "Stock Merger", "price": "", "amount": ""}, "corporate action"),
+        ({"action": "Stock Split", "price": "", "amount": ""}, "split"),
+        ({"action": "Journal", "price": "", "amount": ""}, "shares moved between accounts"),
+        ({"action": "Journal", **CASH_ONLY}, "row that can't be read"),
+        ({"action": "Mystery"}, "unknown action"),
+        ({"quantity": "ten"}, "row that can't be read"),
+        ({"date": "3/2/2026"}, "row that can't be read"),
+        ({"amount": "-$90.00"}, "row that can't be read"),
+    ],
+)
+def test_any_row_that_could_make_lots_wrong_leaves_out_its_security(
+    cells: dict[str, str], reason: str
+) -> None:
+    row, other = changed(BUY, **cells), changed(BUY, symbol="BIRX")
+    side = ours([SELL, row, BUY, other])
+    assert side.left_out == [LeftOut("ALDX", reason, row[1], file=1, line=3)]
+    assert [lot.security_id for lot in side.lots.lots] == ["BIRX"]
+    assert (side.lots.closures, side.lots.flags, side.unplaced) == ([], [], [])
+
+
+def test_every_reason_is_kept_once_with_its_first_row() -> None:
+    payment = changed(BUY, action="Return Of Capital", **CASH_ONLY)
+    reinvested = changed(BUY, action="Reinvest Shares")
+    side = ours([reinvested, reinvested, payment, BUY], average_cost=b"ALDX")
+    assert side.left_out == [
+        LeftOut("ALDX", "average cost", None),
+        LeftOut("ALDX", "reinvested dividend", "Reinvest Shares", file=1, line=2),
+        LeftOut("ALDX", "return of capital", "Return Of Capital", file=1, line=4),
+    ]
+
+
+@pytest.mark.parametrize("symbol", ["00000EXA1", "ALDX/PRA", "ALDX/WS"])
+def test_a_symbol_that_is_no_ticker_leaves_out_only_that_symbol(symbol: str) -> None:
+    side = ours([changed(BUY, symbol=symbol), BUY])
+    assert side.left_out == [LeftOut(symbol, "not a ticker", "Buy", file=1, line=2)]
+    assert [lot.security_id for lot in side.lots.lots] == ["ALDX"]
+    assert side.unplaced == []
+
+
+@pytest.mark.parametrize(
+    "action", ["Stock Merger", "Stock Split Adj", "Mandatory Reorg Exc", "Journal", "Mystery"]
+)
+def test_a_security_number_may_stand_for_a_ticker_that_we_hold(action: str) -> None:
+    side = ours([changed(BUY, action=action, symbol="00000EXA1", price="", amount=""), BUY])
+    assert [each.symbol for each in side.left_out] == ["00000EXA1"]
+    assert [row.item.line for row in side.unplaced] == [2]
+
+
+def test_an_exercised_warrant_leaves_out_the_shares_too() -> None:
+    warrant = changed(BUY, action="Exchange or Exercise", symbol="ALDX/WS/A")
+    side = ours([warrant, BUY])
+    assert [each.symbol for each in side.left_out] == ["ALDX/WS/A", "ALDX"]
+
+
+@pytest.mark.parametrize("action", ["Buy to Open", "Expired"])
+def test_an_option_trade_leaves_the_shares_in(action: str) -> None:
+    side = ours([changed(BUY, action=action, symbol=CONTRACT), BUY])
+    assert side.left_out == [LeftOut(CONTRACT, "option", action, file=1, line=2)]
+    assert [lot.security_id for lot in side.lots.lots] == ["ALDX"]
+
+
+@pytest.mark.parametrize("action", ["Assigned", "Exchange or Exercise"])
+@pytest.mark.parametrize(
+    ("shares", "root"), [("ALDX", "ALDX"), ("BRK/B", "BRKB"), ("BRK/B", "BRK/B"), ("ALDX", "ALDX1")]
+)
+def test_an_assignment_leaves_out_the_shares_too(action: str, shares: str, root: str) -> None:
+    contract = f"{root} 06/19/2026 15.00 P"
+    side = ours([changed(BUY, action=action, symbol=contract), changed(BUY, symbol=shares)])
+    assert side.left_out == [
+        LeftOut(contract, "option", action, file=1, line=2),
+        LeftOut(shares.replace("/", "."), "option assigned or exercised", action, file=1, line=2),
+    ]
+    assert side.lots.lots == []
+
+
+def test_a_contract_that_is_spelled_differently_still_leaves_out_its_shares() -> None:
+    side = ours([changed(BUY, action="Assigned", symbol="ALDX JUN 19 2026 $15 CALL"), BUY])
+    assert [each.symbol for each in side.left_out] == ["ALDX JUN 19 2026 $15 CALL", "ALDX"]
+
+
+def test_an_assignment_without_shares_in_the_files_leaves_out_only_the_option() -> None:
+    contract = "ZZZZ 06/19/2026 15.00 C"  # Such as an index
+    side = ours([changed(BUY, action="Assigned", symbol=contract), BUY])
+    assert [(each.symbol, each.reason) for each in side.left_out] == [(contract, "option")]
+    assert len(side.lots.lots) == 1
+
+
+def test_the_private_list_leaves_out_its_tickers() -> None:
+    rows = [changed(BUY, symbol="BRK/B"), changed(BUY, symbol="BIRX"), BUY]
+    side = ours(rows, average_cost=b"\xef\xbb\xbfBRK.B\r\n\r\n BIRX \r\n")
+    assert {each.symbol for each in side.left_out} == {"BRK.B", "BIRX"}
+    assert [lot.security_id for lot in side.lots.lots] == ["ALDX"]
+
+
+@pytest.mark.parametrize("data", [b"aldx", b"ALDX, BIRX", b"\xff\xfe", SECRET.encode()])
+def test_a_private_list_that_cannot_be_read_is_refused_without_naming_it(data: bytes) -> None:
+    with pytest.raises(ImportFileError, match=r"^A file in the folder can't be used\."):
+        ours([BUY], average_cost=data)
+
+
+def test_rows_that_name_no_security_are_kept_apart() -> None:
+    rows = [
+        BUY[:-1],  # Too few cells, so none is sure to be the symbol
+        changed(BUY, symbol=""),
+        changed(BUY, **NO_SHARES),  # A trade without a symbol and a quantity is no cash
+        changed(BUY, **NO_SHARES, action=""),
+        changed(BUY, **NO_SHARES, action="Assigned"),
+        changed(BUY, **NO_SHARES, action="Reorganized Issue"),
+        changed(BUY, action="Mystery", symbol=""),
+        changed(BUY, **NO_SHARES, action="Reinvest Shares"),
+        changed(BUY, **NO_SHARES, action="Mystery", amount=""),  # No amount, so no cash
+        changed(BUY, action="Mystery", symbol="NO NUMBER"),
+    ]
+    side = ours([*rows, BUY])
+    assert [(row.file, row.item.line) for row in side.unplaced] == [(1, n) for n in range(2, 12)]
+    assert (len(side.lots.lots), side.left_out) == (1, [])
+
+
+@pytest.mark.parametrize("action", ["MoneyLink Transfer", "Bank Interest", "Interest Adj"])
+def test_cash_without_a_security_is_no_problem(action: str) -> None:
+    side = ours([changed(BUY, **NO_SHARES, action=action), BUY])
+    assert (len(side.lots.lots), side.left_out, side.unplaced) == (1, [], [])
+
+
+def test_a_sale_of_too_many_shares_stays_visible() -> None:
+    side = ours([changed(SELL, quantity="15", amount="$180.00"), BUY])
+    assert [(flag.security_id, flag.reason) for flag in side.lots.flags] == [
+        ("ALDX", "insufficient_lots")
+    ]
+    assert side.left_out == []
+
+
+def test_our_side_does_not_show_the_rows_that_wait_for_a_person() -> None:
+    side = ours([changed(BUY, symbol="", description=SECRET), changed(BUY, description=SECRET)])
+    assert SECRET not in repr(side)
 
 
 # The command
