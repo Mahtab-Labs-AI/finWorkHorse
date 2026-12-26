@@ -1,0 +1,4 @@
+symbol,schwab_lines,our_lines,count,kind,our_quantity,schwab_quantity,our_cost,schwab_cost,facts
+ALDX,4,1,matched,,2,2,2.5075,2.52,
+BIRX,5,1,explained,rounding of earlier sales,2,2,2.5075,2.53,
+CEDX,6,1,unexplained,cost,2,2,2.5075,2.54,

@@ -1,0 +1,353 @@
+"""Comparing holdings with Schwab's (#207). All data is made up. The figures are golden cases."""
+
+import random
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from api.importers.reader import ImportFileError
+from tests.test_schwab_check import (
+    BUY,
+    HEADINGS,
+    HELD,
+    SECRET,
+    SELL,
+    TOTAL,
+    changed,
+    ours,
+    positions,
+    realized,
+    text,
+    transactions,
+    untitled,
+)
+from tools.schwab_check import __main__ as program
+from tools.schwab_check.compare import Compared, compare_holdings
+from tools.schwab_check.files import read_positions
+
+UNPLACED = "Some rows don't say which security they belong to."
+Run = Callable[..., tuple[int, str]]
+
+
+@pytest.fixture
+def folder(tmp_path: Path) -> Path:
+    (tmp_path / "transactions.csv").write_bytes(transactions(SELL, BUY))
+    (tmp_path / "positions.csv").write_bytes(positions())
+    return tmp_path
+
+
+@pytest.fixture
+def run(folder: Path, capsys: pytest.CaptureFixture[str]) -> Run:
+    def compare(*options: str) -> tuple[int, str]:
+        code = program.main(["compare", str(folder), *options])
+        out, err = capsys.readouterr()
+        assert err == ""
+        return code, out
+
+    return compare
+
+
+def kinds(data: bytes, *rows: list[str]) -> list[tuple[str, str, str]]:
+    found = compare_holdings(ours([*rows]), read_positions(data))
+    return [(each.symbol, each.count, each.kind) for each in found]
+
+
+# The rules
+
+
+def test_a_ticker_twice_in_an_untitled_file_is_not_compared() -> None:
+    half = ["ALDX", "", "3", "$30.00", ""]
+    data = untitled(half, half, ["BIRX", *HELD[1:]], TOTAL)
+    other = changed(BUY, symbol="BIRX", quantity="6", amount="-$60.00")
+    assert kinds(data, SELL, BUY, other) == [
+        ("ALDX", "not compared", "twice in a file without a title line"),
+        ("BIRX", "matched", ""),
+    ]
+
+
+def test_a_ticker_twice_in_a_file_of_one_account_is_added_up() -> None:
+    half = ["ALDX", "", "3", "$30.00", ""]
+    assert kinds(positions(half, half, TOTAL), SELL, BUY) == [("ALDX", "matched", "")]
+    no_cost = [*half[:3], "--", ""]
+    assert kinds(positions(half, no_cost, TOTAL), SELL, BUY)[0][2] == "no cost at Schwab"
+
+
+@pytest.mark.parametrize(
+    "name", ["Account", "account name", "Acct #", "Account_Number", "AccountNumber", "ACCOUNTS"]
+)
+def test_an_untitled_file_with_several_accounts_is_refused(name: str) -> None:
+    def data(*accounts: str) -> bytes:
+        rows = [[*HELD, "2026-12-04", account] for account in accounts]
+        return text([*HEADINGS, "Snapshot Date", name], *rows, [*TOTAL, "2026-12-04", "Other text"])
+
+    assert len(read_positions(data(SECRET, SECRET)).holdings) == 2
+    with pytest.raises(ImportFileError, match="several accounts") as error:
+        read_positions(data(SECRET, f"{SECRET}2"))
+    assert SECRET not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "name", ["% of Acct (% of Account)", "Percent of Account", "Account Type", "Description"]
+)
+def test_a_column_about_the_holding_names_no_account(name: str) -> None:
+    headings = [name, "Symbol", "Quantity", "Cost Basis", "Snapshot Date"]
+    rows = [[value, "ALDX", "6", "$60.00", "2026-12-04"] for value in ("60%", "Margin")]
+    total = ["--", "Account Total", "--", "--", "2026-12-04"]
+    # A short line, such as a footnote, has no cell for the symbol
+    file = read_positions(text(headings, *rows, total, ["Footnote"]))
+    assert (len(file.holdings), len(file.unread)) == (2, 1)
+
+
+def test_a_line_that_cannot_be_read_is_not_compared() -> None:
+    unread = "a line that can't be read"
+    data = positions(HELD, ["BIRX", "", "six", "$1.00", ""], [SECRET], TOTAL)
+    ours_too = changed(BUY, symbol="BIRX")
+    expected = [("ALDX", "matched", ""), ("BIRX", "not compared", unread)]
+    assert kinds(data, SELL, BUY, ours_too) == [*expected, ("", "not compared", unread)]
+    # One of its two lines can't be read, so the other one isn't all of it
+    data = positions(HELD, ["ALDX", "", "six", "$1.00", ""], TOTAL)
+    (found,) = compare_holdings(ours([SELL, BUY]), read_positions(data))
+    assert (found.count, found.kind, found.schwab_lines) == ("not compared", unread, (4, 5))
+
+
+@pytest.mark.parametrize("symbol", ["BRK/B", "BRK.B"])
+def test_a_class_share_is_compared_however_it_is_written(symbol: str) -> None:
+    data = positions([symbol, "", "9", "$100.00", ""], TOTAL)
+    found = kinds(data, changed(BUY, symbol="BRK/B"))
+    assert found == [("BRK.B", "unexplained", "quantity")]
+
+
+def test_a_line_without_shares_is_no_holding() -> None:
+    data = positions(["ALDX", "", "0", "$0.00", ""], TOTAL)
+    all_sold = changed(SELL, quantity="10", amount="$120.00")
+    assert kinds(data, all_sold, BUY) == [
+        ("ALDX", "not compared", "no shares on either side"),
+    ]
+    # Without the purchase, the files are incomplete
+    assert kinds(data, all_sold) == [("ALDX", "unexplained", "only on our side")]
+    assert kinds(data, BUY) == [("ALDX", "unexplained", "quantity")]
+
+
+def test_an_option_that_our_files_do_not_have_is_no_ticker() -> None:
+    data = positions(HELD, ["ALDX 06/19/2026 15.00 C", "", "1", "$1.00", ""], TOTAL)
+    assert kinds(data, SELL, BUY)[1][1:] == ("not compared", "not a ticker")
+
+
+@pytest.mark.parametrize(
+    ("bought_again", "facts"),
+    [
+        ("04/03/2026", ("a sale at a loss with another purchase within 30 days",)),
+        ("04/04/2026", ()),
+    ],
+)
+def test_a_purchase_counts_within_30_days_of_a_loss(
+    bought_again: str, facts: tuple[str, ...]
+) -> None:
+    loss = changed(SELL, price="$9.00", amount="$36.00")
+    side = ours([changed(BUY, date=bought_again), loss, BUY])
+    (found,) = compare_holdings(side, read_positions(positions()))
+    assert found.facts == facts
+    # The purchase of the shares that were sold is no other purchase
+    (alone,) = compare_holdings(ours([loss, BUY]), read_positions(positions()))
+    assert alone.facts == ()
+
+
+# The output
+
+
+def test_the_output_is_only_counts(folder: Path, run: Run) -> None:
+    assert run() == (
+        0,
+        "Schwab check. Counts only: safe to paste.\n"
+        "\n"
+        "Check that all files are of the same account.\n"
+        "Check that the transactions go up to the day of positions.csv.\n"
+        "\n"
+        "Holdings        Schwab     Ours\n"
+        "Matched              1        1\n"
+        "Explained            0        0\n"
+        "Not compared         0        0\n"
+        "Unexplained          0        0\n"
+        "Compared          100%     100%\n"
+        "Closed lots: not checked\n"
+        "Every line is counted once: yes\n",
+    )
+
+
+def test_the_percentage_is_rounded_down(folder: Path, run: Run) -> None:
+    option = ["ALDX 06/19/2026 15.00 C", "", "1", "$1.00", ""]
+    (folder / "positions.csv").write_bytes(positions(HELD, HELD, option, TOTAL))
+    code, out = run()
+    assert (code, "Compared           66%     100%\n" in out) == (1, True)
+
+
+@pytest.mark.parametrize(
+    ("rows", "held"),
+    [
+        ([changed(BUY, action="Mystery")], [HELD, TOTAL]),  # Everything is left out
+        ([changed(SELL, quantity="10", amount="$120.00"), BUY], [TOTAL]),  # No lines at all
+    ],
+)
+def test_it_never_succeeds_if_nothing_was_compared(
+    folder: Path, run: Run, rows: list[list[str]], held: list[list[str]]
+) -> None:
+    (folder / "transactions.csv").write_bytes(transactions(*rows))
+    (folder / "positions.csv").write_bytes(positions(*held))
+    code, out = run()
+    assert (code, "Nothing was compared." in out) == (4, True)
+
+
+Results = list[Compared]
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        lambda found: found[1:],
+        lambda found: [*found, found[0]],
+        lambda found: [Compared("ALDX", (4,), 0, "matched", ""), *found[1:]],
+        lambda found: [Compared("ALDX", (), 1, "matched", ""), *found[1:]],
+    ],
+)
+def test_no_counts_are_shown_if_they_do_not_add_up(
+    folder: Path, run: Run, monkeypatch: pytest.MonkeyPatch, broken: Callable[[Results], Results]
+) -> None:
+    monkeypatch.setattr(program, "compare_holdings", lambda *args: broken(compare_holdings(*args)))
+    code, out = run()
+    assert (code, "Matched" in out) == (3, False)
+    assert "The counts don't add up. Tell the developer." in out
+
+
+def test_a_lost_trade_does_not_add_up(
+    run: Run, monkeypatch: pytest.MonkeyPatch, folder: Path
+) -> None:
+    whole = program.read_transactions
+
+    def lose_one(data: bytes) -> object:
+        file = whole(data)
+        del file.transactions[-1]
+        return file
+
+    monkeypatch.setattr(program, "read_transactions", lose_one)
+    assert run()[0] == 3
+
+
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        ("positions.csv", positions(HELD)),  # No total line
+        ("positions.csv", positions(day="2026/03/03")),  # Older than the last transaction
+        ("positions.csv", text([SECRET] * 5)),
+        ("transactions.csv", transactions(BUY, SELL)),
+        ("transactions-2.csv", transactions(BUY)),  # Overlaps
+        ("realized.csv", realized(title=SECRET)),
+        ("average_cost.txt", SECRET.encode()),
+    ],
+)
+def test_files_that_columns_refuses_are_refused_too(
+    folder: Path, run: Run, name: str, data: bytes
+) -> None:
+    (folder / name).write_bytes(data)
+    code, out = run()
+    assert (code, SECRET in out, "Matched" in out) == (2, False, False)
+    assert "average" not in out
+
+
+def test_a_refused_file_is_named(folder: Path, run: Run) -> None:
+    (folder / "transactions-2.csv").write_bytes(b"")
+    assert "Transactions file 2: The file is empty." in run()[1]
+
+
+def test_unreadable_lines_are_no_reason_to_refuse(folder: Path, run: Run) -> None:
+    rows = (SELL, changed(BUY, symbol="BIRX", quantity="ten"), BUY)
+    (folder / "transactions.csv").write_bytes(transactions(*rows))
+    (folder / "positions.csv").write_bytes(positions(HELD, ["BIRX", "", "x", "", ""], TOTAL))
+    assert run()[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("cells", "announced"),
+    [
+        ({"symbol": "", "action": "Security Transfer"}, True),
+        ({"symbol": "00000EXA1", "action": "Stock Merger"}, True),
+        ({"symbol": "", "quantity": "", "price": "", "action": "MoneyLink Transfer"}, False),
+        ({"symbol": "BIRX", "action": "Spin-off"}, False),
+    ],
+)
+def test_rows_without_a_security_are_announced_and_change_no_count(
+    folder: Path, run: Run, cells: dict[str, str], announced: bool
+) -> None:
+    rows = transactions(SELL, changed(BUY, **cells), BUY)
+    (folder / "transactions.csv").write_bytes(rows)
+    code, out = run()
+    assert (code, UNPLACED in out) == (0, announced)
+    assert "Matched              1        1\n" in out
+
+
+# Privacy
+
+
+def test_nothing_from_the_files_is_shown(folder: Path, run: Run) -> None:
+    rows = [
+        changed(SELL, description=SECRET),
+        changed(BUY, action=SECRET, description=SECRET),
+        changed(BUY, symbol=SECRET),
+        changed(BUY, date=SECRET),
+        changed(BUY, action="Spin-off", symbol="BIRX", description=SECRET),
+        [SECRET] * 7,
+        changed(BUY, symbol="CEDX", description=SECRET),
+    ]
+    (folder / "transactions.csv").write_bytes(transactions(*rows))
+    held = [["ALDX", SECRET, "7", "$61.00", SECRET], [SECRET] * 5, [SECRET, "", "1", "$1.00", ""]]
+    (folder / "positions.csv").write_bytes(positions(*held, TOTAL, who=SECRET))
+    code, out = run()
+    assert code == 1
+    kinds_and_facts = ("left out", "cost", "quantity", "sold more", "corporate", "Spin", "only at")
+    for private in (SECRET, "ALD", "BIRX", "CEDX", "61", "2026", str(folder), *kinds_and_facts):
+        assert private not in out
+
+
+def test_the_private_list_cannot_be_told_from_a_review_row(folder: Path, run: Run) -> None:
+    other = changed(BUY, symbol="BIRX")
+    held = positions(HELD, ["BIRX", "", "9", "$1.00", ""], TOTAL)
+    (folder / "positions.csv").write_bytes(held)
+    (folder / "transactions.csv").write_bytes(transactions(SELL, BUY, other))
+    (folder / "average_cost.txt").write_text("BIRX")
+    listed_one = run()
+    (folder / "average_cost.txt").unlink()
+    row = changed(other, action="Mystery")
+    (folder / "transactions.csv").write_bytes(transactions(SELL, BUY, row, other))
+    assert run() == listed_one
+
+
+@pytest.mark.parametrize("option", [SECRET, "--details", "-d"])
+def test_an_unknown_option_is_not_repeated(run: Run, option: str) -> None:
+    code, out = run(option)
+    assert (code, SECRET in out) == (2, False)
+
+
+# Any history
+
+
+def test_the_order_of_lines_and_the_split_into_files_change_nothing() -> None:
+    rng = random.Random(207)
+    tickers = ["ALDX", "BIRX", "CEDX", "DOGX", "ELMX"]
+    trades = [changed(BUY, amount="-$40.00"), changed(SELL, price="$10.00", amount="$40.00")]
+    for _ in range(60):
+        rows = [
+            changed(rng.choice(trades), date=day, symbol=rng.choice(tickers), quantity="4")
+            for day in ("03/20/2026", "03/10/2026", "02/10/2026", "01/20/2026", "01/10/2026")
+            for _ in range(rng.randint(1, 3))
+        ]
+        days = [row[0] for row in rows]
+        cut = days.index(rng.choice(sorted(set(days[1:]) - {days[0]})))
+        held = [[name, "", str(rng.choice([4, 8])), "$40.00", ""] for name in tickers[:4]]
+        whole = compare_holdings(ours(rows), read_positions(positions(*held)))
+        rng.shuffle(held)
+        again = compare_holdings(ours(rows[:cut], rows[cut:]), read_positions(positions(*held)))
+        assert [replace(each, schwab_lines=()) for each in whole] == [
+            replace(each, schwab_lines=()) for each in again
+        ]
+        assert sorted(line for each in again for line in each.schwab_lines) == [4, 5, 6, 7]

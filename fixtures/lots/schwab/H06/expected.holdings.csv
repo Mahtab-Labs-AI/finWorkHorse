@@ -1,0 +1,4 @@
+symbol,schwab_lines,our_lines,count,kind,our_quantity,schwab_quantity,our_cost,schwab_cost,facts
+ALDX,4,0,unexplained,only at Schwab,,10,,70.00,
+BIRX,,1,unexplained,only on our side,0,,0,,sold more than the files bought
+CEDX,5,1,matched,,10,10,100,100.00,sold more than the files bought

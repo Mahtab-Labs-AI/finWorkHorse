@@ -66,6 +66,8 @@ _POSITIONS_TITLE = re.compile(
 _ALL_ACCOUNTS = re.compile(r"(?<![^\W_])all(?:[\W_](?:.*[\W_])?)?accounts(?![^\W_])", re.IGNORECASE)
 _ENDING = re.compile(r"(?:\.{3}|…|(?<!\S)[Xx*]{2,}-?)([0-9]{3,})$")  # ...123 or XXXX-0123
 _BLANK_LINES = re.compile(rb'\A[\s",]*\n')  # Also lines such as "" and ,,,
+_ACCOUNT_COLUMN = re.compile(r"account|acct", re.IGNORECASE)
+_ABOUT_THE_HOLDING = re.compile(r"%|percent|pct|type|value|total", re.IGNORECASE)
 CUT_OFF = {1_500, 10_000}  # The limits per export that guides give
 
 
@@ -113,6 +115,7 @@ class PositionsFile:
     holdings: list[Holding]
     has_total: bool  # With no holding below it. If not, the file may be cut off
     unread: list[Line] = field(repr=False)
+    unread_symbols: dict[int, str] = field(repr=False)  # By line, if it is as long as the headings
 
 
 def read_transactions(data: bytes) -> ParsedFile:
@@ -188,14 +191,18 @@ def read_positions(data: bytes) -> PositionsFile:
             unread.append(line)
             has_total = False
     # Without a title, only this shows it: an export of all accounts has these lines for each
-    if account is None and (
-        sum(others[name] for name in TOTALS) > 1 or max(others.values(), default=0) > 1
-    ):
-        raise ImportFileError(
-            "The file repeats its cash or total line, so it may be of several accounts. "
-            "Export one account."
-        )
-    return PositionsFile(account, day, holdings, has_total, unread)
+    if account is None:
+        if sum(others[name] for name in TOTALS) > 1 or max(others.values(), default=0) > 1:
+            raise ImportFileError(
+                "The file repeats its cash or total line, so it may be of several accounts. "
+                "Export one account."
+            )
+        whole = [line.cells for line in lines if len(line.cells) == len(headings)]
+        _refuse_accounts(headings, [cells for cells in whole if cells[symbol] not in TOTALS])
+    symbols = {
+        line.number: line.cells[symbol] for line in unread if len(line.cells) == len(headings)
+    }
+    return PositionsFile(account, day, holdings, has_total, unread, symbols)
 
 
 def _open_positions(
@@ -208,6 +215,16 @@ def _open_positions(
         return None, None, headings, len(data) - len(table)
     title, headings, above = _open(data, _POSITIONS_TITLE, export)
     return title[1], _day(title[2]), headings, above
+
+
+def _refuse_accounts(headings: Sequence[str], rows: Sequence[Sequence[str]]) -> None:
+    """Refuse a column that names several accounts. Its values are never shown."""
+    for place, name in enumerate(headings):
+        if not _ACCOUNT_COLUMN.search(name) or _ABOUT_THE_HOLDING.search(name):
+            continue
+        named = {_value(row[place]) for row in rows} - {""}
+        if len(named) > 1:
+            raise ImportFileError("The file is of several accounts. Export one account.")
 
 
 def _snapshot_day(lines: Sequence[Line], place: int, symbol: int, width: int) -> date:

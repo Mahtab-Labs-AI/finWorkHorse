@@ -1,0 +1,5 @@
+symbol,schwab_lines,our_lines,count,kind,our_quantity,schwab_quantity,our_cost,schwab_cost,facts
+ALDX,,1,unexplained,only on our side,10,,100,,
+BIRX,4,0,unexplained,only at Schwab,,10,,100.00,
+CEDX,,1,not compared,left out: corporate action,,,,,
+DOGX,5,0,unexplained,only at Schwab,,10,,100.00,
