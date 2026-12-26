@@ -1,5 +1,5 @@
 """python -m tools.schwab_check columns <folder>
-python -m tools.schwab_check compare <folder>
+python -m tools.schwab_check compare <folder> [--details]
 
 Everything printed here may be pasted into a public issue: only fixed sentences, known headings and
 counts.
@@ -17,6 +17,7 @@ from api.importers.reader import ImportFileError, NeedsReviewError, read_table, 
 from api.importers.rows import ParsedFile, ReviewRow
 from api.importers.schwab import COLUMNS, JOURNAL, TRADES
 from tools.schwab_check.compare import COUNTS, Compared, adds_up, compare_holdings
+from tools.schwab_check.details import write_details
 from tools.schwab_check.files import (
     OLD_COST,
     POSITIONS,
@@ -45,11 +46,13 @@ def main(args: Sequence[str] | None = None) -> int:
             case ["columns", folder]:
                 return columns(folder)
             case ["compare", folder]:
-                return compare(folder)
+                return compare(folder, details=False)
+            case ["compare", folder, "--details"]:
+                return compare(folder, details=True)
             case _:  # argparse would repeat the arguments, and with them the path
                 raise ImportFileError(
                     "Use: python -m tools.schwab_check columns <folder>\n"
-                    "or:  python -m tools.schwab_check compare <folder>"
+                    "or:  python -m tools.schwab_check compare <folder> [--details]"
                 )
     except ImportFileError as error:
         print(error)
@@ -118,7 +121,7 @@ def _check_together(
     return history
 
 
-def compare(name: str) -> int:
+def compare(name: str, *, details: bool) -> int:
     """Compare our holdings with Schwab's, and count every line of both sides once."""
     exports = read_folder(name)
     print("Schwab check. Counts only: safe to paste.")
@@ -143,6 +146,10 @@ def compare(name: str) -> int:
         print("Some rows don't say which security they belong to.")
     if not compared:
         print("Nothing was compared.")
+    if details:
+        write_details(Path(name).resolve(), exports.names, found, side, history)
+        print("Details written.")
+    if not compared:
         return NOTHING_COMPARED
     return UNEXPLAINED if any(each.count == "unexplained" for each in found) else OK
 

@@ -1,6 +1,6 @@
 # Plan: compare our holdings with Schwab's first (#186)
 
-> Status: approved by the maintainer on 2026-12-25. The answers are worked in below. PR 1 (#210) is merged and the layouts are known, and PR 2 (#208) is merged. The maintainer let PR 3 (#207) start on 2026-12-26. **PR 4 (#224) waits for the maintainer.**
+> Status: approved by the maintainer on 2026-12-25. The answers are worked in below. PR 1 (#210) is merged and the layouts are known, and PR 2 (#208) is merged. PR 3 (#207) is merged too, and the maintainer let PR 4 (#224) start on 2026-12-26. How to run the check is in [schwab-check.md](../schwab-check.md).
 > This changes the order and part of the content of [186-schwab-check.md](186-schwab-check.md). Where the two differ, this plan applies. The old plan has a note about that.
 > PR #209 (#205) is merged. #186 stays open.
 
@@ -66,7 +66,7 @@ Each security is one line on our side: the open lots added up, unrounded. Schwab
 - **Our lines** are the securities with open lots, those that sold more than the files bought, and those left out. A security left out years ago still counts, so our percentage can be lower than Schwab's.
 - **Sold completely on both sides:** no line. It would raise the percentage without checking any cost.
 - **Adds up:** both totals are counted before comparing. Every security in the transactions must have a line or be sold completely, and every row must be read or on the review list. If not, no counts are printed.
-- **A row that names no security,** or only a security number after an action that the reader doesn't know as a bond's, may have moved shares that we hold. The program then prints "Some rows don't say which security they belong to", and `details.csv` lists them.
+- **A row that names no security,** or only a security number after an action that the reader doesn't know as a bond's, may have moved shares that we hold. The program then prints "Some rows don't say which security they belong to", and `details.csv` lists them with file and line number.
 
 ### What can be proven without Schwab's realized lines
 
@@ -180,7 +180,7 @@ PR 3 with everything in it came to about 900 lines, past the maintainer's limit 
 After each PR I give its number and stop. The next one starts only when the maintainer says so:
 
 - **After PR 1:** the maintainer runs `columns`. PR 2 needs a known layout.
-- **After PR 3:** the maintainer can run `compare` for the counts. **After PR 4,** `--details` shows what is behind them. I record the four counts on #186.
+- **After PR 3:** the maintainer can run `compare` for the counts. **After PR 4,** `--details` shows what is behind them. The counts go on #186 only if the maintainer says so.
 
 **Changes to issues, made with PR 1:** #210 is new; the several realized files moved from #208 to #206; #207 has new criteria; #206 is on hold.
 

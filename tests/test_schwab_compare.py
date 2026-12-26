@@ -1,6 +1,8 @@
-"""Comparing holdings with Schwab's (#207). All data is made up. The figures are golden cases."""
+"""Comparing holdings with Schwab's (#207, #224). All data is made up; figures are golden cases."""
 
+import csv
 import random
+import stat
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -12,6 +14,7 @@ from tests.test_schwab_check import (
     BUY,
     HEADINGS,
     HELD,
+    NO_SHARES,
     SECRET,
     SELL,
     TOTAL,
@@ -47,6 +50,17 @@ def run(folder: Path, capsys: pytest.CaptureFixture[str]) -> Run:
         return code, out
 
     return compare
+
+
+def details(folder: Path) -> list[dict[str, str]]:
+    with (folder / "details.csv").open(newline="") as file:
+        return list(csv.DictReader(file))
+
+
+def listed(folder: Path, what: str) -> list[tuple[str, str, str, str]]:
+    names = ("Symbol", "Action", "File", "Line")
+    rows = [row for row in details(folder) if row["What"] == what]
+    return [(row[names[0]], row[names[1]], row[names[2]], row[names[3]]) for row in rows]
 
 
 def kinds(data: bytes, *rows: list[str]) -> list[tuple[str, str, str]]:
@@ -215,9 +229,10 @@ def test_no_counts_are_shown_if_they_do_not_add_up(
     folder: Path, run: Run, monkeypatch: pytest.MonkeyPatch, broken: Callable[[Results], Results]
 ) -> None:
     monkeypatch.setattr(program, "compare_holdings", lambda *args: broken(compare_holdings(*args)))
-    code, out = run()
+    code, out = run("--details")
     assert (code, "Matched" in out) == (3, False)
     assert "The counts don't add up. Tell the developer." in out
+    assert not (folder / "details.csv").exists()
 
 
 def test_a_lost_trade_does_not_add_up(
@@ -250,9 +265,11 @@ def test_files_that_columns_refuses_are_refused_too(
     folder: Path, run: Run, name: str, data: bytes
 ) -> None:
     (folder / name).write_bytes(data)
-    code, out = run()
+    before = sorted(path.name for path in folder.iterdir())
+    code, out = run("--details")
     assert (code, SECRET in out, "Matched" in out) == (2, False, False)
     assert "average" not in out
+    assert sorted(path.name for path in folder.iterdir()) == before
 
 
 def test_a_refused_file_is_named(folder: Path, run: Run) -> None:
@@ -286,10 +303,191 @@ def test_rows_without_a_security_are_announced_and_change_no_count(
     assert "Matched              1        1\n" in out
 
 
+# Details
+
+
+def test_unplaced_rows_are_announced_and_listed(folder: Path, run: Run) -> None:
+    assert UNPLACED not in run("--details")[1]
+    assert listed(folder, "row without a security") == []
+    broken = changed(BUY, action="Security Transfer", symbol="")
+    (folder / "transactions.csv").write_bytes(transactions(SELL, broken, BUY[:-1]))
+    (folder / "transactions-2.csv").write_bytes(
+        transactions(changed(BUY, date="02/02/2026", **NO_SHARES, action="Reinvest Shares"))
+    )
+    assert UNPLACED in run()[1]
+    run("--details")
+    assert listed(folder, "row without a security") == [
+        ("", "Reinvest Shares", "transactions-2.csv", "2"),
+        ("", "Security Transfer", "transactions.csv", "3"),
+        ("", "", "transactions.csv", "4"),  # Too few cells, so none is sure to be the action
+    ]
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        *("Spin-off", "Stock Merger", "Mandatory Reorg Exc", "Reorganized Issue", "Cash In Lieu"),
+        *("Name Change", "Symbol Change", "Cusip Change", "Security Exchange", "Stock Dividend"),
+    ],
+)
+def test_rows_that_can_affect_another_ticker_are_listed_and_change_no_count(
+    folder: Path, run: Run, action: str
+) -> None:
+    before = run()
+    row = changed(BUY, date="03/03/2026", action=action, symbol="BIRX", price="", amount="")
+    (folder / "transactions.csv").write_bytes(transactions(SELL, row, BUY))
+    code, out = run("--details")
+    assert listed(folder, "may affect another ticker") == [
+        ("BIRX", action, "transactions.csv", "3")
+    ]
+    # Only the ticker that the row names is left out. ALDX still matches
+    assert (code, before[0]) == (0, 0)
+    assert "Matched              1        1\nExplained            0        0\n" in out
+    assert "Not compared         0        1\n" in out
+
+
+@pytest.mark.parametrize("cells", [{"price": "ten"}, {"date": "3/3/2026"}, {"quantity": "x"}])
+def test_an_unreadable_name_change_is_listed_too(
+    folder: Path, run: Run, cells: dict[str, str]
+) -> None:
+    row = changed(BUY, **{"action": "Name Change", "symbol": "BIRX"} | cells)
+    (folder / "transactions.csv").write_bytes(transactions(SELL, row, BUY))
+    run("--details")
+    assert listed(folder, "may affect another ticker") == [
+        ("BIRX", "Name Change", "transactions.csv", "3")
+    ]
+
+
+def test_details_name_the_file_but_the_output_does_not(folder: Path, run: Run) -> None:
+    (folder / "transactions.csv").rename(folder / "transactions-7.csv")
+    row = changed(BUY, date="02/02/2026", action="Mystery", symbol="BIRX")
+    (folder / "transactions-98765432.csv").write_bytes(transactions(row))
+    _, out = run("--details")
+    assert listed(folder, "left out") == [("BIRX", "Mystery", "transactions-98765432.csv", "2")]
+    assert "98765432" not in out  # It could be a date or an account number
+    (folder / "transactions-98765432.csv").write_bytes(b"")
+    assert "Transactions file 2: The file is empty." in run()[1]
+
+
+@pytest.mark.parametrize("action", ["Reinvest Shares", "Journal", "Assigned", "Mystery"])
+def test_other_rows_are_not_listed_as_reorganizations(folder: Path, run: Run, action: str) -> None:
+    row = changed(BUY, action=action, symbol="BIRX", price="", amount="")
+    (folder / "transactions.csv").write_bytes(transactions(SELL, row, BUY))
+    run("--details")
+    assert listed(folder, "may affect another ticker") == []
+
+
+def test_details_show_both_sides_and_every_reason(folder: Path, run: Run) -> None:
+    rows = [
+        SELL,
+        changed(BUY, symbol="BIRX", action="Reinvest Shares"),
+        changed(BUY, symbol="BIRX", action="Mystery"),
+        BUY,
+    ]
+    (folder / "transactions.csv").write_bytes(transactions(*rows))
+    (folder / "positions.csv").write_bytes(positions(["ALDX", "", "6", "$61.00", ""], TOTAL))
+    code, out = run("--details")
+    assert (code, out.endswith("Details written.\n")) == (1, True)
+    found = details(folder)
+    assert [row["ID"] for row in found] == ["D1", "D2", "D3", "D4"]
+    assert dict(found[0]) == {
+        **{"ID": "D1", "What": "holding", "Symbol": "ALDX", "Count": "unexplained"},
+        **{"Kind": "cost", "Our quantity": "6", "Schwab quantity": "6", "Our cost": "60.000000"},
+        **{"Schwab cost": "61.00", "Facts": "", "Action": "", "File": "positions.csv"},
+        "Line": "4",
+    }
+    assert found[1]["Kind"] == "left out: reinvested dividend; unknown action"
+    assert listed(folder, "left out") == [
+        ("BIRX", "Reinvest Shares", "transactions.csv", "3"),
+        ("BIRX", "Mystery", "transactions.csv", "4"),
+    ]
+
+
+def test_a_match_is_listed_only_with_a_fact(folder: Path, run: Run) -> None:
+    run("--details")
+    assert details(folder) == []
+    sold_too_many = changed(SELL, date="03/01/2026")
+    (folder / "transactions.csv").write_bytes(transactions(SELL, BUY, sold_too_many))
+    assert run("--details")[0] == 0
+    (row,) = details(folder)
+    assert (row["Count"], row["Facts"]) == ("matched", "sold more than the files bought")
+
+
+def test_details_are_private_and_never_follow_a_link(folder: Path, run: Run) -> None:
+    target = folder.parent / "elsewhere.csv"
+    target.write_text("keep")
+    (folder / "details.csv").symlink_to(target)
+    assert run("--details")[0] == 0
+    assert target.read_text() == "keep"
+    assert not (folder / "details.csv").is_symlink()
+    assert stat.S_IMODE((folder / "details.csv").stat().st_mode) == 0o600
+    assert sorted(path.name for path in folder.iterdir()) == [
+        *("details.csv", "positions.csv", "transactions.csv")
+    ]
+
+
+def test_its_own_file_is_no_reason_to_refuse_the_next_run(
+    folder: Path, run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run("--details")
+    first = (folder / "details.csv").read_bytes()
+    (folder / "positions.csv").write_bytes(positions(["ALDX", "", "7", "$60.00", ""], TOTAL))
+    assert run()[0] == 1
+    assert (folder / "details.csv").read_bytes() == first  # Only --details writes
+    assert run("--details")[0] == 1
+    assert [row["Kind"] for row in details(folder)] == ["quantity"]
+    assert program.main(["columns", str(folder)]) == 0
+    assert "details" not in capsys.readouterr().out
+
+
+def test_a_ticker_change_is_one_line_on_each_side(folder: Path, run: Run) -> None:
+    row = changed(BUY, date="03/03/2026", action="Name Change", symbol="00000EXA1")
+    (folder / "transactions.csv").write_bytes(transactions(SELL, row, BUY))
+    (folder / "positions.csv").write_bytes(positions(["BIRX", *HELD[1:]], TOTAL))
+    assert run("--details")[0] == 1
+    found = [(row["Symbol"], row["Kind"]) for row in details(folder) if row["What"] == "holding"]
+    assert ("ALDX", "only on our side") in found
+    assert ("BIRX", "only at Schwab") in found
+    number = ("00000EXA1", "Name Change", "transactions.csv", "3")
+    assert listed(folder, "may affect another ticker") == [number]
+    assert listed(folder, "row without a security") == [number]
+
+
+def test_a_failed_write_leaves_the_old_file_and_nothing_else(
+    folder: Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run("--details")
+    first = (folder / "details.csv").read_bytes()
+
+    def fail(*_: object) -> None:
+        raise PermissionError(SECRET)
+
+    monkeypatch.setattr("tools.schwab_check.details.os.replace", fail)
+    code, out = run("--details")
+    assert (code, SECRET in out, "Details written." in out) == (5, False, False)
+    assert (folder / "details.csv").read_bytes() == first
+    assert len(list(folder.iterdir())) == 3
+
+
+def test_a_folder_called_details_is_refused_without_a_leftover(folder: Path, run: Run) -> None:
+    (folder / "details.csv").mkdir()
+    code, out = run("--details")
+    assert (code, str(folder) in out) == (2, False)
+    assert len(list(folder.iterdir())) == 3
+
+
+def test_text_that_a_spreadsheet_would_run_is_quoted(folder: Path, run: Run) -> None:
+    row = changed(BUY, action="=1+1", symbol="BIRX")
+    (folder / "transactions.csv").write_bytes(transactions(SELL, row, BUY))
+    run("--details")
+    assert listed(folder, "left out")[0][1] == "'=1+1"
+
+
 # Privacy
 
 
-def test_nothing_from_the_files_is_shown(folder: Path, run: Run) -> None:
+@pytest.mark.parametrize("options", [(), ("--details",)])
+def test_nothing_from_the_files_is_shown(folder: Path, run: Run, options: tuple[str, ...]) -> None:
     rows = [
         changed(SELL, description=SECRET),
         changed(BUY, action=SECRET, description=SECRET),
@@ -302,7 +500,7 @@ def test_nothing_from_the_files_is_shown(folder: Path, run: Run) -> None:
     (folder / "transactions.csv").write_bytes(transactions(*rows))
     held = [["ALDX", SECRET, "7", "$61.00", SECRET], [SECRET] * 5, [SECRET, "", "1", "$1.00", ""]]
     (folder / "positions.csv").write_bytes(positions(*held, TOTAL, who=SECRET))
-    code, out = run()
+    code, out = run(*options)
     assert code == 1
     kinds_and_facts = ("left out", "cost", "quantity", "sold more", "corporate", "Spin", "only at")
     for private in (SECRET, "ALD", "BIRX", "CEDX", "61", "2026", str(folder), *kinds_and_facts):
@@ -315,14 +513,14 @@ def test_the_private_list_cannot_be_told_from_a_review_row(folder: Path, run: Ru
     (folder / "positions.csv").write_bytes(held)
     (folder / "transactions.csv").write_bytes(transactions(SELL, BUY, other))
     (folder / "average_cost.txt").write_text("BIRX")
-    listed_one = run()
+    listed_one = run("--details")
     (folder / "average_cost.txt").unlink()
     row = changed(other, action="Mystery")
     (folder / "transactions.csv").write_bytes(transactions(SELL, BUY, row, other))
-    assert run() == listed_one
+    assert run("--details") == listed_one
 
 
-@pytest.mark.parametrize("option", [SECRET, "--details", "-d"])
+@pytest.mark.parametrize("option", [SECRET, "--detail", "-d"])
 def test_an_unknown_option_is_not_repeated(run: Run, option: str) -> None:
     code, out = run(option)
     assert (code, SECRET in out) == (2, False)
