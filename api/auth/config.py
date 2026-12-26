@@ -33,7 +33,7 @@ class AuthSettings:
     providers: tuple[Provider, ...]
     require_mfa: bool
     public_url: str = ""
-    allowed_emails: frozenset[str] = field(default=frozenset(), repr=False)  # lower case
+    allowed_emails: frozenset[str] = field(default=frozenset(), repr=False)  # through fold_email
     redis_url: str = field(default="", repr=False)
 
     def fingerprint(self) -> str:
@@ -85,9 +85,15 @@ def _public_url(env: Mapping[str, str]) -> str:
     return url
 
 
+def fold_email(address: str) -> str:
+    """For comparing addresses. Lowers only A-Z: str.lower() also turns the Kelvin sign into k,
+    which is another person's address."""
+    return "".join(c.lower() if c.isascii() else c for c in address)
+
+
 def _allowed_emails(env: Mapping[str, str]) -> frozenset[str]:
     entries = [entry.strip() for entry in env.get("AUTH_ALLOWED_EMAILS", "").split(",")]
-    emails = frozenset(entry.lower() for entry in entries if entry)
+    emails = frozenset(fold_email(entry) for entry in entries if entry)
     if not emails:
         raise AuthConfigError("AUTH_ALLOWED_EMAILS is empty, so nobody could sign in")
     if not all(re.fullmatch(r"[^\s@;]+@[^\s@;]+", email) for email in emails):

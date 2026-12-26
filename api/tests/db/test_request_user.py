@@ -1,8 +1,6 @@
 """Each request runs in one transaction, scoped to its own user (#38, ADR-0009 rule 3)."""
 
 import asyncio
-import os
-from collections.abc import Iterator
 from contextlib import nullcontext, suppress
 from typing import Annotated
 from uuid import UUID
@@ -15,7 +13,6 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from api.db.request import TenantConnection, current_user_id
-from api.db.session import app_database
 from api.tests.identities import create_person, resolve
 
 pytestmark = pytest.mark.db
@@ -24,16 +21,6 @@ pytestmark = pytest.mark.db
 def user_from_header(x_test_user: Annotated[UUID, Header()]) -> UUID:
     """Test only: the app itself never takes the user from a header."""
     return x_test_user
-
-
-@pytest.fixture
-def database(monkeypatch: pytest.MonkeyPatch, app_engine: Engine) -> Iterator[Engine]:
-    """The app's own engine, pointed at the test database."""
-    monkeypatch.setenv("DATABASE_URL", os.environ["TEST_APP_DATABASE_URL"])
-    app_database.cache_clear()
-    yield app_database()
-    app_database().dispose()
-    app_database.cache_clear()
 
 
 @pytest.fixture

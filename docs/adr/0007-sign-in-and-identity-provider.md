@@ -97,3 +97,12 @@ Both deployments publish `/.well-known/oauth-protected-resource`, which names th
   - #34: adds the `amr` spike and the JWKS rotation test.
   - #38: its test-only user dependency is replaced by the real session.
 - New backlog items: a second self-service provider after Google (Should for v1), public self-service sign-up (Later), passkey step-up (Later, or Should for v1 if Google sends no `amr`), account linking across issuers (Later; more likely needed once several providers are offered, because the same person signing in through two providers gets two users), self-hosted Keycloak (Later).
+
+## Notes from building it (2026-12-26, #34)
+
+The maintainer decided the first two.
+
+- **A session ends after 1 hour without a request, and always after 12 hours.** Both are constants in `api/auth/session.py`.
+- **The email allowlist applies to every provider, Auth0 too.** The app refuses to start with a provider and an empty allowlist. A switch for deployments that restrict access by connection or Organization can come with the first one.
+- **Changed settings end every session.** Each session stores a keyed fingerprint of the providers, the allowlist, `AUTH_REQUIRE_MFA` and the client secrets. So someone removed from the allowlist is signed out when the API restarts.
+- **The `hd` rule for a Google Workspace domain isn't built yet.** Only whole addresses can be allowed.

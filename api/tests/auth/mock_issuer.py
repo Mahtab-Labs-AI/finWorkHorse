@@ -49,6 +49,7 @@ class MockIssuer:
         self.fetches: Counter[str] = Counter()
         self.codes: dict[str, dict[str, str]] = {}  # the authorization request behind each code
         self.responses: dict[str, bytes | Exception] = {}  # overrides by path
+        self.changes: dict[str, Any] = {}  # to the ID token that the code buys
         monkeypatch.setattr(urllib.request.OpenerDirector, "open", self._open)
 
     def _open(self, request: str | urllib.request.Request, *_: Any, **__: Any) -> io.BytesIO:
@@ -102,7 +103,7 @@ class MockIssuer:
             or not hmac.compare_digest(challenge, asked["code_challenge"])
         ):
             return self.oauth_error("invalid_grant")
-        token = self.token(nonce=asked["nonce"])
+        token = self.token(**{"nonce": asked["nonce"], **self.changes})
         return json.dumps({"id_token": token, "access_token": "provider-access-token"}).encode()
 
     def oauth_error(self, error: str, status: int = 400) -> HTTPError:
