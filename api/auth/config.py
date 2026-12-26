@@ -1,18 +1,24 @@
 """Sign-in settings from the environment, checked when the app starts (ADR-0007).
 
 AUTH_PROVIDERS lists provider names. Each NAME needs AUTH_NAME_ISSUER, AUTH_NAME_CLIENT_ID and
-AUTH_NAME_CLIENT_SECRET. With any provider, AUTH_PUBLIC_URL (the address people open the app at)
-and AUTH_ALLOWED_EMAILS (who may sign in) are required too. AUTH_NAME_MFA_CAPABLE and
+AUTH_NAME_CLIENT_SECRET. With any provider, AUTH_PUBLIC_URL (the address people open the app at),
+AUTH_ALLOWED_EMAILS (who may sign in) and REDIS_URL are required too. AUTH_NAME_MFA_CAPABLE and
 AUTH_REQUIRE_MFA default to false.
 """
 
+import hmac
+import json
 import os
 import re
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from hashlib import sha256
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI
+
+from api.auth.session import SessionStore
 
 
 class AuthConfigError(Exception):
@@ -34,6 +40,15 @@ class AuthSettings:
     require_mfa: bool
     public_url: str = ""
     allowed_emails: frozenset[str] = field(default=frozenset(), repr=False)  # lower case
+    redis_url: str = field(default="", repr=False)
+
+    def fingerprint(self) -> str:
+        """Changes with the sign-in rules or a client secret, which ends every session."""
+        providers = sorted([p.name, p.issuer, p.client_id] for p in self.providers)
+        rules = [providers, sorted(self.allowed_emails), self.require_mfa]
+        # Keyed, because sessions store it: a copy of Redis can't confirm a guessed address.
+        key = json.dumps(sorted(p.client_secret for p in self.providers))
+        return hmac.new(key.encode(), json.dumps(rules).encode(), sha256).hexdigest()
 
 
 def _flag(env: Mapping[str, str], name: str) -> bool:
@@ -86,6 +101,31 @@ def _allowed_emails(env: Mapping[str, str]) -> frozenset[str]:
     return emails
 
 
+def _redis_url(env: Mapping[str, str]) -> str:
+    # Checked in full: redis-py would quote part of a password it can't parse, or quietly use
+    # localhost or database 0.
+    url = env.get("REDIS_URL", "")
+    try:
+        url.encode()  # fails for a password that isn't UTF-8, which redis-py can't send
+        parts = urlsplit(url)
+        valid = (
+            url.startswith(("redis://", "rediss://"))  # redis-py wants lower case too
+            and bool((parts.hostname or "").encode("idna"))
+            and "%" not in (parts.hostname or "")  # redis-py would decode it after this check
+            and parts.port != 0
+            and re.fullmatch(r"(/[0-9]{0,9})?", parts.path) is not None
+            and not (parts.query or parts.fragment or re.search(r"\s", url))
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise AuthConfigError(
+            "REDIS_URL must be redis://host:port/number, or rediss://. Percent-encode special"
+            " characters in its password"
+        )
+    return url
+
+
 def load_settings(env: Mapping[str, str]) -> AuthSettings:
     names = [name.strip() for name in env.get("AUTH_PROVIDERS", "").split(",") if name.strip()]
     if len(set(names)) != len(names):
@@ -94,7 +134,9 @@ def load_settings(env: Mapping[str, str]) -> AuthSettings:
     require_mfa = _flag(env, "AUTH_REQUIRE_MFA")
     if not providers:
         return AuthSettings(providers, require_mfa)
-    settings = AuthSettings(providers, require_mfa, _public_url(env), _allowed_emails(env))
+    settings = AuthSettings(
+        providers, require_mfa, _public_url(env), _allowed_emails(env), _redis_url(env)
+    )
     incapable = [provider.name for provider in settings.providers if not provider.mfa_capable]
     if settings.require_mfa and incapable:
         raise AuthConfigError(
@@ -105,5 +147,15 @@ def load_settings(env: Mapping[str, str]) -> AuthSettings:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    app.state.auth = load_settings(os.environ)
-    yield
+    settings = app.state.auth = load_settings(os.environ)
+    sessions = (
+        SessionStore.connect(settings.redis_url, settings.fingerprint())
+        if settings.providers
+        else None
+    )
+    app.state.sessions = sessions
+    try:
+        yield
+    finally:
+        if sessions:
+            sessions.close()

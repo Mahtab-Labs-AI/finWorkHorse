@@ -1,0 +1,134 @@
+"""Sign-in sessions in Redis (ADR-0007 decision 2)."""
+
+import json
+import logging
+import secrets
+import socket
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field
+from decimal import Decimal
+from hashlib import sha256
+from typing import Any, Self
+from uuid import UUID
+
+from fastapi import HTTPException
+from redis import Redis, RedisError
+
+logger = logging.getLogger(__name__)
+
+IDLE_SECONDS = 3600
+MAX_SECONDS = 12 * 3600
+REDIS_TIMEOUT_SECONDS = 2
+# Keeps a firewall from dropping an idle connection, which the next request would wait on.
+KEEPALIVE = (
+    {socket.TCP_KEEPIDLE: 60, socket.TCP_KEEPINTVL: 10, socket.TCP_KEEPCNT: 3}
+    if sys.platform == "linux"
+    else {}
+)
+
+
+@dataclass(frozen=True)
+class Session:
+    user_id: UUID
+    provider: str
+    amr: tuple[str, ...]
+    auth_time: int | None
+    csrf_token: str = field(repr=False)
+    started_at: int
+    settings: str  # AuthSettings.fingerprint() at sign-in
+
+
+@contextmanager
+def _redis_errors() -> Iterator[None]:
+    """Redis down is an outage: neither a crash nor a sign-out."""
+    try:
+        yield
+    except RedisError as error:
+        # A fixed hint, never the server's own text, which can quote a command and its values.
+        wrong_database = "DB index is out of range" in str(error)
+        hint = ": REDIS_URL names a database this server doesn't have" if wrong_database else ""
+        logger.error("Session store: %s%s", type(error).__name__, hint)
+        raise HTTPException(
+            status_code=503, detail="Sign-in is unavailable", headers={"Retry-After": "5"}
+        ) from None
+
+
+def _key(cookie: str) -> str:
+    # Hashed, so a copy of Redis holds nothing that a browser could send.
+    return f"session:{sha256(cookie.encode(errors='surrogatepass')).hexdigest()}"
+
+
+class SessionStore:
+    def __init__(self, redis: Redis, settings: str) -> None:
+        self._redis: Any = redis  # redis-py types every answer as possibly awaitable
+        self._settings = settings
+
+    @classmethod
+    def connect(cls, url: str, settings: str) -> Self:
+        """Connects on first use, so the app starts without Redis."""
+        timeout = REDIS_TIMEOUT_SECONDS
+        # Off by default in redis-py 5: any host's valid certificate would do.
+        tls: dict[str, Any] = {"ssl_check_hostname": True} if url.startswith("rediss://") else {}
+        return cls(
+            Redis.from_url(
+                url,
+                socket_connect_timeout=timeout,
+                socket_timeout=timeout,
+                socket_keepalive=True,
+                socket_keepalive_options=KEEPALIVE,
+                **tls,
+            ),
+            settings,
+        )
+
+    def close(self) -> None:
+        self._redis.close()
+
+    def create(
+        self, user_id: UUID, provider: str, amr: tuple[str, ...], auth_time: int | None
+    ) -> str:
+        """Start a session. Returns the cookie value, which is always new."""
+        cookie = secrets.token_urlsafe(32)
+        session = Session(
+            user_id,
+            provider,
+            amr,
+            auth_time,
+            csrf_token=secrets.token_urlsafe(32),
+            started_at=int(time.time()),
+            settings=self._settings,
+        )
+        with _redis_errors():
+            self._redis.set(_key(cookie), json.dumps(asdict(session), default=str), ex=IDLE_SECONDS)
+        return cookie
+
+    def read(self, cookie: str) -> Session | None:
+        """The session, now good for another hour, or None when it has ended."""
+        key = _key(cookie)
+        with _redis_errors():
+            stored = self._redis.get(key)
+            if stored is None:
+                return None
+            try:
+                data = json.loads(stored, parse_float=Decimal)
+                session = Session(
+                    **{**data, "user_id": UUID(data["user_id"]), "amr": tuple(data["amr"])}
+                )
+                left = session.started_at + MAX_SECONDS - int(time.time())
+            except (AttributeError, KeyError, TypeError, ValueError):
+                # Stored by a version of the app with other fields: sign in again, don't crash.
+                return None
+            # Changed settings end it too: this person may no longer be allowed in. Not deleted,
+            # because during a deploy it can belong to a newer server. It expires by itself.
+            if left <= 0 or session.settings != self._settings:
+                return None
+            # Does nothing if a sign-out deleted the key meanwhile, so that is never undone.
+            self._redis.expire(key, min(IDLE_SECONDS, left))
+        return session
+
+    def delete(self, cookie: str) -> None:
+        with _redis_errors():
+            self._redis.delete(_key(cookie))

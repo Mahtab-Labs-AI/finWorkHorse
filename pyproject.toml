@@ -84,6 +84,7 @@ allowed_imports = [
 
 [dependency-groups]
 dev = [
+    "fakeredis>=2.42.0",
     "httpx2>=2.16.2",
     "hypothesis>=6.179.0",
     "import-linter>=2.18",
