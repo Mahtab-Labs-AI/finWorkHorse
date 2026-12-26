@@ -7,9 +7,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 
 from analytics.money import install_context
-from api.auth.config import lifespan as auth_lifespan
 from api.auth.routes import router as auth_router
 from api.auth.session import current_session
+from api.auth.startup import lifespan as auth_lifespan
 from api.schemas.activity import LotPage, PageFilters, TransactionPage
 from api.schemas.common import NotImplementedYet, PortfolioFilters, refuse_repeated_filters
 from api.schemas.holdings import AllocationFilters, AllocationHistory, HoldingsTree

@@ -8,3 +8,7 @@ class SessionInfo(BaseModel):
     amr: list[str] = Field(description="Authentication methods, if the provider reported any.")
     mfa_reported: bool = Field(description="False also when the provider doesn't say.")
     csrf_token: str = Field(description="Send as X-CSRF-Token with every POST, PUT, PATCH, DELETE.")
+
+
+class ProviderList(BaseModel):
+    providers: list[str] = Field(description="Names for `/api/v1/auth/{provider}/sign-in`.")

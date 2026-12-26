@@ -1,9 +1,23 @@
 """The sign-in endpoints. Each names its own check, because some must work while signed out."""
 
-from fastapi import APIRouter, Request, Response
+import logging
+from dataclasses import asdict
+from typing import Any
 
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
+
+from api.auth.discovery import ProviderUnavailable
+from api.auth.provider import ProviderClient, SignInSecrets
 from api.auth.session import COOKIE, CurrentSession
-from api.schemas.session import SessionInfo
+from api.schemas.session import ProviderList, SessionInfo
+
+logger = logging.getLogger(__name__)
+
+# Ties a callback to the browser that started the sign-in.
+SIGN_IN_COOKIE = "__Host-fwh_sign_in"
+SIGN_IN_SECONDS = 600
+COOKIE_FLAGS: dict[str, Any] = {"path": "/", "secure": True, "httponly": True, "samesite": "lax"}
 
 router = APIRouter(prefix="/api/v1/auth")
 
@@ -24,4 +38,45 @@ def session_info(session: CurrentSession, response: Response) -> SessionInfo:
 def sign_out(_session: CurrentSession, request: Request, response: Response) -> None:
     """End this browser's session at once. The provider's own session is left alone."""
     request.app.state.sessions.delete(request.cookies[COOKIE])
-    response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+    response.delete_cookie(COOKIE, **COOKIE_FLAGS)
+
+
+@router.get("/providers")
+def providers(request: Request) -> ProviderList:
+    """The configured sign-in providers. Empty when nobody can sign in."""
+    return ProviderList(providers=list(getattr(request.app.state, "providers", {})))
+
+
+@router.get("/{provider}/sign-in", include_in_schema=False)
+def start_sign_in(provider: str, request: Request) -> Response:
+    """Send the browser to the provider, which sends it back to the callback (#234)."""
+    client = _client(request, provider)
+    secrets = SignInSecrets.new()
+    try:
+        response = _redirect(client.authorization_url(secrets))
+        pending = request.app.state.sessions.remember(
+            {"provider": provider, **asdict(secrets)}, SIGN_IN_SECONDS
+        )
+    except (ProviderUnavailable, HTTPException):
+        return _failed(request, provider, "unavailable")
+    response.set_cookie(SIGN_IN_COOKIE, pending, max_age=SIGN_IN_SECONDS, **COOKIE_FLAGS)
+    return response
+
+
+def _client(request: Request, provider: str) -> ProviderClient:
+    client: ProviderClient | None = getattr(request.app.state, "providers", {}).get(provider)
+    if client is None:
+        raise HTTPException(status_code=404, detail="No such sign-in provider")
+    return client
+
+
+def _failed(request: Request, provider: str, code: str) -> Response:
+    logger.warning("Sign-in failed: provider=%s reason=%s", provider, code)
+    response = _redirect(f"{request.app.state.auth.public_url}/sign-in?error={code}")
+    response.delete_cookie(SIGN_IN_COOKIE, **COOKIE_FLAGS)
+    return response
+
+
+def _redirect(url: str) -> Response:
+    headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    return RedirectResponse(url, status_code=303, headers=headers)
