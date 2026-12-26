@@ -18,6 +18,8 @@ LONGEST_LINE = 10_000
 _UNSURE = 1_000
 # How uvicorn's access line ends, with or without colours
 _REQUEST_END = r"(?m: HTTP/\d\.\d\S{0,9} \S{0,9}\d{3} [\w' \x1b\[-]{0,40}$)"
+# What a hidden value never takes with it: how the request ended, and the note about a cut
+_STOP = rf"(?:{_REQUEST_END}| \[\d{{1,9}} characters cut\])"
 _SECRET_NAME = re.compile(r".*(SECRET|PASSWORD|TOKEN|KEYS?)")
 # A password such as "postgres" would hide that word in every harmless line.
 _COMMON = re.compile(r".{0,7}|[a-z]{0,15}")
@@ -41,7 +43,7 @@ _SHAPES = [
             rf"\1\2: {HIDDEN}",
         ),
         # The same inside a repr. A visitor may write it in an address: keep how the request ended.
-        (rf"(?m)(\\n(?:DETAIL|CONTEXT):)[^\n]*?(?={_REQUEST_END}|$)", rf"\1 {HIDDEN}"),
+        (rf"(?m)(\\n(?:DETAIL|CONTEXT):)[^\n]*?(?={_STOP}|$)", rf"\1 {HIDDEN}"),
         (r"(://[^\s/:@]{0,256}:)[^\s/]{1,500}@", rf"\1{HIDDEN}@"),  # A password in a URL
         (r"(?i)(bearer(?: |%20|\+))[\w.~+/=%-]{16,}", rf"\1{HIDDEN}"),
         # An "Authorization: Basic" value has a capital or digit after its first character, so that
@@ -66,18 +68,28 @@ _SHAPES = [
         ),
     )
 ]
+
+
+def _spelled(*names: str) -> str:
+    """The names, also as st%61te: a browser may write them so in an address."""
+    either = ("".join(f"(?:{c}|%{ord(c):x}|%{ord(c.upper()):x})" for c in name) for name in names)
+    return f"(?:{'|'.join(either)})"
+
+
 # Fields are found by the secret's name, not by reading each field from the start, so that one
 # inside another field's value is found too. "code", "state" and "nonce" are also ordinary words.
-_NAMED = r"(?:secret|password|token|key|verifier)"
-_WORDS = _START + r"(?:code|state|nonce)"
+_NAMED = _spelled("secret", "password", "token", "key", "verifier")
+_WORDS = _START + _spelled("code", "state", "nonce")
 _VALUE = r"[^&#\s\"]*"
+_IN_QUOTES = rf"(?!(?P=quote)|{_STOP})"
 _FIELDS = [
     re.compile(f"(?i)(?P<field>{field})(?P<value>{value})(?P<end>{end})")
     for field, value, end in (
-        # In JSON, or in Python's dict or dataclass, up to the same quote
+        # In JSON, or in Python's dict or dataclass: up to the same quote, or to the line's end
         (
-            rf"(?:{_NAMED}|{_WORDS})(?:\\{{0,4}}[\"']\s?:\s?|=)b?(?P<quote>\\{{0,4}}[\"'])",
-            rf"(?s:(?!(?P=quote)|{_REQUEST_END})(?:\\.|.))*",
+            rf"(?:secret|password|token|key|verifier|state|nonce|{_START}code)"
+            r"(?:\\{0,4}[\"']\s?:\s?|=)b?(?P<quote>\\{0,4}[\"'])",
+            rf"(?s:{_IN_QUOTES}(?:\\.|.))*+(?=(?P=quote))|(?:{_IN_QUOTES}(?:\\.|[^\n]))*",
             "",
         ),
         # In an address or a form
@@ -89,10 +101,6 @@ _FIELDS = [
     )
 ]
 _ALREADY_HIDDEN = re.compile(rf"b?[\\\"']*{re.escape(HIDDEN)}[\\\"',;)}}]*")
-# A name may be written as st%61te in an address too.
-_ENCODED_FIELD = re.compile(
-    rf"(?P<field>(?<![\w%.-])(?P<name>[\w.-]{{0,30}}%[\w%.-]{{1,60}})=){_VALUE}"
-)
 _FIELD_NAME = re.compile(r"(?i)code|state|nonce|.*(?:secret|password|token|key|verifier)")
 
 
@@ -135,7 +143,6 @@ class Redactor:
         text = self._known.sub(HIDDEN, text)
         for field in _FIELDS:
             text = field.sub(_hide_field, text)
-        text = _ENCODED_FIELD.sub(_hide_encoded_field, text)
         for pattern, shown in _SHAPES:
             text = pattern.sub(shown, text)
         return text
@@ -145,10 +152,13 @@ class Redactor:
             return line
         # Redacted before the unsure part goes, so no secret is left without what identifies it. The
         # "&" ends a form field that goes on after the cut.
-        start = self.redact(line[:LONGEST_LINE] + "&")[:-_UNSURE]
+        start = self.redact(line[:LONGEST_LINE] + "&").removesuffix("&")
+        # What was hidden is sure, so a long secret doesn't take the start of the line with it.
+        hidden = start.rfind(HIDDEN)
+        sure = max(len(start) - _UNSURE, hidden + len(HIDDEN) if hidden >= 0 else 0)
         end = re.compile(_REQUEST_END).search(line, len(line) - 100)
-        cut = len(line) - LONGEST_LINE + _UNSURE
-        return f"{start} [{cut} characters cut]{end[0] if end else ''}"
+        cut = len(line) - LONGEST_LINE + len(start) - sure
+        return f"{start[:sure]} [{cut} characters cut]{end[0] if end else ''}"
 
 
 def _passwords(url: str) -> set[str]:
@@ -180,18 +190,10 @@ def _characters(secret: str) -> Iterator[str]:
 
 
 def _hide_field(match: re.Match[str]) -> str:
-    value, end = match["value"], match["end"]
-    if (match.re is _FIELDS[3] and not end) or _ALREADY_HIDDEN.fullmatch(value):
+    unsure = match.re is _FIELDS[3] and not match["end"]
+    if unsure or _ALREADY_HIDDEN.fullmatch(match["value"]):
         return match[0]
-    if match.re is not _FIELDS[0]:
-        # The end of a sentence, a quote or a bracket around the field
-        end = value[len(value.rstrip(",;)]}'")) :] + end
-    return f"{match['field']}{HIDDEN}{end}"
-
-
-def _hide_encoded_field(match: re.Match[str]) -> str:
-    hidden = _FIELD_NAME.fullmatch(unquote(match["name"]))
-    return f"{match['field']}{HIDDEN}" if hidden else match[0]
+    return f"{match['field']}{HIDDEN}{match['end']}"
 
 
 class RedactingFormatter(logging.Formatter):

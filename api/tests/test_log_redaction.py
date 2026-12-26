@@ -88,7 +88,7 @@ def test_redaction_starts_before_the_settings_are_read() -> None:
         ("Authorization: Bearer made-up-access-token", "Authorization: Bearer [redacted]"),
         ("authorization: Basic dXNlcjpwYXNz", "authorization: Basic [redacted]"),
         ("a=basic%20dXNlcjpwYXNz", "a=basic%20[redacted]"),
-        (f"token={TOKEN}, next", "token=[redacted], next"),
+        (f"token={TOKEN}, next", "token=[redacted] next"),
         (f"next=%2Fcb%3Fid_token%3D{TOKEN}", "next=%2Fcb%3Fid_token%3D[redacted]"),
         (rf"'first\n{TOKEN}'", r"'first\n[redacted]'"),
         ("a=Bearer%20made-up-access-token", "a=Bearer%20[redacted]"),
@@ -102,9 +102,9 @@ def test_redaction_starts_before_the_settings_are_read() -> None:
         ("a=1&code=x", "a=1&code=[redacted]"),
         ("code=x&state=y", "code=[redacted]&state=[redacted]"),
         ("body 'code=it's&a=1'", "body 'code=[redacted]&a=1'"),
-        ("a='/b?code=x'", "a='/b?code=[redacted]'"),
+        ("a='/b?code=x'", "a='/b?code=[redacted]"),
         (f"a='{EMAIL}' b=({TOKEN})", "a='[redacted]' b=([redacted])"),
-        ("body='code=x&state=y'", "body='code=[redacted]&state=[redacted]'"),
+        ("body='code=x&state=y'", "body='code=[redacted]&state=[redacted]"),
         ("code='a=x&b=1", "code='[redacted]"),
         ("password='p&ss' a=1&b=2", "password='[redacted]' a=1&b=2"),
         ("/cb#access_token=x&a=1", "/cb#access_token=[redacted]&a=1"),
@@ -121,6 +121,14 @@ def test_redaction_starts_before_the_settings_are_read() -> None:
         ("/a?next=/cb?code=x&state=y", "/a?next=/cb?code=[redacted]&state=[redacted]"),
         ("body=code=x&state=y", "body=code=[redacted]&state=[redacted]"),
         ("/a?b=/c?c%6Fde=x&a=1", "/a?b=/c?c%6Fde=[redacted]&a=1"),
+        ("/a?b%20=/c?c%6Fde=x&z=1", "/a?b%20=/c?c%6Fde=[redacted]&z=1"),
+        (
+            "oauth_state='abc' {'login_nonce': 'abc'}",
+            "oauth_state='[redacted]' {'login_nonce': '[redacted]'}",
+        ),
+        ("key='abc\nValueError: reason", "key='[redacted]\nValueError: reason"),
+        ("key='abc\ndef' and more", "key='[redacted]' and more"),
+        ("password=hunter2)}'", "password=[redacted]"),
         ("c%6Fde=x&a=1", "c%6Fde=[redacted]&a=1"),
         ("a=1&password='p&ss'&b=2", "a=1&password='[redacted]'&b=2"),
         ("client_secret=abc", "client_secret=[redacted]"),
@@ -242,6 +250,10 @@ LONG = LONGEST_LINE + 5000
         # How the request ended stays
         (f'"GET /{"x" * (LONG - 20)} HTTP/1.1" 200 OK', ' HTTP/1.1" 200 OK'),
         ("x" * LONG + "\nValueError: the reason", "\nValueError: the reason"),
+        (
+            "y" * (LONGEST_LINE - 1010) + ' {"token": "abc"} ' + "z " * 4000 + '\nError: "why"',
+            '\nError: "why"',
+        ),
     ],
 )
 def test_a_long_line_is_cut(text: str, end: str) -> None:
@@ -249,6 +261,14 @@ def test_a_long_line_is_cut(text: str, end: str) -> None:
     assert len(shown) < LONGEST_LINE
     assert shown.endswith(end)
     assert re.search(r" \[\d+ characters cut\]", shown)
+
+
+@pytest.mark.parametrize("field", ["?code=", "?token='", "?a=\\nDETAIL:"])
+def test_a_visitor_cannot_hide_who_they_are(field: str) -> None:
+    line = f'INFO: 1.2.3.4:55 - "GET /admin{field}{"x" * 20_000} HTTP/1.1" 200 OK'
+    shown = hide(line)
+    assert shown.startswith(f'INFO: 1.2.3.4:55 - "GET /admin{field}')
+    assert re.search(r'\[redacted\] \[\d+ characters cut\] HTTP/1.1" 200 OK$', shown)
 
 
 @pytest.mark.parametrize("secret", [SECRET, TOKEN, EMAIL, "code-1"])
