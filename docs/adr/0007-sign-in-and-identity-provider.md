@@ -109,10 +109,10 @@ The maintainer decided the first two.
 
 **Google's `amr`, checked on 2026-12-26 (#34).** Google sends no `amr` to an app whose publishing status is "Testing". What it sends to a published and verified app is still unknown.
 
-- **What was tried.** One sign-in with the real Google, with scope `openid email` and `claims={"id_token":{"amr":{"essential":true},"auth_time":{"essential":true}}}`. The ID token had neither `amr` nor `auth_time`. Whether the person used a second step or a passkey wasn't recorded.
+- **What was tried.** A sign-in with the real Google, with scope `openid email` and `claims={"id_token":{"amr":{"essential":true},"auth_time":{"essential":true}}}`. The ID token had neither `amr` nor `auth_time`. Whether the person used a second step or a passkey wasn't recorded.
 - **Why.** Google requires the app to be published and verified, with the security bundle features turned on, and says `amr` may be missing even then ([security bundle](https://developers.google.com/identity/siwg/security-bundle)). For our app in Testing, both settings were listed but greyed out.
 - **What follows, as decided under "MFA".**
   - Google stays not MFA-capable (`AUTH_GOOGLE_MFA_CAPABLE=false`), so the app refuses to start with `AUTH_REQUIRE_MFA=true` and Google enabled.
-  - The app shows the "turn on 2-Step Verification" banner. It isn't built yet and belongs to the web part of sign-in (#35).
+  - The app will show the "turn on 2-Step Verification" banner. It isn't built yet and belongs to the web part of sign-in (#35).
   - The passkey step-up moves from Later to Should for v1.
 - **Repeat the check** if the app is ever published and verified, with a second step and with a passkey.
