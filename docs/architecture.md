@@ -253,7 +253,7 @@ The API keeps each session in Redis, and the browser holds only a random ID in a
 
 - **Signing in.** `/auth/{provider}/sign-in` keeps a one-time `state`, nonce and PKCE verifier in Redis for 10 minutes, under a cookie of its own, and redirects to the provider. The callback refuses an answer that this browser didn't ask for before it sends anything to the provider. Then it exchanges the code, checks the ID token and the allowlist, and only then calls `auth_resolve_user`. The new session replaces the browser's old one in one Redis transaction.
 - **After signing in** the browser always goes to the start page, so there is no return address that could lead to another site.
-- **A failed sign-in** goes to `/sign-in?error=` with `try_again`, `cancelled`, `not_allowed`, `mfa_required` or `unavailable`, and never with the provider's text. A session that was there stays. The page itself is #35.
+- **A failed sign-in** goes to `/sign-in?error=` with `try_again`, `cancelled`, `not_allowed`, `mfa_required` or `unavailable`, and never with the provider's text. A session that was there stays, unless the new one had already started when its answer was lost. The page itself is #35.
 - **Logs** hold no code, `state`, token, email or subject. The API cuts the query string from uvicorn's access log for `/api/v1/auth/`; a proxy in front of it must do the same.
 
 - **Expiry.** A session ends after 1 hour without a request, and always after 12 hours. Signing out ends it at once. It also ends when the API restarts with other providers, another allowlist, another `AUTH_REQUIRE_MFA` or another client secret.

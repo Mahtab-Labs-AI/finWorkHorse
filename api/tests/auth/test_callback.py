@@ -15,7 +15,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 
 from api.auth import routes
-from api.auth.config import load_settings
 from api.auth.discovery import ProviderUnavailable
 from api.auth.id_token import VerifiedIdentity
 from api.auth.routes import SIGN_IN_COOKIE
@@ -24,7 +23,6 @@ from api.db import request
 from api.main import app
 from api.tests.auth.browser import Browser
 from api.tests.auth.mock_issuer import CLIENT_SECRET, EMAIL, GOOGLE, KEYS, PUBLIC_URL, MockIssuer
-from api.tests.auth.test_startup import VALID
 from api.tests.conftest import USER_ID
 
 SESSION = "/api/v1/auth/session"
@@ -62,25 +60,20 @@ def failure(response: Any) -> str:
     return str(code)
 
 
-def test_an_invited_person_signs_in(browser: Browser, resolved: list[VerifiedIdentity]) -> None:
+def test_an_invited_person_signs_in(
+    browser: Browser, redis: Any, resolved: list[VerifiedIdentity]
+) -> None:
+    browser.issuer.changes = {"auth_time": 1_800_000_000}
     response = browser.sign_in()
 
     assert (response.status_code, response.headers["Location"]) == (303, f"{PUBLIC_URL}/")
     [identity] = resolved
     assert (identity.issuer, identity.email) == (browser.issuer.issuer, EMAIL)
-    session = browser.client.get(SESSION)
-    assert session.status_code == 200
-    assert session.json()["amr"] == browser.issuer.shape["amr"]
-    assert session.json()["provider"] == browser.name
-
-
-def test_the_session_keeps_amr_and_auth_time(browser: Browser, redis: Any) -> None:
-    browser.issuer.changes = {"auth_time": 1_800_000_000}
-    browser.sign_in()
-
-    stored = json.loads(redis.get(redis.keys("session:*")[0]))
+    [key] = redis.keys()
+    stored = json.loads(redis.get(key))
+    assert (stored["user_id"], stored["provider"]) == (str(USER_ID), browser.name)
     assert (stored["amr"], stored["auth_time"]) == (browser.issuer.shape["amr"], 1_800_000_000)
-    assert stored["user_id"] == str(USER_ID)
+    assert browser.client.get(SESSION).status_code == 200
 
 
 def test_the_cookies_and_what_the_browser_gets(browser: Browser) -> None:
@@ -142,16 +135,31 @@ def test_a_refused_person_never_reaches_the_resolver(
     assert redis.keys() == []
 
 
-def test_the_allowlist_ignores_case_but_not_look_alikes(
-    issuer: MockIssuer, redis: Any, monkeypatch: pytest.MonkeyPatch, resolved: list[Any]
-) -> None:
-    allowed = load_settings({**VALID, "AUTH_ALLOWED_EMAILS": "KIM@example.COM"}).allowed_emails
-    browser = Browser(issuer, redis, monkeypatch, allowed=allowed)
-    issuer.changes = {"email": "Kim@Example.com"}
-    assert browser.sign_in().headers["Location"] == f"{PUBLIC_URL}/"
+KELVIN = "\u212a"  # the Kelvin sign, whose lower case is an ordinary k
 
-    issuer.changes = {"email": "\u212aim@example.com"}  # the Kelvin sign, whose lower case is k
-    assert failure(browser.sign_in()) == "not_allowed"
+
+@pytest.mark.parametrize(
+    ("allowed", "email", "location"),
+    [
+        ("KIM@example.COM", "Kim@Example.com", "/"),
+        ("ÉMILE@example.com", "ÉMILE@example.com", "/"),
+        ("kim@example.com", f"{KELVIN}im@example.com", "/sign-in?error=not_allowed"),
+        (f"{KELVIN}im@example.com", "kim@example.com", "/sign-in?error=not_allowed"),
+    ],
+)
+def test_the_allowlist_ignores_case_but_not_look_alikes(
+    issuer: MockIssuer,
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    resolved: list[VerifiedIdentity],
+    allowed: str,
+    email: str,
+    location: str,
+) -> None:
+    browser = Browser(issuer, redis, monkeypatch, allowed=allowed)
+    issuer.changes = {"email": email}
+
+    assert browser.sign_in().headers["Location"] == PUBLIC_URL + location
 
 
 def test_googles_bare_issuer_is_resolved_in_one_spelling(
@@ -166,19 +174,23 @@ def test_googles_bare_issuer_is_resolved_in_one_spelling(
 
 
 def test_a_callback_we_did_not_start_is_refused_before_the_exchange(browser: Browser) -> None:
-    good = browser.approve()
-    for state in (None, "", "another"):
-        answer = {"code": good["code"]} | ({} if state is None else {"state": state})
-        assert failure(browser.callback(answer)) == "try_again"
-        good = browser.approve()
-    assert failure(browser.callback(good, provider="another")) == "try_again"
-
     good, first = browser.approve(), browser.client
+    for wrong in ({"state": ""}, {"state": "another"}):
+        assert failure(browser.callback(good | wrong)) == "try_again"
+    assert failure(browser.callback(good, provider="another")) == "try_again"
     browser.client = browser.another_browser()
     assert failure(browser.callback(good)) == "try_again"
-    browser.client = first
+
     assert browser.issuer.fetches["/token"] == 0
+    browser.client = first  # whose sign-in none of those used up
     assert browser.callback(good).headers["Location"] == f"{PUBLIC_URL}/"
+
+
+def test_the_newer_of_two_tabs_can_finish(browser: Browser) -> None:
+    older, newer = browser.approve(), browser.approve()
+
+    assert failure(browser.callback(older)) == "try_again"
+    assert browser.callback(newer).headers["Location"] == f"{PUBLIC_URL}/"
 
 
 def test_a_callback_works_once(browser: Browser) -> None:
@@ -307,9 +319,10 @@ def test_a_silent_provider_blocks_neither_callbacks_nor_other_routes(
         raise ProviderUnavailable
 
     def callback(http: httpx2.AsyncClient) -> Any:
-        entry = {"provider": browser.name, "state": "s", "nonce": "n", "verifier": "v"}
-        cookie = {"Cookie": f"{SIGN_IN_COOKIE}={app.state.sessions.remember(entry, 60)}"}
-        return http.get(f"/api/v1/auth/{browser.name}/callback?code=c&state=s", headers=cookie)
+        entry = {"state": "s", "nonce": "n", "verifier": "v"}
+        cookie = app.state.sessions.remember(f"{browser.name}:s", entry, 60)
+        headers = {"Cookie": f"{SIGN_IN_COOKIE}={cookie}"}
+        return http.get(f"/api/v1/auth/{browser.name}/callback?code=c&state=s", headers=headers)
 
     async def burst() -> None:
         transport = httpx2.ASGITransport(app=app)

@@ -36,10 +36,18 @@ def browser(issuer: MockIssuer, redis: Any, monkeypatch: pytest.MonkeyPatch) -> 
 def failure(response: Any) -> str:
     """The error code of a sign-in that didn't start, which must leave nothing to finish."""
     assert response.status_code == 303
-    assert "Max-Age=0" in response.headers["Set-Cookie"]
+    assert "Set-Cookie" not in response.headers
     page, _, code = response.headers["Location"].partition("?error=")
     assert page == f"{PUBLIC_URL}/sign-in"
     return str(code)
+
+
+def take(browser: Browser, response: Any) -> dict[str, str]:
+    """The one-time entry behind a start."""
+    [state] = parse_qs(urlsplit(response.headers["Location"]).query)["state"]
+    cookie = browser.client.cookies[SIGN_IN_COOKIE]
+    entry: dict[str, str] = app.state.sessions.take(cookie, f"{browser.name}:{state}")
+    return entry
 
 
 def test_the_browser_goes_to_the_provider(browser: Browser) -> None:
@@ -49,9 +57,8 @@ def test_the_browser_goes_to_the_provider(browser: Browser) -> None:
     page, _, query = response.headers["Location"].partition("?")
     assert page == browser.issuer.issuer.rstrip("/") + "/authorize"
     [pending] = app.state.sessions._redis.keys()
-    entry = app.state.sessions.take(browser.client.cookies[SIGN_IN_COOKIE])
+    entry = take(browser, response)
     asked = parse_qs(query)
-    assert entry["provider"] == browser.name
     assert (asked["state"], asked["nonce"]) == ([entry["state"]], [entry["nonce"]])
     assert entry["verifier"] not in response.headers["Location"]
     assert pending.startswith(b"sign-in:")
@@ -70,13 +77,8 @@ def test_the_cookie_and_headers(browser: Browser) -> None:
 
 
 def test_each_start_is_new_and_expires(browser: Browser, redis: Any) -> None:
-    cookies = []
-    for _ in range(2):
-        browser.start()
-        cookies.append(browser.client.cookies[SIGN_IN_COOKIE])
-
-    first, second = (app.state.sessions.take(cookie) for cookie in cookies)
-    assert not {first["state"], first["nonce"], first["verifier"]} & set(second.values())
+    first, second = (take(browser, browser.start()) for _ in range(2))
+    assert not set(first.values()) & set(second.values())
 
     browser.start()
     [key] = redis.keys()
@@ -87,12 +89,13 @@ def test_each_start_is_new_and_expires(browser: Browser, redis: Any) -> None:
 
 def test_a_started_sign_in_can_be_taken_only_once(redis: Any) -> None:
     store = SessionStore(redis, "settings")
-    cookie = store.remember({"state": "s"}, 600)
+    cookie = store.remember("google:s", {"state": "s"}, 600)
 
     assert store.read(cookie) is None  # it is not a session
-    assert store.take("another") is None
-    assert store.take(cookie) == {"state": "s"}
-    assert store.take(cookie) is None
+    assert store.take("another", "google:s") is None
+    assert store.take(cookie, "another:s") is None
+    assert store.take(cookie, "google:s") == {"state": "s"}
+    assert store.take(cookie, "google:s") is None
 
 
 @pytest.mark.parametrize("name", ["next", "return_to", "redirect_uri"])
@@ -170,9 +173,8 @@ def test_the_app_starts_with_the_configured_providers(monkeypatch: pytest.Monkey
 
 def test_nothing_secret_is_logged(browser: Browser, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
-    browser.start()
+    entry = take(browser, browser.start())
     cookie = browser.client.cookies[SIGN_IN_COOKIE]
-    entry = app.state.sessions.take(cookie)
     browser.issuer.responses["/.well-known/openid-configuration"] = URLError("down")
     app.state.providers[browser.name]._discovery.forget()
     browser.start()

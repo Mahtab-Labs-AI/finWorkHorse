@@ -1,7 +1,6 @@
 """The sign-in endpoints. Each names its own check, because some must work while signed out."""
 
 import asyncio
-import hmac
 import logging
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -14,6 +13,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from api.auth.config import fold_email
 from api.auth.discovery import ProviderUnavailable
 from api.auth.id_token import TokenRejected, VerifiedIdentity
 from api.auth.provider import CodeRejected, ProviderClient, SignInSecrets
@@ -89,7 +89,7 @@ def _start(client: ProviderClient, provider: str, request: Request) -> Response:
     try:
         response = _redirect(client.authorization_url(secrets))
         pending = request.app.state.sessions.remember(
-            {"provider": provider, **asdict(secrets)}, SIGN_IN_SECONDS
+            f"{provider}:{secrets.state}", asdict(secrets), SIGN_IN_SECONDS
         )
     except (ProviderUnavailable, HTTPException):
         return _failed(request, provider, "unavailable")
@@ -143,23 +143,18 @@ def _identify(
 ) -> VerifiedIdentity:
     """The verified and invited person behind a callback that this browser asked for."""
     cookie = request.cookies.get(SIGN_IN_COOKIE)
-    # Taken, not read, so a callback works once. Checked before anything goes to the provider.
-    pending = request.app.state.sessions.take(cookie) if cookie else None
-    if (
-        pending is None
-        or pending["provider"] != provider
-        or not hmac.compare_digest(pending["state"].encode(), state.encode())
-    ):
+    # Taken, not read, so a callback works once. Found only by this browser's cookie, this provider
+    # and this state together, so a callback that we didn't ask for can't use up a sign-in either.
+    sessions = request.app.state.sessions
+    pending = sessions.take(cookie, f"{provider}:{state}") if cookie else None
+    if pending is None:
         raise SignInFailed("try_again")
     if error:
         raise SignInFailed("cancelled" if error == "access_denied" else "unavailable")
     if not code:
         raise SignInFailed("try_again")
-    secrets = SignInSecrets(pending["state"], pending["nonce"], pending["verifier"])
-    identity = client.identity(code, secrets)
-    # Only A-Z: str.lower() also turns the Kelvin sign into k, which is another person's address.
-    email = "".join(c.lower() if c.isascii() else c for c in identity.email)
-    if email not in request.app.state.auth.allowed_emails:
+    identity = client.identity(code, SignInSecrets(**pending))
+    if fold_email(identity.email) not in request.app.state.auth.allowed_emails:
         raise SignInFailed("not_allowed")
     return identity
 
@@ -181,9 +176,8 @@ def _client(request: Request, provider: str) -> ProviderClient:
 
 def _failed(request: Request, provider: str, code: str) -> Response:
     logger.warning("Sign-in failed: provider=%s reason=%s", provider, code)
-    response = _redirect(f"{request.app.state.auth.public_url}/sign-in?error={code}")
-    response.delete_cookie(SIGN_IN_COOKIE, **COOKIE_FLAGS)
-    return response
+    # The cookie stays: it may belong to a sign-in in another tab.
+    return _redirect(f"{request.app.state.auth.public_url}/sign-in?error={code}")
 
 
 def _redirect(url: str) -> Response:

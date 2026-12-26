@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
-from api.auth.config import AuthSettings
+from api.auth.config import AuthSettings, _allowed_emails
 from api.auth.provider import ProviderClient
 from api.auth.session import SessionStore
 from api.main import app
@@ -21,11 +21,12 @@ class Browser:
         monkeypatch: pytest.MonkeyPatch,
         *,
         require_mfa: bool = False,
-        allowed: frozenset[str] = frozenset({EMAIL}),
+        allowed: str = EMAIL,
     ) -> None:
         self.issuer = issuer
         self.name = issuer.provider.name
-        settings = AuthSettings((issuer.provider,), require_mfa, PUBLIC_URL, allowed)
+        emails = _allowed_emails({"AUTH_ALLOWED_EMAILS": allowed})
+        settings = AuthSettings((issuer.provider,), require_mfa, PUBLIC_URL, emails)
         client = ProviderClient(issuer.provider, public_url=PUBLIC_URL, require_mfa=require_mfa)
         state = {
             "auth": settings,
