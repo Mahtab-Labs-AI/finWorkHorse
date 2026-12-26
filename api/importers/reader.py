@@ -35,6 +35,7 @@ class Line:
     cells: tuple[str, ...]
     # Only in a file with a column mapping, where `cells` are in the layout that we know
     original: tuple[str, ...] | None = field(default=None, repr=False)
+    extra: tuple[tuple[str, str], ...] = field(default=(), repr=False)  # (label, text)
 
 
 def read_lines(data: bytes, columns: Sequence[str], export: str) -> list[Line]:

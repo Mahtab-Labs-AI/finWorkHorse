@@ -1,0 +1,4 @@
+"Date","Settle Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Amount","Venue"
+"07/07/2026 as of 07/02/2026","","Cash Dividend","ALDX","ALDER EXAMPLE INC","","","","$2.00",""
+"07/06/2026","07/07/2026","Sell","ALDX","ALDER EXAMPLE INC","10","$21.005","$0.02","$210.03","XNYS"
+"07/02/2026","07/06/2026","Buy","ALDX","ALDER EXAMPLE INC","40","$20.00","","-$800.00","XNAS"

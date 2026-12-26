@@ -4,7 +4,13 @@ from collections.abc import Mapping
 
 import pytest
 
-from api.importers.mapping import ColumnMap, MappingError, MappingNeededError, fingerprint, suggest
+from api.importers.mapping import (
+    ColumnMap,
+    MappingError,
+    MappingNeededError,
+    fingerprint,
+    suggest,
+)
 from api.importers.reader import ImportFileError
 from api.importers.rows import ParsedFile
 from api.importers.schwab import COLUMNS, LAYOUT, read_schwab
@@ -27,8 +33,9 @@ def read(
     headings: list[str],
     *rows: list[str],
     columns: Mapping[str, str | None] = SAME,
+    kept: Mapping[str, str] | None = None,
 ) -> ParsedFile:
-    return read_schwab(file(headings, *rows), ColumnMap(fingerprint(headings), columns))
+    return read_schwab(file(headings, *rows), ColumnMap(fingerprint(headings), columns, kept or {}))
 
 
 def renamed(**names: str) -> list[str]:
@@ -234,7 +241,116 @@ def test_nothing_shows_text_from_the_file() -> None:
     headings = [*COLUMNS, SECRET, "Venue"]
     with pytest.raises(MappingNeededError) as error:
         read_schwab(file(headings, [*BUY, "", ""]))
-    mapping = ColumnMap(fingerprint(headings), SAME)
+    mapping = ColumnMap(fingerprint(headings), SAME, {"Venue": "My label"})
     parsed = read_schwab(file(headings, [*BUY, "", "HIDDEN"], [*BAD, "", "HIDDEN"]), mapping)
     shown = repr((error.value, error.value.question, mapping, parsed))
-    assert not any(text in shown for text in (SECRET, "HIDDEN"))
+    assert not any(text in shown for text in (SECRET, "HIDDEN", "My label"))
+
+
+REFUSED = [
+    *("person@example.test", "ref 1234567", "1234-5678", "1234/5678", "1234  5678", "12345678"),
+    *("555.123.4567", "(555) 123-4567", "123.45.6789", "555.1234567", "12345678.0", "1234-56-78"),
+    *(
+        "12/34/5678",
+        "1234_5678",
+        "1234\u20135678",
+        "1234\u00a05678",
+        "Brokerage ...123",
+        "XXXX-1234",
+    ),
+    *("x1234", "*1234", "####1234", "\u2022\u20221234", "Ending in 1234", "\u0661\u0662\u0663 x"),
+    *("00000A107", "00000a107", "CUSIP 00000A107", "US00000A1079", "B0XXXX7", "x" * 101),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "label", "value"),
+    [
+        *((name, "Text", "x") for name in ("Security Description", "Desc", "Account", "Acct")),
+        *((name, "Text", "x") for name in ("Remarks", "Owner", "CUSIP_No", "ISINCode")),
+        *((name, "Text", "x") for name in ("SSN", "Tax ID", "Security", "Issuer")),
+        *((name, "Text", "03/02/1970") for name in ("Date of Birth", "DOB", "Passport")),
+        *((name, "Text", "1234") for name in ("Social Security", "Taxpayer ID", "A/C No", "IBAN")),
+        *((name, "Text", "x") for name in ("Security ID", "Security Number", "BondISIN")),
+        ("Venue", "My notes", "x"),
+        ("Venue", " ", "x"),
+        *(("Venue", "Venue", value) for value in REFUSED),
+    ],
+)
+def test_a_column_that_may_hold_personal_details_is_not_kept(
+    name: str, label: str, value: str
+) -> None:
+    with pytest.raises(MappingError, match="Column 9 can't be kept") as error:
+        read([*COLUMNS, name], [*BUY, "x"], [*BUY, value], kept={name: label})
+    assert value == "x" or value not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        *("2026-03-02", "03/02/2026", "3/12/2026", "2026-03-02T10:15:00", "03/02/2026 10:15:00"),
+        *(
+            "$0.01",
+            "-$1234567.89",
+            "($1,234,567.89)",
+            "1,010.50",
+            "12.345678%",
+            "-1.2345",
+            "123456",
+        ),
+        *("XNYS", "T+1", "Good Til Cancel"),
+    ],
+)
+def test_an_ordinary_value_is_kept(value: str) -> None:
+    (item,) = read([*COLUMNS, "Venue"], [*BUY, value], kept={"Venue": "Place"}).transactions
+    assert item.extra == (("Place", value),)
+
+
+@pytest.mark.parametrize(
+    ("headings", "kept", "message"),
+    [
+        (["Venue"], {"Price": "Price"}, "A kept column"),  # Already matched
+        (["Venue"], {"Other": "Other"}, "A kept column"),  # Not in the file
+        (["Venue", "Venue"], {"Venue": "Venue"}, "A kept column"),  # There twice
+        (["A", "B"], {"A": "Same", "B": "same "}, "same label"),
+        (["Trade Date"], {"Trade Date": "Traded"}, "separate Trade Date"),  # Text isn't enough
+    ],
+)
+def test_a_column_that_does_not_fit_is_not_kept(
+    headings: list[str], kept: dict[str, str], message: str
+) -> None:
+    with pytest.raises(MappingError, match=message):
+        read([*COLUMNS, *headings], [*BUY, *("x" for _ in headings)], kept=kept)
+
+
+def test_a_split_keeps_the_new_shares_text() -> None:
+    new = ["03/02/2026", "Reverse Split", "ALDX", "ALDER INC", "3", "", "", "", "new"]
+    old = [*new[:2], "000000AA1", "ALDER XXXREVERSE SPLIT", "-30", "", "", "", "old"]
+    (item,) = read([*COLUMNS, "Venue"], new, old, kept={"Venue": "Place"}).transactions
+    assert item.extra == (("Place", "new"),)
+
+
+def test_a_row_of_the_wrong_length_does_not_decide_what_is_kept() -> None:
+    parsed = read([*COLUMNS, "Venue"], [*BUY, "XNYS"], [*BUY, "1234567", "x"], kept={"Venue": "V"})
+    assert parsed.transactions[0].extra == (("V", "XNYS"),)
+    assert [row.reason for row in parsed.review] == ["columns"]
+
+
+@pytest.mark.parametrize("name", ["Rising", "Security Type", "Settle Date", "Reg Fee"])
+def test_an_ordinary_name_is_kept(name: str) -> None:
+    (item,) = read([*COLUMNS, name], [*BUY, "x"], kept={name: name}).transactions
+    assert item.extra == ((name, "x"),)
+
+
+def test_a_long_text_is_checked_quickly() -> None:
+    text = "x" * 100_000
+    with pytest.raises(MappingNeededError):
+        read_schwab(file([*COLUMNS, text], [*BUY, ""]))
+    with pytest.raises(MappingError, match="Column 9"):
+        read([*COLUMNS, "Venue"], [*BUY, text], kept={"Venue": "Venue"})
+
+
+def test_a_field_may_have_a_number_in_its_name() -> None:
+    headings = renamed(quantity="Quantity (x100)")
+    columns = {**SAME, "Quantity": "Quantity (x100)"}
+    assert read(headings, BUY, columns=columns).transactions

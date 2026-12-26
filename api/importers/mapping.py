@@ -14,9 +14,27 @@ from hashlib import sha256
 
 from api.importers.reader import ImportFileError, Line, different_columns
 
+MAX_KEPT = 100  # Longer text is a description
+# Names of columns that can't be kept as text: they describe, name a person or identify a security
+_NOT_KEPT = re.compile(
+    r"desc|memo|note|detail|comment|remark|name|owner|holder|payee|beneficiary|client|customer"
+    r"|account|acct|a/c|iban|address|mail|phone|birth|dob|passport|ssn|social|tax.?(?:id|payer)"
+    r"|issuer|company|security(?!\W*type)|cusip|sedol|(?<![a-z])isin|(?-i:ISIN)",
+    re.IGNORECASE,
+)
+_DATE = re.compile(
+    r"(?:(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12][0-9]|3[01])/(?:19|20)[0-9]{2}"
+    r"|(?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]))"
+    r"(?:[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2})?)?"
+)
+_AMOUNT = re.compile(
+    r"[-(]*(?:\$-?[0-9,]+(?:\.[0-9]+)?|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?%)\)?"
+)
+_SEDOL = re.compile(r"[0-9B-DF-HJ-NP-TV-Z]{6}[0-9]")  # May have only two digits
+_NUMBER = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
 _ISO_DATE = re.compile(r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b")
 # An e-mail address, an account number such as 1234-5678, or the end of one, such as ...123
-_PERSONAL = re.compile(r"@|[0-9](?:[ -]?[0-9]){6}|(?:\.{3}|…|[Xx*]{2,}-?)[0-9]{3}")
+_PERSONAL = re.compile(r"@|[0-9](?:[ -]?[0-9]){6}|(?:\.{3}|…|(?<![Xx*])[Xx*]{2,}-?)[0-9]{3}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +56,8 @@ class ColumnMap:
     fingerprint: str
     # Our column -> the file's column. None: the user says that the file has no such column
     columns: Mapping[str, str | None] = field(repr=False)
+    # A new column of the file -> the label to show its text under
+    kept: Mapping[str, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +83,18 @@ class MappingError(ImportFileError):
 
 
 def looks_personal(text: str) -> bool:
+    """Whether a column's name may hold an e-mail address or an account number."""
     return bool(_PERSONAL.search(_ISO_DATE.sub(",", text)))
+
+
+def can_keep(text: str) -> bool:
+    """Only text of a known harmless form: a date, an amount, a number of up to six digits, or words
+    with at most two digits. Numbers of accounts, people and securities have more."""
+    if len(text) > MAX_KEPT or "@" in text or _SEDOL.fullmatch(text):
+        return False
+    if _DATE.fullmatch(text) or _AMOUNT.fullmatch(text):
+        return True
+    return sum(map(str.isdigit, text)) <= (6 if _NUMBER.fullmatch(text) else 2)
 
 
 def fingerprint(headings: Sequence[str]) -> str:
@@ -99,6 +130,7 @@ def map_columns(
     if mapping is None or mapping.fingerprint != fingerprint(headings):
         raise MappingNeededError(layout.export, suggest(layout, headings))
     _check_columns(layout, headings, mapping)
+    _check_kept(headings, lines, mapping)
     places = {name: place for place, name in enumerate(headings)}
     sources = [mapping.columns.get(column) for column in layout.columns]
     mapped = []
@@ -106,7 +138,9 @@ def map_columns(
         cells = dict(enumerate(line.cells))
         row = tuple(cells.get(places[name], "") if name else "" for name in sources)
         wrong_length = ("",) if len(cells) != len(headings) else ()
-        mapped.append(Line(line.number, row + wrong_length, line.cells))
+        kept = [] if wrong_length else mapping.kept.items()
+        extra = tuple((label, cells[places[name]]) for name, label in kept if cells[places[name]])
+        mapped.append(Line(line.number, row + wrong_length, line.cells, extra))
     return mapped
 
 
@@ -168,6 +202,28 @@ def _check_columns(layout: KnownLayout, headings: Sequence[str], mapping: Column
             raise MappingError(
                 f"The app can't read a separate {name} column yet, "
                 "and ignoring it would give wrong results."
+            )
+
+
+def _check_kept(headings: Sequence[str], lines: list[Line], mapping: ColumnMap) -> None:
+    labels = [label.strip().casefold() for label in mapping.kept.values()]
+    if len(set(labels)) != len(labels):
+        raise MappingError("Two kept columns have the same label.")
+    whole = [line.cells for line in lines if len(line.cells) == len(headings)]
+    for name, label in mapping.kept.items():
+        if headings.count(name) != 1 or name in mapping.columns.values():
+            raise MappingError("A kept column isn't in the file, is there twice or is matched.")
+        place = headings.index(name)
+        if (
+            not label.strip()
+            or any(map(_NOT_KEPT.search, (name, label)))
+            or any(map(looks_personal, (name, label)))
+            or len(label) > MAX_KEPT
+            or not all(can_keep(cells[place]) for cells in whole)
+        ):
+            raise MappingError(
+                f"Column {place + 1} can't be kept: it may hold a description, personal details "
+                "or a security's number."
             )
 
 
