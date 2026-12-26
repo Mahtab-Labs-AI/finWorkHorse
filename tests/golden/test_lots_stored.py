@@ -28,7 +28,7 @@ EXPECTED_COLUMNS = {
 }
 
 
-def read_transactions(case: str) -> list[StoredTransaction]:
+def read_transactions(case: str, folder: Path = FIXTURES) -> list[StoredTransaction]:
     return [
         StoredTransaction(
             txn_id=row["txn_id"],
@@ -43,7 +43,7 @@ def read_transactions(case: str) -> list[StoredTransaction]:
             amount=Decimal(row["amount"]),
             accrued_interest=Decimal(due) if (due := row["accrued_interest"]) else None,
         )
-        for row in fifo.read_csv(FIXTURES / case / "transactions.csv", TRANSACTION_COLUMNS)
+        for row in fifo.read_csv(folder / case / "transactions.csv", TRANSACTION_COLUMNS)
     ]
 
 

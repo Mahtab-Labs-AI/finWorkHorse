@@ -1,0 +1,41 @@
+# Golden files for changed lot rules
+
+Hand-computed, synthetic cases of what `audit_log` must hold when new lot rules replace saved closures
+(#241, ADR-0010 section 8). The new rules are made up, in `tests/golden/changed_rules.py`; the real
+ones don't change. Run them with `make golden`; #202 runs them through the database too. A golden file
+changes only with a reason here and in the PR.
+
+- `transactions.csv` has the format of [stored](../stored/README.md).
+- `expected.log.csv` has one row per logged closure, with its realized P&L before and after. `none`
+  means that there was no closure, and `unknown` that its P&L is null.
+
+## C01: `last_first` sells the newest lot of a date first
+
+A sale of `AAA` brings in 15.00 a share on Feb 3 (`t3`) and 16.00 on Feb 4 (`t4`).
+
+| Lot, sale | Old: proceeds − cost | New: proceeds − cost | Logged |
+| --- | --- | --- | --- |
+| t1, t3 | 10 shares: 150 − 100 = 50 | 5 shares: 75 − 50 = 25 | changed |
+| t2, t3 | 5 shares: 75 − 60 = 15 | 10 shares: 150 − 120 = 30 | changed |
+| t1, t4 | no closure | 5 shares: 80 − 50 = 30 | new |
+| t2, t4 | 5 shares: 80 − 60 = 20 | no closure | gone |
+| t5, t7 | 10 shares: 100 − 100 = 0 | 5 shares: 50 − 50 = 0 | no: only quantity and cost changed |
+| t6, t7 | 5 shares: 50 − 50 = 0 | 10 shares: 100 − 100 = 0 | no |
+| t8, t9 | 70 − 50 = 20 | the same | no |
+
+The total of `AAA` is 85.00 under both rules, so a total alone would hide all four changes.
+
+## C02: `last_first` moves 0.000001
+
+Three shares that cost 30.00 each are sold for 100.00. Each lot gets 33.333333, and the last one
+matched takes the remainder, 33.333334: `t3` under the old rules, `t1` under the new ones.
+
+## C03: `ignore_splits` releases the closures of a flagged security
+
+Today the split withholds `AAA`, so the account has a flag and no lots or closures. Without it, `t3`
+gains 60 − 40 = 20 and `t4` 60 − 60 = 0. The zero is logged too: a closure that wasn't there appears.
+
+## C04: `free_is_unknown` makes a P&L unknown
+
+`AAA` was received for 0.00, so today its sale gains 50 − 0 = 50. Under the new rules its basis is
+unknown, and so is its P&L. `BBB` gains 70 − 50 = 20 under both.
