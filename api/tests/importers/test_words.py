@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from api.importers.mapping import ColumnMap, MappingError, fingerprint
+from api.importers.mapping import ColumnMap, MappingError, WordsNeededError, fingerprint
 from api.importers.rows import ParsedFile
 from api.importers.schwab import COLUMNS, read_schwab
 from api.tests.importers.test_mapping import BAD, BUY, RENAMED, file, renamed
@@ -78,6 +78,7 @@ def test_a_word_that_may_hold_personal_details_is_refused(word: str) -> None:
         ("interest", "000000AA1", "$1.00", "symbol"),
         ("fee", "", "", "missing"),
         ("buy", "ALDX", "-$1.00", "missing"),
+        ("interest", "", "-$1.00", "sign"),  # A charge would be a fee
         ("deposit", "", "$1.00", None),
         ("withdrawal", "", "-$1.00", None),
         ("dividend", "ALDX", "-$1.00", None),  # Tax withheld is a negative dividend
@@ -127,6 +128,35 @@ def test_trades_with_new_words_prove_a_renamed_column(meaning: str) -> None:
     assert read_schwab(file(headings, good), mapping, words).transactions
     with pytest.raises(MappingError, match="Too few"):
         read_schwab(file(headings, bad), mapping, words)
+
+
+def test_new_words_are_asked_for_when_no_trade_is_known() -> None:
+    headings = renamed(amount="Net Amount")
+    mapping = ColumnMap(fingerprint(headings), RENAMED)
+    rows = [[BUY[0], word, *BUY[2:]] for word in ("HIDDEN", "HIDDEN", "Cash Dividend", "HIDDEN2")]
+    with pytest.raises(WordsNeededError, match="Match its new words") as error:
+        read_schwab(file(headings, *rows), mapping)
+    assert error.value.words == ("HIDDEN", "HIDDEN2")
+    assert "HIDDEN" not in repr(error.value) + str(error.value)
+    # A trade that is known is enough
+    assert len(read_schwab(file(headings, *rows, BUY), mapping).transactions) == 1
+
+
+@pytest.mark.parametrize(
+    "word", ["Sell Short", "SHORT SALE", "Buy to Cover", "Sold to Open", "Bought-to-Close"]
+)
+@pytest.mark.parametrize("meaning", ["Buy", "sell"])
+def test_a_short_sale_is_never_a_plain_trade(word: str, meaning: str) -> None:
+    with pytest.raises(MappingError, match="opens or closes a short position") as error:
+        read(BUY, words={word: meaning})
+    assert word not in str(error.value)
+
+
+def test_a_word_with_short_can_be_something_else() -> None:
+    words = {"Short Term Cap Gain": "dividend", "Sold to Open": "Sell to Open"}
+    parsed = read(row("Short Term Cap Gain", symbol="ALDX"), row("Sold to Open"), words=words)
+    assert [item.type for item in parsed.transactions] == ["dividend"]
+    assert [item.reason for item in parsed.review] == ["option"]
 
 
 def test_known_columns_keep_the_allowance_of_one_cent() -> None:

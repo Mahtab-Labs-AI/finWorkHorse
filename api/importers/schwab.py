@@ -17,6 +17,7 @@ from api.importers.mapping import (
     KnownLayout,
     KnownWords,
     MappingError,
+    WordsNeededError,
     map_columns,
     map_words,
     renames_numbers,
@@ -92,6 +93,7 @@ WORDS = KnownWords(
     place=COLUMNS.index("Action"),
     known=frozenset({*TRADES, *CASH, JOURNAL, *REVIEW}),
     kinds=frozenset({*TRADES.values(), *CASH.values(), "deposit", "withdrawal"}),
+    trades=frozenset({*TRADES, *TRADES.values()}),
 )
 ZERO = Decimal(0)
 
@@ -160,8 +162,13 @@ def read_schwab(
 def _prove(lines: list[Line]) -> None:
     """Count the trades whose numbers fit, whatever their date and symbol."""
     passed = failed = unread = 0
+    unknown: dict[str, None] = {}  # In the file's order
     for line in lines:
-        if len(line.cells) != len(COLUMNS) or not _trade_type(line.cells[1], line.kind):
+        if len(line.cells) != len(COLUMNS):
+            continue
+        if not _trade_type(line.cells[1], line.kind):
+            if line.cells[1] and not line.kind and line.cells[1] not in WORDS.known:
+                unknown[line.cells[1]] = None
             continue
         action, symbol = line.cells[1:3]
         try:
@@ -175,6 +182,8 @@ def _prove(lines: list[Line]) -> None:
             passed += 1
         except NeedsReviewError:
             failed += 1
+    if unknown and not passed + failed:
+        raise WordsNeededError(tuple(unknown))
     require_proof(passed, failed, unread)
 
 
@@ -284,11 +293,13 @@ def _cash(row: _Row) -> ImportedTransaction:
         if not row.amount or row.kind not in (None, kind):
             raise NeedsReviewError("sign")
         return _make(row, kind, None, amount=row.amount)
+    if row.amount < 0 and (
+        row.action == "Bank Interest" or (row.kind == "interest" and not row.symbol)
+    ):
+        raise NeedsReviewError("sign")  # A charge would be a fee, a reversal would be interest
     if row.kind:
         optional = row.kind in ("interest", "fee") and not row.symbol
         return _make(row, row.kind, None if optional else _ticker(row.symbol), amount=row.amount)
-    if row.action == "Bank Interest" and row.amount < 0:
-        raise NeedsReviewError("sign")  # A charge would be a fee, a reversal would be interest
     symbol = None if row.action in WITHOUT_SYMBOL and not row.symbol else _ticker(row.symbol)
     return _make(row, CASH[row.action], symbol, amount=row.amount)
 

@@ -25,6 +25,7 @@ _NOT_KEPT = re.compile(
     re.IGNORECASE,
 )
 # In a word for a kind of row, these announce a text or a person
+_NOT_PLAIN = re.compile(r"short|cover|open|clos")  # A trade with a short position or an option
 _NOT_A_WORD = re.compile(r"desc|memo|note|detail|comment|name|account|acct|address", re.IGNORECASE)
 _DATE = re.compile(
     r"(?:(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12][0-9]|3[01])/(?:19|20)[0-9]{2}"
@@ -104,6 +105,7 @@ class KnownWords:
     place: int  # Of their column in the known layout
     known: frozenset[str]
     kinds: frozenset[TransactionType]  # What a new kind of row may be: types the code can check
+    trades: frozenset[str]  # Of both, those for a plain buy or sale
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +139,17 @@ class MappingNeededError(ImportFileError):
 
 class MappingError(ImportFileError):
     """The mapping is incomplete or wrong. The message is safe to show and to log."""
+
+
+class WordsNeededError(MappingError):
+    """No trade has a known word, so nothing shows whether the renamed columns are right."""
+
+    def __init__(self, words: tuple[str, ...]) -> None:
+        super().__init__(
+            "The file has no trades with a known action to check the renamed columns with. "
+            "Match its new words first, or export a longer period."
+        )
+        self.words = words  # As in the file, to show to its owner
 
 
 def looks_personal(text: str) -> bool:
@@ -332,6 +345,10 @@ def _check_word(bank: KnownWords, word: str, meaning: str) -> None:
     same = {known for known in bank.known if _plain(known) == _plain(word)}
     if same and meaning not in same:
         raise MappingError("A known word always keeps its meaning, so it can't be changed.")
+    if meaning in bank.trades and _NOT_PLAIN.search(_plain(word)):
+        raise MappingError(
+            "A word that opens or closes a short position can't be a plain buy or sale."
+        )
     if (
         not any(map(str.isalpha, word))
         or _NOT_A_WORD.search(word)
