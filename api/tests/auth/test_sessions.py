@@ -93,6 +93,25 @@ def test_changed_settings_end_every_session(redis: Any, cookie: str) -> None:
     assert redis.keys() == []
 
 
+@pytest.mark.parametrize(
+    "rewrite",
+    [
+        lambda stored: stored.replace(b'"amr"', b'"renamed"'),
+        lambda stored: stored.replace(b"{", b'{"added_later": 1, ', 1),
+        lambda stored: b"not json",
+    ],
+    ids=["a field missing", "a field added", "not json"],
+)
+def test_a_session_stored_by_another_version_has_ended(
+    sessions: SessionStore, cookie: str, redis: Any, rewrite: Callable[[bytes], bytes]
+) -> None:
+    [key] = redis.keys()
+    redis.set(key, rewrite(redis.get(key)))
+
+    assert sessions.read(cookie) is None
+    assert redis.keys() == []
+
+
 def test_a_deleted_session_ends_at_once_and_alone(sessions: SessionStore, cookie: str) -> None:
     another = sessions.create(USER_ID, "google", (), None)
 

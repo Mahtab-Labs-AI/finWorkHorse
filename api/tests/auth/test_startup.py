@@ -88,6 +88,7 @@ def test_starts_with_a_safe_configuration(
         ("AUTH_ALLOWED_EMAILS", " , "),
         ("REDIS_URL", ""),
         ("REDIS_URL", "http://redis.example.com"),
+        ("REDIS_URL", "REDIS://redis.example.com:6379/0"),  # redis-py wants lower case
         ("REDIS_URL", "redis://:pass/word@redis.example.com:6379/0"),
         ("REDIS_URL", "redis://:12?34@redis.example.com:6379/0"),
         ("REDIS_URL", "redis://:12#34@redis.example.com:6379/0"),

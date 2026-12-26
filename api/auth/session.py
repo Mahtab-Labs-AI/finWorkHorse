@@ -91,10 +91,15 @@ class SessionStore:
             stored = self._redis.get(key)
             if stored is None:
                 return None
-            data = json.loads(stored, parse_float=Decimal)
-            session = Session(
-                **{**data, "user_id": UUID(data["user_id"]), "amr": tuple(data["amr"])}
-            )
+            try:
+                data = json.loads(stored, parse_float=Decimal)
+                session = Session(
+                    **{**data, "user_id": UUID(data["user_id"]), "amr": tuple(data["amr"])}
+                )
+            except (KeyError, TypeError, ValueError):
+                # Stored by a version of the app with other fields: sign in again, don't crash.
+                self._redis.delete(key)
+                return None
             left = session.started_at + MAX_SECONDS - int(time.time())
             # Changed settings end it too: this person may no longer be allowed in.
             if left <= 0 or session.settings != self._settings:

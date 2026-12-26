@@ -108,7 +108,7 @@ def _redis_url(env: Mapping[str, str]) -> str:
     try:
         parts = urlsplit(url)
         valid = (
-            parts.scheme in ("redis", "rediss")
+            url.startswith(("redis://", "rediss://"))  # redis-py wants lower case too
             and bool((parts.hostname or "").encode("idna"))
             and parts.port != 0
             and re.fullmatch(r"(/[0-9]*)?", parts.path) is not None
