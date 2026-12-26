@@ -1,5 +1,6 @@
 """ID-token validation (ADR-0007). Every test runs with Google-shaped and Auth0-shaped claims."""
 
+import json
 import logging
 import time
 import traceback
@@ -195,6 +196,44 @@ def test_moved_key_endpoint_is_found_without_a_restart(
 
     with pytest.raises(ProviderUnavailable):
         validator.validate(issuer.token(), NONCE)
+    assert validator.validate(issuer.token(), NONCE).email == EMAIL
+
+
+def move_keys(issuer: MockIssuer) -> None:
+    """New keys at a new address, while the old address still answers with the old ones."""
+    issuer.responses["/jwks"] = json.dumps({"keys": [issuer._jwk("k1")]}).encode()
+    issuer.jwks_path, issuer.published = "/new-jwks", ["k2"]
+
+
+def test_moved_keys_are_found_when_discovery_refreshes(
+    issuer: MockIssuer, validator: IdTokenValidator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    validator.validate(issuer.token(), NONCE)
+    move_keys(issuer)
+    real = time.monotonic
+    monkeypatch.setattr(time, "monotonic", lambda: real() + 3601)  # the discovery cache expires
+
+    assert validator.validate(issuer.token(kid="k2"), NONCE).email == EMAIL
+
+
+def test_an_unknown_key_makes_the_next_sign_in_look_for_moved_keys(
+    issuer: MockIssuer, validator: IdTokenValidator
+) -> None:
+    validator.validate(issuer.token(), NONCE)
+    move_keys(issuer)
+
+    assert rejection(validator, issuer.token(kid="k2")) == "unknown_key"
+    assert validator.validate(issuer.token(kid="k2"), NONCE).email == EMAIL
+
+
+def test_a_discovery_outage_spares_cached_keys(
+    issuer: MockIssuer, validator: IdTokenValidator
+) -> None:
+    validator.validate(issuer.token(), NONCE)
+    assert rejection(validator, issuer.token(kid="k2")) == "unknown_key"  # forgets discovery
+    issuer.responses["/.well-known/openid-configuration"] = URLError("down")
+
+    assert validator.validate(issuer.token(), NONCE).email == EMAIL
     assert validator.validate(issuer.token(), NONCE).email == EMAIL
 
 

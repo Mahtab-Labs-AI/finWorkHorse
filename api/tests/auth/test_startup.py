@@ -45,10 +45,20 @@ def test_refuses_to_start_if_any_provider_is_not_mfa_capable(
         VALID,
         {**VALID, "AUTH_REQUIRE_MFA": "true", "AUTH_GOOGLE_MFA_CAPABLE": "true"},
         {**VALID, "AUTH_PUBLIC_URL": "http://localhost:5173"},
+        {**VALID, "AUTH_PUBLIC_URL": "https://app.example.com:8443"},
+        {**VALID, "AUTH_PUBLIC_URL": "https://[2001:db8::1]:8443"},
         # What compose passes when .env sets none of them.
         {"AUTH_PROVIDERS": "", "AUTH_ALLOWED_EMAILS": "", "AUTH_GOOGLE_CLIENT_SECRET": ""},
     ],
-    ids=["no sign-in", "MFA optional", "all capable", "local http", "blank values"],
+    ids=[
+        "no sign-in",
+        "MFA optional",
+        "all capable",
+        "local http",
+        "https port",
+        "IPv6",
+        "blank values",
+    ],
 )
 def test_starts_with_a_safe_configuration(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
@@ -69,6 +79,11 @@ def test_starts_with_a_safe_configuration(
         ("AUTH_PUBLIC_URL", "http://localhost.example.com"),
         ("AUTH_PUBLIC_URL", "https://app.example.com/"),
         ("AUTH_PUBLIC_URL", "https://user@app.example.com"),
+        ("AUTH_PUBLIC_URL", "https://app.example.com:abc"),
+        ("AUTH_PUBLIC_URL", "https://app.example.com:99999"),
+        ("AUTH_PUBLIC_URL", "https://app.example.com:0"),
+        ("AUTH_PUBLIC_URL", "https://app.example.com:"),
+        ("AUTH_PUBLIC_URL", "http://localhost:99999"),
         ("AUTH_ALLOWED_EMAILS", " , "),
         ("AUTH_ALLOWED_EMAILS", "a@example.com;b@example.com"),
         ("AUTH_ALLOWED_EMAILS", "example.com"),
