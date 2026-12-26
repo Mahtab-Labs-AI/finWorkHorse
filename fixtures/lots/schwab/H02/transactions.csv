@@ -1,0 +1,4 @@
+"Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Amount"
+"01/20/2026","Sell","ALDX","ALDX EXAMPLE","15","$21.00","","$315.00"
+"01/12/2026","Buy","ALDX","ALDX EXAMPLE","10","$20.00","","-$200.00"
+"01/05/2026","Buy","ALDX","ALDX EXAMPLE","10","$10.00","","-$100.00"

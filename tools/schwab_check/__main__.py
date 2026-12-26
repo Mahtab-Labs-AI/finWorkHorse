@@ -1,6 +1,8 @@
 """python -m tools.schwab_check columns <folder>
+python -m tools.schwab_check compare <folder>
 
-Everything printed here may be pasted into a public issue: only fixed sentences and known headings.
+Everything printed here may be pasted into a public issue: only fixed sentences, known headings and
+counts.
 """
 
 import re
@@ -11,9 +13,10 @@ from functools import partial
 from pathlib import Path
 
 from analytics.money import install_context
-from api.importers.reader import ImportFileError, NeedsReviewError, us_date
+from api.importers.reader import ImportFileError, NeedsReviewError, read_table, us_date
 from api.importers.rows import ParsedFile, ReviewRow
 from api.importers.schwab import COLUMNS, JOURNAL, TRADES
+from tools.schwab_check.compare import COUNTS, Compared, adds_up, compare_holdings
 from tools.schwab_check.files import (
     OLD_COST,
     POSITIONS,
@@ -28,10 +31,10 @@ from tools.schwab_check.files import (
     same_account,
 )
 from tools.schwab_check.folder import read_folder
-from tools.schwab_check.ours import NUMBER, SUFFIXED, join_files
+from tools.schwab_check.ours import NUMBER, SUFFIXED, History, build_ours, join_files
 
 ROOT = Path(__file__).resolve().parents[2]
-OK, REFUSED, CRASHED = 0, 2, 5
+OK, UNEXPLAINED, REFUSED, WRONG_COUNTS, NOTHING_COMPARED, CRASHED = range(6)
 EXPECTED_REVIEW = {"corporate_action", "option", "split", "unknown_action"}
 
 
@@ -41,8 +44,13 @@ def main(args: Sequence[str] | None = None) -> int:
         match sys.argv[1:] if args is None else args:
             case ["columns", folder]:
                 return columns(folder)
+            case ["compare", folder]:
+                return compare(folder)
             case _:  # argparse would repeat the arguments, and with them the path
-                raise ImportFileError("Use: python -m tools.schwab_check columns <folder>")
+                raise ImportFileError(
+                    "Use: python -m tools.schwab_check columns <folder>\n"
+                    "or:  python -m tools.schwab_check compare <folder>"
+                )
     except ImportFileError as error:
         print(error)
         return REFUSED
@@ -87,9 +95,10 @@ def columns(name: str) -> int:
 
 def _check_together(
     transactions: Sequence[ParsedFile], realized: RealizedFile | None, positions: PositionsFile
-) -> None:
-    """Refuse files that can't belong together, and say what only a person can check."""
-    join_files(transactions)  # Refuses dates that overlap
+) -> History:
+    """Join the transactions. Refuse files that can't belong together, and say what only a person
+    can check."""
+    history = join_files(transactions)
     posted = [day for file in transactions for day in posted_days(file)]
     if (
         realized
@@ -106,6 +115,65 @@ def _check_together(
     print("\nCheck that all files are of the same account.")
     if not posted or positions.day > max(posted):
         print("Check that the transactions go up to the day of positions.csv.")
+    return history
+
+
+def compare(name: str) -> int:
+    """Compare our holdings with Schwab's, and count every line of both sides once."""
+    exports = read_folder(name)
+    print("Schwab check. Counts only: safe to paste.")
+    transactions = [
+        _named(f"Transactions file {number}", partial(read_transactions, data))
+        for number, data in enumerate(exports.transactions, 1)
+    ]
+    realized = None
+    if exports.realized is not None:
+        realized = _named("realized.csv", partial(read_realized, exports.realized))
+    positions = _named("positions.csv", partial(read_positions, exports.positions))
+    history = _check_together(transactions, realized, positions)
+    side = build_ours(history, exports.average_cost)
+    found = compare_holdings(side, positions)
+    rows = sum(len(read_table(data)[1]) for data in exports.transactions)
+    read = sum(len(row.item.lines) for row in history.transactions) + len(history.review)
+    if rows != read or not adds_up(side, positions, found):
+        print("\nThe counts don't add up. Tell the developer.")
+        return WRONG_COUNTS
+    compared = _print_counts(found)
+    if side.unplaced:
+        print("Some rows don't say which security they belong to.")
+    if not compared:
+        print("Nothing was compared.")
+        return NOTHING_COMPARED
+    return UNEXPLAINED if any(each.count == "unexplained" for each in found) else OK
+
+
+def _named[File](name: str, read: Callable[[], File]) -> File:
+    try:
+        return read()
+    except ImportFileError as error:
+        raise ImportFileError(f"{name}: {error}") from None
+
+
+def _print_counts(found: Sequence[Compared]) -> int:
+    """Print the counts, and return how many lines of both sides were compared."""
+    lines = {
+        count: (
+            sum(len(each.schwab_lines) for each in found if each.count == count),
+            sum(each.our_lines for each in found if each.count == count),
+        )
+        for count in COUNTS
+    }
+    totals = [sum(each[side] for each in lines.values()) for side in (0, 1)]
+    compared = [totals[side] - lines["not compared"][side] for side in (0, 1)]
+    print(f"\n{'Holdings':<14}{'Schwab':>8}{'Ours':>9}")
+    for count, (schwab, ours) in lines.items():
+        print(f"{count.capitalize():<14}{schwab:>8}{ours:>9}")
+    # Rounded down, so that 100% means all of them
+    shares = [f"{100 * a // b}%" if b else "-" for a, b in zip(compared, totals, strict=True)]
+    print(f"{'Compared':<14}{shares[0]:>8}{shares[1]:>9}")
+    print("Closed lots: not checked")
+    print("Every line is counted once: yes")
+    return sum(compared)
 
 
 def _show(name: str, headings: list[str | None]) -> None:

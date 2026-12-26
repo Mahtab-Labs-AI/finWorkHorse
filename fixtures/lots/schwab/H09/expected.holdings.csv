@@ -1,0 +1,4 @@
+symbol,schwab_lines,our_lines,count,kind,our_quantity,schwab_quantity,our_cost,schwab_cost,facts
+ALDX,4,1,not compared,no cost at Schwab,10,10,100,,
+BIRX,5,1,not compared,no cost at Schwab,10,10,100,,
+CEDX,6,1,unexplained,quantity,10,9,100,,

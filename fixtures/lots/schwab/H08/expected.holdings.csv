@@ -1,0 +1,13 @@
+symbol,schwab_lines,our_lines,count,kind,our_quantity,schwab_quantity,our_cost,schwab_cost,facts
+00000EXA1,11,1,not compared,left out: not a ticker,,10,,100.00,
+ALDX,4,1,not compared,left out: split,,1,,100.00,
+BIRX,5,1,not compared,left out: reinvested dividend,,11,,110.00,
+CEDX,6,1,not compared,left out: return of capital,,10,,95.00,
+DOGX,,1,not compared,left out: corporate action,,,,,
+ELMX,7,1,not compared,left out: shares moved between accounts,,15,,150.00,
+FIRX,8,1,matched,,10,10,100,100.00,
+FIRX 06/19/2026 15.00 C,9,1,not compared,left out: option,,1,,100.00,
+GUMX,10,1,not compared,left out: option assigned or exercised,,110,,1250.00,
+GUMX 01/16/2026 12.00 P,,1,not compared,left out: option,,,,,
+HAZX/PRA,12,1,not compared,left out: not a ticker,,10,,100.00,
+MAPX,13,1,matched,,10,10,100,100.00,

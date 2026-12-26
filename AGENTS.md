@@ -53,6 +53,7 @@ uv run ruff format --check .
 uv run mypy                # strict type check of api/, analytics/, tools/ and workers/
 uv run lint-imports        # import contracts: float libraries only in the float zones (ADR-0010)
 uv run python -m tools.check_float_boundary  # float scan: no float() and similar outside the float zones
+uv run python -m tools.schwab_check compare <folder>  # our holdings against Schwab's: only the maintainer runs it on real files
 ```
 
 The web app in `web/` uses pnpm with Node 22.22.2 or later (`web/.nvmrc`; install refuses older versions). Run these inside `web/`:

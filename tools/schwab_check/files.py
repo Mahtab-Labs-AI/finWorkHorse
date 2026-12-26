@@ -66,6 +66,7 @@ _POSITIONS_TITLE = re.compile(
 _ALL_ACCOUNTS = re.compile(r"(?<![^\W_])all(?:[\W_](?:.*[\W_])?)?accounts(?![^\W_])", re.IGNORECASE)
 _ENDING = re.compile(r"(?:\.{3}|…|(?<!\S)[Xx*]{2,}-?)([0-9]{3,})$")  # ...123 or XXXX-0123
 _BLANK_LINES = re.compile(rb'\A[\s",]*\n')  # Also lines such as "" and ,,,
+_ACCOUNT_COLUMN = re.compile(r"\b(?:account|acct)\b", re.IGNORECASE)
 CUT_OFF = {1_500, 10_000}  # The limits per export that guides give
 
 
@@ -188,12 +189,14 @@ def read_positions(data: bytes) -> PositionsFile:
             unread.append(line)
             has_total = False
     # Without a title, only this shows it: an export of all accounts has these lines for each
-    if account is None and (
-        sum(others[name] for name in TOTALS) > 1 or max(others.values(), default=0) > 1
-    ):
-        raise ImportFileError(
-            "The file repeats its cash or total line, so it may be of several accounts. "
-            "Export one account."
+    if account is None:
+        if sum(others[name] for name in TOTALS) > 1 or max(others.values(), default=0) > 1:
+            raise ImportFileError(
+                "The file repeats its cash or total line, so it may be of several accounts. "
+                "Export one account."
+            )
+        _refuse_accounts(
+            headings, [line.cells for line in lines if line.cells[symbol] not in TOTALS]
         )
     return PositionsFile(account, day, holdings, has_total, unread)
 
@@ -208,6 +211,16 @@ def _open_positions(
         return None, None, headings, len(data) - len(table)
     title, headings, above = _open(data, _POSITIONS_TITLE, export)
     return title[1], _day(title[2]), headings, above
+
+
+def _refuse_accounts(headings: Sequence[str], rows: Sequence[Sequence[str]]) -> None:
+    """Refuse a column that names several accounts. Its values are never shown."""
+    for place, name in enumerate(headings):
+        if not _ACCOUNT_COLUMN.search(name) or "%" in name:  # Such as "% of Account"
+            continue
+        named = {_value(row[place]) for row in rows if len(row) == len(headings)} - {""}
+        if len(named) > 1:
+            raise ImportFileError("The file is of several accounts. Export one account.")
 
 
 def _snapshot_day(lines: Sequence[Line], place: int, symbol: int, width: int) -> date:
