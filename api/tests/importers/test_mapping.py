@@ -384,6 +384,14 @@ SETTLEMENT, ACCOUNT_TYPE = "settlement status", "account type"
         ("Account Name/Number", ("HIDDEN1", "HIDDEN2"), ACCOUNTS),
         *((n, ("Filled", "Cancelled"), STATUS) for n in ("Trade State", "Status Description")),
         ("Currency Type", ("USD", "CAD"), NOT_USD),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Acc No", "Account Holder")),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Account Owner", "Account No. (last 4)")),
+        *((n, ("Paid", "Cancelled"), STATUS) for n in ("Payment Status", "Fill Status")),
+        *((n, ("Filled", "Cancelled"), STATUS) for n in ("Trans Status", "Txn Status")),
+        *((n, ("USD", "CAD"), NOT_USD) for n in ("Trans Currency", "Original Currency")),
+        *((n, ("USD", "CAD"), NOT_USD) for n in ("Security Currency", "Net CCY", "Currency Name")),
+        ("Account Type Description", ("Cash", "Roth IRA"), ACCOUNT_TYPE),
+        ("Type of Account", ("Cash", "Roth IRA"), ACCOUNT_TYPE),
     ],
 )
 def test_a_column_that_changes_the_result_stops_the_file(
@@ -409,7 +417,7 @@ def test_a_column_that_changes_the_result_stops_the_file(
         )
 
 
-@pytest.mark.parametrize("name", ["A/C No", "AC No", "A.C. No", "A/C_No"])
+@pytest.mark.parametrize("name", ["A/C No", "AC No", "A.C. No", "A/C_No", "Acc No"])
 def test_one_account_is_read_but_not_kept(name: str) -> None:
     headings, row = [*COLUMNS, name], [*BUY, "1234"]
     assert read(headings, row).transactions
@@ -428,7 +436,16 @@ def test_currency_and_status_are_also_checked_as_description() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["Account", "Acct Name", "A/C No", "Brokerage Account Number", "AC No", "A.C. No", "A/C_No"],
+    [
+        "Account",
+        "Acct Name",
+        "A/C No",
+        "Brokerage Account Number",
+        "AC No",
+        "A.C. No",
+        "A/C_No",
+        "Acc No",
+    ],
 )
 def test_an_account_is_never_the_description(name: str) -> None:
     with pytest.raises(MappingError, match="account can't be matched to Description") as error:

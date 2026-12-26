@@ -38,17 +38,19 @@ _PERSONAL = re.compile(r"@|[0-9](?:[ -]?[0-9]){6}|(?:\.{3}|…|(?<![Xx*])[Xx*]{2
 
 # Columns whose values can change the result, whatever the user does with them. Names as _plain
 # writes them, so "Acct #" is "acct"
-_ACCOUNT_WORD = r"(?:sub|brokerage|client|customer)*(?:accounts?|acct|ac)"
-_ACCOUNT = re.compile(rf"{_ACCOUNT_WORD}(?:name|number|num|no|nbr|id|nickname|title|registration)*")
+_ACCOUNT_WORD = r"(?:sub|brokerage|client|customer)*(?:accounts?|acct|acc|ac)"
+_ACCOUNT = re.compile(
+    rf"{_ACCOUNT_WORD}(?:name|number|num|no|nbr|id|nickname|title|registration|holder|owner|last4?)*"
+)
 _COMPLETED = {"cleared", "complete", "completed", "executed", "filled", "paid", "posted", "settled"}
-_TRADE = r"(?:trade|transaction|order|execution|activity)"
+_TRADE = r"(?:trade|transaction|trans|txn|order|execution|exec|fill|payment|activity)"
 _ABOUT = r"(?:code|desc|description)?"
 # (names, the only values that may be there besides blanks, what is wrong otherwise)
 _ONLY = (
     (
         re.compile(
-            r"(?:trade|trading|transaction|settlement|settle|cash|price|amount|local|base|account)?"
-            r"(?:currency|ccy|curr)(?:code|iso|type)?"
+            r"(?:trade|trading|transaction|trans|txn|settlement|settle|cash|price|amount|net|local"
+            r"|base|original|security|account)?(?:currency|ccy|curr)(?:code|iso|type|name)?"
         ),
         {"usd"},
         "The file has a currency other than USD. Only US dollars can be read.",
@@ -67,7 +69,7 @@ _ONLY = (
     ),
     (
         # One account can have all three
-        re.compile(rf"{_ACCOUNT_WORD}type"),
+        re.compile(rf"{_ACCOUNT_WORD}type{_ABOUT}|typeof{_ACCOUNT_WORD}"),
         {"cash", "margin", "short"},
         "The file has an account type other than Cash, Margin or Short, "
         "so it may have more than one account.",
