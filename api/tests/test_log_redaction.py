@@ -1,5 +1,6 @@
 """Secrets and email addresses never reach the log (#239). Every secret here is made up."""
 
+import json
 import logging
 import re
 import threading
@@ -19,6 +20,11 @@ ENV = {
     # As the settings are read: without the spaces and the newline around a value
     "SECRETS_KEYS": "bmV3LW1hZGUtdXA=, b2xkLW1hZGUtdXA=\n",
     "OTHER_KEY": 'Made/Up+"Key"=',
+    "LINES_KEY": "made up\nof lines",
+    "QUOTE_SECRET": "it's-made\\up",
+    "AT_URL": "postgresql://u:first-pass@h/db?application_name=api@prod",
+    "FIELD_URL": "postgresql://h/db?user=u&password=Other-pass",
+    "LONG_KEY": "made-up-" * 300,
     "NOT_UTF8_KEY": "made\udcffup-key",  # How Python shows a byte that isn't UTF-8
 }
 hide = Redactor(ENV)
@@ -96,16 +102,41 @@ def test_redaction_starts_before_the_settings_are_read() -> None:
         ("a=1&code=x", "a=1&code=[redacted]"),
         ("code=x&state=y", "code=[redacted]&state=[redacted]"),
         ("body 'code=it's&a=1'", "body 'code=[redacted]&a=1'"),
-        ("a='/b?code=x'", "a='/b?code=[redacted]"),
+        ("a='/b?code=x'", "a='/b?code=[redacted]'"),
         (f"a='{EMAIL}' b=({TOKEN})", "a='[redacted]' b=([redacted])"),
-        ("body='code=x&state=y'", "body='code=[redacted]&state=[redacted]"),
-        ("code='a=x&b=1", "code=[redacted]&b=1"),
+        ("body='code=x&state=y'", "body='code=[redacted]&state=[redacted]'"),
+        ("code='a=x&b=1", "code='[redacted]"),
         ("password='p&ss' a=1&b=2", "password='[redacted]' a=1&b=2"),
         ("/cb#access_token=x&a=1", "/cb#access_token=[redacted]&a=1"),
         ("client_secret=abc&page=2", "client_secret=[redacted]&page=2"),
         ("{'csrf_token': 'it\\'s', 'a': 'b'}", "{'csrf_token': '[redacted]', 'a': 'b'}"),
         ('{"access_token": "abc"}', '{"access_token": "[redacted]"}'),
         ("Pending(verifier='abc', page=2)", "Pending(verifier='[redacted]', page=2)"),
+        ('{"code": "abc", "state": "x"}', '{"code": "[redacted]", "state": "[redacted]"}'),
+        (
+            "Callback(code='abc', private_key='x')",
+            "Callback(code='[redacted]', private_key='[redacted]')",
+        ),
+        ("""{"password": "it's-x", "a": "b"}""", """{"password": "[redacted]", "a": "b"}"""),
+        ("/a?next=/cb?code=x&state=y", "/a?next=/cb?code=[redacted]&state=[redacted]"),
+        ("body=code=x&state=y", "body=code=[redacted]&state=[redacted]"),
+        ("/a?b=/c?c%6Fde=x&a=1", "/a?b=/c?c%6Fde=[redacted]&a=1"),
+        ("c%6Fde=x&a=1", "c%6Fde=[redacted]&a=1"),
+        ("a=1&password='p&ss'&b=2", "a=1&password='[redacted]'&b=2"),
+        ("client_secret=abc", "client_secret=[redacted]"),
+        ("/cb#access_token=x", "/cb#access_token=[redacted]"),
+        (
+            "/a?b=%3Fcode%3Dx%26state%3dy%26c%3D1",
+            "/a?b=%3Fcode%3D[redacted]%26state%3d[redacted]%26c%3D1",
+        ),
+        ("made-up.client%2bsecret%281%29%5ba%5d", "[redacted]"),
+        ("key:\nmade up\nof lines\nend", "key:\n[redacted]\nend"),
+        ("made\n  | up of\n    lines", "[redacted]"),
+        (r"Error('a\nDETAIL:  x HTTP/1.1 y')", r"Error('a\nDETAIL: [redacted]"),
+        ("to patrick.o'brien@example.test", "to [redacted]"),
+        ("tried first-pass and Other-pass", "tried [redacted] and [redacted]"),
+        (r"""'"x" it\'s-made\\up'""", r"""'"x" [redacted]'"""),
+        (repr(json.dumps("it's-made\\up")), """'"[redacted]"'"""),
         (f"to <{EMAIL}>", "to <[redacted]>"),
         ("/a?hint=person%40example.test&b=1", "/a?hint=[redacted]&b=1"),
         ("bad\nDETAIL:  x\ny\n[SQL: SELECT 1]", "bad\nDETAIL: [redacted]\n[SQL: SELECT 1]"),
@@ -116,7 +147,10 @@ def test_redaction_starts_before_the_settings_are_read() -> None:
         ),
         (r"Error('bad\nDETAIL:  x')" + "\nnext", r"Error('bad\nDETAIL: [redacted]" + "\nnext"),
         # A visitor can't hide how their request ended
-        (r'"GET /a?b=\nDETAIL: HTTP/1.1" 200', r'"GET /a?b=\nDETAIL: [redacted] HTTP/1.1" 200'),
+        (
+            r'"GET /a?b=\nDETAIL: HTTP/1.1" 200 OK',
+            r'"GET /a?b=\nDETAIL: [redacted] HTTP/1.1" 200 OK',
+        ),
     ],
 )
 def test_secrets_are_hidden(text: str, shown: str) -> None:
@@ -158,7 +192,20 @@ def test_a_common_or_short_password_does_not_hide_ordinary_words(password: str) 
     [
         *("a", "a@", "eyJ", "eyJ.", "sk-", "://a:", "?a", "&code=", "Bearer ", "%", "\n", " |"),
         *("DETAIL:", "\nDETAIL:", "\\nDETAIL:", "__Host-fwh_", SECRET[:9], SECRET[:9] + "\n"),
-        *("'a=", "(a=", "'a='", "(a='", "token='", "basic a", "s\n    ", "s"),
+        *(
+            "'a=",
+            "(a=",
+            "'a='",
+            "(a='",
+            "token='",
+            "code=",
+            "state%3D",
+            "o'",
+            "?%",
+            "basic a",
+            "s\n    ",
+            "s",
+        ),
     ],
 )
 def test_a_long_line_is_quick(start: str, part: str) -> None:
@@ -168,7 +215,7 @@ def test_a_long_line_is_quick(start: str, part: str) -> None:
     slow = Redactor(ENV | {"REPEATED_KEY": "s" * 64 + "!"})
     before = time.perf_counter()
     slow.redact(line)
-    assert time.perf_counter() - before < 1
+    assert time.perf_counter() - before < 2  # A quadratic pattern takes over 20
 
 
 def test_a_crafted_address_holds_nobody_up() -> None:
@@ -213,6 +260,11 @@ def test_a_cut_never_shows_half_a_secret(secret: str, before_limit: int) -> None
     shown = hide(line)
     assert "characters cut]" in shown
     assert secret[:5] not in shown
+
+
+@pytest.mark.parametrize("long", [ENV["LONG_KEY"], "a=1 code=" + "made-up-" * 300 + "&b=2"])
+def test_a_cut_never_shows_the_start_of_a_long_secret(long: str) -> None:
+    assert "made-up-" not in hide("x" * (LONGEST_LINE - 2000) + " " + long + " x" * 2000)
 
 
 def test_a_failure_hides_the_line_and_nothing_crashes() -> None:
