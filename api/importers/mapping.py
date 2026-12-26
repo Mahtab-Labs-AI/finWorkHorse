@@ -38,16 +38,41 @@ _PERSONAL = re.compile(r"@|[0-9](?:[ -]?[0-9]){6}|(?:\.{3}|…|(?<![Xx*])[Xx*]{2
 
 # Columns whose values can change the result, whatever the user does with them. Names as _plain
 # writes them, so "Acct #" is "acct"
-_ACCOUNT = re.compile(
-    r"(?:brokerage|client|customer)?(?:accounts?|acct|ac)(?:name|number|num|no|nbr|id|nickname)?"
-)
-_CURRENCY = re.compile(
-    r"(?:trade|trading|transaction|settlement|settle|cash|price|amount|local|base|account)?"
-    r"(?:currency|ccy|curr)(?:code|iso)?"
-)
-# Not the settlement's status: a trade that is done can still wait for that
-_STATUS = re.compile(r"(?:trade|transaction|order|execution|activity)?status(?:code)?")
+_ACCOUNT_WORD = r"(?:sub|brokerage|client|customer)*(?:accounts?|acct|ac)"
+_ACCOUNT = re.compile(rf"{_ACCOUNT_WORD}(?:name|number|num|no|nbr|id|nickname|title|registration)*")
 _COMPLETED = {"cleared", "complete", "completed", "executed", "filled", "paid", "posted", "settled"}
+_TRADE = r"(?:trade|transaction|order|execution|activity)"
+_ABOUT = r"(?:code|desc|description)?"
+# (names, the only values that may be there besides blanks, what is wrong otherwise)
+_ONLY = (
+    (
+        re.compile(
+            r"(?:trade|trading|transaction|settlement|settle|cash|price|amount|local|base|account)?"
+            r"(?:currency|ccy|curr)(?:code|iso|type)?"
+        ),
+        {"usd"},
+        "The file has a currency other than USD. Only US dollars can be read.",
+    ),
+    (
+        # A state on its own could be a place
+        re.compile(rf"(?:{_TRADE}?status|{_TRADE}state){_ABOUT}"),
+        _COMPLETED,
+        "The file has a status that doesn't clearly mean a completed trade or payment.",
+    ),
+    (
+        # A trade that is done can still wait for its settlement
+        re.compile(rf"(?:settlement|settle)(?:status|state){_ABOUT}"),
+        _COMPLETED | {"open", "pending", "unsettled"},
+        "The file has a settlement status that doesn't clearly mean a trade that was done.",
+    ),
+    (
+        # One account can have all three
+        re.compile(rf"{_ACCOUNT_WORD}type"),
+        {"cash", "margin", "short"},
+        "The file has an account type other than Cash, Margin or Short, "
+        "so it may have more than one account.",
+    ),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,14 +254,9 @@ def _check_values(headings: Sequence[str], rows: list[tuple[str, ...]]) -> None:
         values = {row[place] for row in rows if row[place]}
         if _ACCOUNT.fullmatch(name) and len(values) > 1:
             raise MappingError("The file has more than one account. Export one account at a time.")
-        if _CURRENCY.fullmatch(name) and any(value.upper() != "USD" for value in values):
-            raise MappingError(
-                "The file has a currency other than USD. Only US dollars can be read."
-            )
-        if _STATUS.fullmatch(name) and any(value.casefold() not in _COMPLETED for value in values):
-            raise MappingError(
-                "The file has a status that doesn't clearly mean a completed trade or payment."
-            )
+        for names, allowed, message in _ONLY:
+            if names.fullmatch(name) and not {value.casefold() for value in values} <= allowed:
+                raise MappingError(message)
 
 
 def _check_kept(headings: Sequence[str], rows: list[tuple[str, ...]], mapping: ColumnMap) -> None:

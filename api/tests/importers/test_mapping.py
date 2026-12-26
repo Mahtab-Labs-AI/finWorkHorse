@@ -357,6 +357,7 @@ def test_a_field_may_have_a_number_in_its_name() -> None:
 
 
 ACCOUNTS, NOT_USD, STATUS = "more than one account", "other than USD", "completed trade"
+SETTLEMENT, ACCOUNT_TYPE = "settlement status", "account type"
 
 
 @pytest.mark.parametrize(
@@ -368,6 +369,21 @@ ACCOUNTS, NOT_USD, STATUS = "more than one account", "other than USD", "complete
         *(("Currency", (value, ""), NOT_USD) for value in ("--", "$", "US Dollar", "USD CAD")),
         *((name, ("", "Cancelled"), STATUS) for name in ("Status", "Trade Status", "ORDER STATUS")),
         *(("Status", (value, "Filled"), STATUS) for value in ("Pending", "Received", "HIDDEN")),
+        *(
+            ("Settlement Status", ("Open", v), SETTLEMENT)
+            for v in ("Cancelled", "Failed", "HIDDEN")
+        ),
+        *((n, ("", "Rejected"), SETTLEMENT) for n in ("Settle Status", "SETTLEMENT_STATE")),
+        *(
+            ("Account Type", ("Cash", v), ACCOUNT_TYPE)
+            for v in ("Roth IRA", "Individual", "HIDDEN")
+        ),
+        *((n, ("IRA", ""), ACCOUNT_TYPE) for n in ("Acct Type", "A/C Type")),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Sub Account", "Account Title")),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Account Registration", "Sub-Acct No")),
+        ("Account Name/Number", ("HIDDEN1", "HIDDEN2"), ACCOUNTS),
+        *((n, ("Filled", "Cancelled"), STATUS) for n in ("Trade State", "Status Description")),
+        ("Currency Type", ("USD", "CAD"), NOT_USD),
     ],
 )
 def test_a_column_that_changes_the_result_stops_the_file(
@@ -387,7 +403,9 @@ def test_a_column_that_changes_the_result_stops_the_file(
         with pytest.raises(MappingError, match=message) as error:
             read(headings, *rows, columns=columns, kept=kept)
         assert not any(
-            text in str(error.value) for text in (*filter(None, values), "Label") if text != "USD"
+            text in str(error.value)
+            for text in (*filter(None, values), "Label")
+            if text not in ("USD", "Cash")
         )
 
 
@@ -426,7 +444,10 @@ def test_an_account_is_never_the_description(name: str) -> None:
         ("Status", ("Completed", "", "EXECUTED")),
         ("Status", ("Filled", "Paid", "Cleared")),
         ("Settlement Status", ("Settled", "Pending", "")),  # The trade itself is done
-        ("Account Type", ("Cash", "Margin", "")),  # One account can have both
+        ("Settlement Status", ("Unsettled", "OPEN", "Completed")),
+        ("Account Type", ("Cash", "MARGIN", "")),  # One account can have both
+        ("Acct Type", ("Short", "Margin", "Cash")),
+        ("State", ("NY", "NJ", "")),  # Could be a place
         ("Mystery", ("One", "CAD", "Cancelled")),  # An unknown name isn't caught
     ],
 )

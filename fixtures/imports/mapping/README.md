@@ -26,3 +26,5 @@ row, amount or company comes from a real account. A golden file changes only wit
 | M16 | A row in Canadian dollars |
 | M17 | A cancelled trade |
 | M18 | One account, only US dollars and only completed trades: read as usual |
+| M19 | A cancelled trade that shows only in the settlement status |
+| M20 | Two accounts that show only in the account type |
