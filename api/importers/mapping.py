@@ -45,9 +45,9 @@ _CURRENCY = re.compile(
     r"(?:trade|trading|transaction|settlement|settle|cash|price|amount|local|base|account)?"
     r"(?:currency|ccy|curr)(?:code|iso)?"
 )
-_STATUS = re.compile(r"(?:trade|transaction|order|execution|settlement|activity)?status(?:code)?")
-_COMPLETED = {"complete", "completed", "executed", "filled", "posted", "settled"}
-_NAMES_ACCOUNT = re.compile(r"account|acct|\ba/c\b", re.IGNORECASE)  # Never the description
+# Not the settlement's status: a trade that is done can still wait for that
+_STATUS = re.compile(r"(?:trade|transaction|order|execution|activity)?status(?:code)?")
+_COMPLETED = {"cleared", "complete", "completed", "executed", "filled", "paid", "posted", "settled"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,7 +206,7 @@ def _check_columns(layout: KnownLayout, headings: Sequence[str], mapping: Column
                 raise MappingError(f"{column} is missing.")
         elif looks_personal(name):
             raise MappingError(f"The name of the column for {column} may hold personal details.")
-        elif column == layout.optional and _NAMES_ACCOUNT.search(name):
+        elif column == layout.optional and _names_account(name):
             raise MappingError(f"An account can't be matched to {column}.")
         elif count[name] != 1:
             raise MappingError(f"The column for {column} isn't in the file, or is there twice.")
@@ -234,7 +234,9 @@ def _check_values(headings: Sequence[str], rows: list[tuple[str, ...]]) -> None:
                 "The file has a currency other than USD. Only US dollars can be read."
             )
         if _STATUS.fullmatch(name) and any(value.casefold() not in _COMPLETED for value in values):
-            raise MappingError("The file has a status that doesn't clearly mean a completed trade.")
+            raise MappingError(
+                "The file has a status that doesn't clearly mean a completed trade or payment."
+            )
 
 
 def _check_kept(headings: Sequence[str], rows: list[tuple[str, ...]], mapping: ColumnMap) -> None:
@@ -248,6 +250,7 @@ def _check_kept(headings: Sequence[str], rows: list[tuple[str, ...]], mapping: C
         if (
             not label.strip()
             or any(map(_NOT_KEPT.search, (name, label)))
+            or any(map(_names_account, (name, label)))
             or any(map(looks_personal, (name, label)))
             or len(label) > MAX_KEPT
             or not all(can_keep(cells[place]) for cells in rows)
@@ -256,6 +259,11 @@ def _check_kept(headings: Sequence[str], rows: list[tuple[str, ...]], mapping: C
                 f"Column {place + 1} can't be kept: it may hold a description, personal details "
                 "or a security's number."
             )
+
+
+def _names_account(name: str) -> bool:
+    plain = _plain(name)
+    return "account" in plain or "acct" in plain or bool(_ACCOUNT.fullmatch(plain))
 
 
 def _plain(name: str) -> str:

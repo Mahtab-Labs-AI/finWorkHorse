@@ -367,10 +367,7 @@ ACCOUNTS, NOT_USD, STATUS = "more than one account", "other than USD", "complete
         *((name, ("USD", "CAD"), NOT_USD) for name in ("Currency", "currency_code", "CCY")),
         *(("Currency", (value, ""), NOT_USD) for value in ("--", "$", "US Dollar", "USD CAD")),
         *((name, ("", "Cancelled"), STATUS) for name in ("Status", "Trade Status", "ORDER STATUS")),
-        *(
-            ("Status", (value, "Filled"), STATUS)
-            for value in ("Pending", "Not completed", "HIDDEN")
-        ),
+        *(("Status", (value, "Filled"), STATUS) for value in ("Pending", "Received", "HIDDEN")),
     ],
 )
 def test_a_column_that_changes_the_result_stops_the_file(
@@ -394,11 +391,14 @@ def test_a_column_that_changes_the_result_stops_the_file(
         )
 
 
-def test_one_account_is_read_but_its_name_is_not_kept() -> None:
-    headings, row = [*COLUMNS, "A/C No"], [*BUY, "1234"]
+@pytest.mark.parametrize("name", ["A/C No", "AC No", "A.C. No", "A/C_No"])
+def test_one_account_is_read_but_not_kept(name: str) -> None:
+    headings, row = [*COLUMNS, name], [*BUY, "1234"]
     assert read(headings, row).transactions
     with pytest.raises(MappingError, match="Column 9 can't be kept"):
-        read(headings, row, kept={"A/C No": "Place"})
+        read(headings, row, kept={name: "Place"})
+    with pytest.raises(MappingError, match="Column 9 can't be kept"):
+        read([*COLUMNS, "Venue"], row, kept={"Venue": name})
 
 
 def test_currency_and_status_are_also_checked_as_description() -> None:
@@ -408,7 +408,10 @@ def test_currency_and_status_are_also_checked_as_description() -> None:
             read(renamed(description=name), row, columns={**SAME, "Description": name})
 
 
-@pytest.mark.parametrize("name", ["Account", "Acct Name", "A/C No", "Brokerage Account Number"])
+@pytest.mark.parametrize(
+    "name",
+    ["Account", "Acct Name", "A/C No", "Brokerage Account Number", "AC No", "A.C. No", "A/C_No"],
+)
 def test_an_account_is_never_the_description(name: str) -> None:
     with pytest.raises(MappingError, match="account can't be matched to Description") as error:
         read(renamed(description=name), BUY, columns={**SAME, "Description": name})
@@ -421,6 +424,8 @@ def test_an_account_is_never_the_description(name: str) -> None:
         ("Account", ("One", "", "One")),
         ("Currency", ("USD", "", "usd")),
         ("Status", ("Completed", "", "EXECUTED")),
+        ("Status", ("Filled", "Paid", "Cleared")),
+        ("Settlement Status", ("Settled", "Pending", "")),  # The trade itself is done
         ("Account Type", ("Cash", "Margin", "")),  # One account can have both
         ("Mystery", ("One", "CAD", "Cancelled")),  # An unknown name isn't caught
     ],
