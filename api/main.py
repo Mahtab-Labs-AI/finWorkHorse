@@ -26,7 +26,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="finWorkHorse API", lifespan=lifespan)
 
 # Every route here needs a sign-in, and a CSRF token when it changes data
-# (api/tests/test_every_route.py). The sign-in runs first, so a stranger learns nothing else.
+# (api/tests/test_every_route.py). The sign-in runs before the filters are checked, but FastAPI
+# reads a JSON body before either.
 # These are stubs that publish the contract the web client is generated from (#44). They hold no
 # data; each is replaced when its endpoint is built.
 v1 = APIRouter(
@@ -42,10 +43,8 @@ def _not_implemented() -> HTTPException:
 
 @app.get("/health")
 async def health() -> dict[str, str]:
-    """Liveness only: the process is up, whatever the database and Redis do.
-
-    Async, so it needs no worker thread. Requests waiting for a silent Redis can hold all of those.
-    """
+    """Liveness only: the process is up, whatever the database and Redis do."""
+    # Async, so it needs no worker thread. Requests waiting for a silent Redis can hold all of them.
     return {"status": "ok"}
 
 

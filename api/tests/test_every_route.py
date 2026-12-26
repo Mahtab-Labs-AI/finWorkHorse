@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 import pytest
 from fastapi import Depends, FastAPI, WebSocket
+from fastapi.responses import RedirectResponse
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
@@ -23,9 +24,16 @@ SAFE = {"GET", "HEAD", "OPTIONS"}
 def unprotected(app: FastAPI, sessions: SessionStore, public: set[str]) -> list[str]:
     app.state.sessions = sessions
     cookies = {COOKIE: sessions.create(USER_ID, "google", (), None)}
-    signed_out = TestClient(app, "https://testserver", raise_server_exceptions=False)
-    signed_in = TestClient(
-        app, "https://testserver", raise_server_exceptions=False, cookies=cookies
+    signed_out, signed_in = (
+        # A redirect is the route's own answer: following it would report another route's check.
+        TestClient(
+            app,
+            "https://testserver",
+            raise_server_exceptions=False,
+            follow_redirects=False,
+            cookies=sent,
+        )
+        for sent in ({}, cookies)
     )
     found: list[str] = []
     seen: set[str] = set()
@@ -65,6 +73,11 @@ def open_get(app: FastAPI) -> None:
     app.add_api_route("/x/{id}", handler, include_in_schema=False)
 
 
+def open_redirect(app: FastAPI) -> None:
+    get_that_is_checked(app)
+    app.add_api_route("/r", lambda: RedirectResponse("/x"), response_model=None)
+
+
 def open_post(app: FastAPI) -> None:
     app.add_api_route("/x", handler, methods=["POST"])
 
@@ -90,6 +103,7 @@ def mounted(app: FastAPI) -> None:
         (get_that_is_checked, set(), []),
         (open_get, set(), ["GET /x/{id}: 200 without a sign-in"]),
         (open_get, {"/x/{id}"}, []),
+        (open_redirect, set(), ["GET /r: 307 without a sign-in"]),
         (
             open_post,
             set(),

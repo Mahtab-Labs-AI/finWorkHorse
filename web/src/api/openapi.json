@@ -8,7 +8,7 @@
     "/health": {
       "get": {
         "summary": "Health",
-        "description": "Liveness only: the process is up, whatever the database and Redis do.\n\nAsync, so it needs no worker thread. Requests waiting for a silent Redis can hold all of those.",
+        "description": "Liveness only: the process is up, whatever the database and Redis do.",
         "operationId": "health_health_get",
         "responses": {
           "200": {

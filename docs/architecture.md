@@ -189,7 +189,7 @@ What IBKR's read tools return, per their tool definitions, and what still needs 
 
 ## API design
 
-REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics call takes the same filter block: `accounts` or `account_group`, `from`, `to`, `group_path`, `node` (drill-down position), `benchmark`. `accounts` and `group_path` take several values by repeating the parameter (`accounts=A&accounts=B`). An unknown, contradictory or wrongly repeated filter returns 422, so a typo never shows the whole portfolio under one account's label. The published contract is `api/schemas/`; until an endpoint is built, its route returns 501. Every endpoint answers 401 to someone who isn't signed in, before it looks at anything else.
+REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics call takes the same filter block: `accounts` or `account_group`, `from`, `to`, `group_path`, `node` (drill-down position), `benchmark`. `accounts` and `group_path` take several values by repeating the parameter (`accounts=A&accounts=B`). An unknown, contradictory or wrongly repeated filter returns 422, so a typo never shows the whole portfolio under one account's label. The published contract is `api/schemas/`; until an endpoint is built, its route returns 501. Every endpoint answers 401 to someone who isn't signed in, whatever the filters say.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -250,7 +250,7 @@ The API keeps each session in Redis, and the browser holds only a random ID in a
 - **Expiry.** A session ends after 1 hour without a request, and always after 12 hours. Signing out ends it at once. It also ends when the API restarts with other providers, another allowlist, another `AUTH_REQUIRE_MFA` or another client secret.
 - **CSRF.** Any request other than GET, HEAD or OPTIONS needs the token from `GET /auth/session` in the `X-CSRF-Token` header, or it gets a 403.
 - **Redis down.** Requests get a 503, not a 401, so the web app doesn't treat an outage as a sign-out. `/health` says only that the process is up, and still answers while requests wait for Redis.
-- **New routes.** Every route under `/api/v1` is protected by default. `api/tests/test_every_route.py` calls every route the app has, and fails if one answers without a sign-in and isn't on its short public list, or changes data without the CSRF token.
+- **New routes.** A route on the `/api/v1` router in `api/main.py` is protected by default. The routes under `/api/v1/auth` are not, because some must work while signed out: each one that needs a session asks for it. `api/tests/test_every_route.py` calls every route the app has, and fails if one answers without a sign-in and isn't on its short public list, or changes data without the CSRF token.
 
 ### Signs and units
 
