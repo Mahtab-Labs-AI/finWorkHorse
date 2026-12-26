@@ -1,0 +1,7 @@
+"Date","Kind","Symbol","Description","Quantity","Price","Fees & Comm","Amount"
+"07/08/2026","Money Out","","Example transfer","","","","$25.00"
+"07/07/2026","Money Out","","Example transfer","","","","-$30.00"
+"07/06/2026","Service Charge","","Example charge","","","","-$5.00"
+"07/03/2026","Dividend Paid","ALDX","ALDER EXAMPLE INC","","","","$2.00"
+"07/02/2026","Dividend Bought","ALDX","ALDER EXAMPLE INC","2","$20.00","","-$40.00"
+"07/01/2026","Money In","","Example transfer","","","","$900.00"

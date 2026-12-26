@@ -1,6 +1,6 @@
 # Plan: read a bank's file after the bank changes its columns or wording (#50)
 
-> Status: approved by the maintainer on 2026-12-25, with the answers and additions below. **Only part 1a may start.**
+> Status: approved by the maintainer on 2026-12-25, with the answers and additions below. Part 1a is done (#215, #217, #223). The maintainer gave the go-ahead for part 1b on 2026-12-26 (#230).
 > Goes to `docs/plans/50-column-mapping.md` with the PR of part 1a. All examples are made up.
 
 ## Context
@@ -161,7 +161,11 @@ Golden files first, in a new folder `fixtures/imports/mapping/`, each with `inpu
 
 Unit tests: two possible matches, two columns for one field, repeated and empty column names, each personal-details rule, a renamed Description, the limits for a renamed number column (no trade; 1 of 1, 2 of 3, 3 of 4 and 7 of 9 trades pass; 9 of 10 and 8 of 10 pass), and no file text in any error or `repr`.
 
-## Part 1b: wording (one issue, one PR)
+## Part 1b: wording (#230, one PR)
+
+> **Decided while building:** the words are given to `read_schwab` apart from the column mapping, because they belong to the bank and not to one layout. In a file with the known columns, the extra checks for a mapped file don't run, because no column can be mixed up. A word that differs from a known one only in case, spaces or punctuation can only be matched to that known word.
+>
+> **Added by the maintainer after #225:** a currency column that spells out US dollars is read (M25), and the error for any other value now says that it "isn't clearly USD", which is also true for "$".
 
 Files: `mapping.py`, `schwab.py`, `rows.py`. `ImportedTransaction` gains `hash_label`, the known word that #51 puts in `row_hash`.
 

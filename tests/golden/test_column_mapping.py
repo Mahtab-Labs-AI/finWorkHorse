@@ -1,4 +1,7 @@
-"""Golden files of changed columns (#50). Conventions: fixtures/imports/mapping/README.md."""
+"""Golden files of changed columns and words (#50).
+
+Conventions: fixtures/imports/mapping/README.md.
+"""
 
 import csv
 import io
@@ -38,15 +41,18 @@ def expected(case: str, name: str) -> list[dict[str, str]]:
 
 
 def test_every_case_is_found() -> None:
-    assert (len(READ), len(STOPPED), len(ASKED)) == (6, 14, 3)
+    assert (len(READ), len(STOPPED), len(ASKED)) == (10, 14, 3)
 
 
 @pytest.mark.parametrize("case", READ)
 def test_mapped_file(case: str) -> None:
-    parsed = read_schwab(*load(case))
+    parsed = read_schwab(*load(case), optional(case, "words.json", {}))
     assert [as_row(item) for item in parsed.transactions] == expected(case, "transactions")
     extra = [[list(pair) for pair in item.extra] for item in parsed.transactions]
     assert extra == optional(case, "extra.json", [[] for _ in extra])
+    labels = [item.broker_label for item in parsed.transactions]
+    hashed = [item.hash_label for item in parsed.transactions]
+    assert hashed == optional(case, "hash_labels.json", labels)
     review = [{"line": str(row.line), "reason": row.reason} for row in parsed.review]
     assert review == expected(case, "review")
 
@@ -59,9 +65,18 @@ def test_it_reads_the_same_as_todays_layout(case: str) -> None:
     writer.writerow(COLUMNS)
     for row in csv.DictReader(io.StringIO(data.decode())):
         writer.writerow([row[str(mapping.columns[column])] for column in COLUMNS])
-    known = read_schwab(today.getvalue().encode())
-    mapped = [replace(item, extra=()) for item in read_schwab(data, mapping).transactions]
+    words = optional(case, "words.json", {})
+    known = read_schwab(today.getvalue().encode(), words=words)
+    mapped = [replace(item, extra=()) for item in read_schwab(data, mapping, words).transactions]
     assert mapped == known.transactions
+
+
+def test_new_wording_reads_the_same_as_the_old() -> None:
+    old = read_schwab((FIXTURES / "M11" / "old.csv").read_bytes())
+    new = read_schwab(*load("M11"), optional("M11", "words.json", {}))
+    assert [replace(item, broker_label=item.hash_label) for item in new.transactions] == (
+        old.transactions
+    )
 
 
 @pytest.mark.parametrize("case", STOPPED)

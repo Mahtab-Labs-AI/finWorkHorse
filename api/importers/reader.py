@@ -10,6 +10,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from api.importers.rows import Reason
+from api.schemas.activity import TransactionType
 
 MAX_BYTES = 10 * 1024 * 1024
 CENT = Decimal("0.01")
@@ -33,9 +34,11 @@ class NeedsReviewError(Exception):
 class Line:
     number: int  # Where the row starts in the file, from 1
     cells: tuple[str, ...]
-    # Only in a file with a column mapping, where `cells` are in the layout that we know
+    # Only in a file with a mapping, where `cells` are in the layout and the words that we know
     original: tuple[str, ...] | None = field(default=None, repr=False)
     extra: tuple[tuple[str, str], ...] = field(default=(), repr=False)  # (label, text)
+    label: str | None = field(default=None, repr=False)  # The file's word, if `cells` has another
+    kind: TransactionType | None = None  # What the user said a new kind of row is
 
 
 def read_lines(data: bytes, columns: Sequence[str], export: str) -> list[Line]:

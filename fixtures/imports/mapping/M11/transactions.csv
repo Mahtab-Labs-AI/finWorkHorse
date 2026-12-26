@@ -1,0 +1,4 @@
+lines,trade_date,seq,posted_date,type,broker_label,symbol,qty,price,amount,fees
+4,2026-07-02,1,2026-07-02,buy,Bought,ALDX,40,20.00,-800.00,0
+2,2026-07-02,2,2026-07-07,dividend,Dividend Paid,ALDX,,,2.00,0
+3,2026-07-06,1,2026-07-06,sell,Sold,ALDX,-10,21.005,210.03,0.02

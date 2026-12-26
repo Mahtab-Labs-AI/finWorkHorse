@@ -1,1 +1,1 @@
-The file has a currency other than USD. Only US dollars can be read.
+The file has a currency that isn't clearly USD. Only US dollars can be read.

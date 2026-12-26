@@ -1,18 +1,20 @@
-"""Read a bank's file whose columns were renamed, moved, added or removed (#50).
+"""Read a bank's file whose columns or words changed (#50).
 
-The user says once which column is which. The rows are then put in the layout that the bank's code
-knows, so that its own rules run unchanged. Errors name our columns, never the file's: a column name
-can hold anything. What a mapping may change: docs/architecture.md, "Changed bank files".
+The user says once which column is which, and what a new word means. The rows are then put in the
+layout that the bank's code knows, so that its own rules run unchanged. Errors name our columns,
+never the file's columns or words: those can hold anything. What a mapping may change:
+docs/architecture.md, "Changed bank files".
 """
 
 import json
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 
 from api.importers.reader import ImportFileError, Line, different_columns
+from api.schemas.activity import TransactionType
 
 MAX_KEPT = 100  # Longer text is a description
 # Names of columns that can't be kept as text: they describe, name a person or identify a security
@@ -22,6 +24,8 @@ _NOT_KEPT = re.compile(
     r"|issuer|company|security(?!\W*type)|cusip|sedol|(?<![a-z])isin|(?-i:ISIN)",
     re.IGNORECASE,
 )
+# In a word for a kind of row, these announce a text or a person
+_NOT_A_WORD = re.compile(r"desc|memo|note|detail|comment|name|account|acct|address", re.IGNORECASE)
 _DATE = re.compile(
     r"(?:(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12][0-9]|3[01])/(?:19|20)[0-9]{2}"
     r"|(?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]))"
@@ -45,6 +49,11 @@ _ACCOUNT = re.compile(
     rf"{_ACCOUNT_WORD}(?:name|number|num|no|nbr|id|nickname|title|registration(?:type)?|holder"
     r"|owner|last4?|and|description|desc|reference|ref|alias|label|suffix|ending(?:in)?)*"
 )
+_US_DOLLARS = {"usd", "us$"} | {
+    f"{country} {dollars}"
+    for country in ("us", "u.s.", "united states")
+    for dollars in ("dollar", "dollars")
+}
 _COMPLETED = {"cleared", "complete", "completed", "executed", "filled", "paid", "posted", "settled"}
 _TRADE = r"(?:trade|transaction|trans|txn|order|execution|exec|fill|payment|activity)"
 _ABOUT = r"(?:code|desc|description)?"
@@ -56,8 +65,8 @@ _ONLY = (
             r"|base|original|security|account|iso|fees?|commission)?"
             r"(?:currency|ccy|curr)(?:code|iso|type|name)?"
         ),
-        {"usd"},
-        "The file has a currency other than USD. Only US dollars can be read.",
+        _US_DOLLARS,
+        "The file has a currency that isn't clearly USD. Only US dollars can be read.",
     ),
     (
         # A state on its own could be a place
@@ -86,6 +95,15 @@ class KnownLayout:
     numbers: frozenset[str]  # Quantity, price and money: a mix-up here changes amounts
     other_names: Mapping[str, tuple[str, ...]]  # Only for suggestions; each name for one column
     needs_code: tuple[str, ...]  # Columns that change a result, so they can't just be ignored
+
+
+@dataclass(frozen=True, slots=True)
+class KnownWords:
+    """The words for kinds of rows that a bank's code reads."""
+
+    place: int  # Of their column in the known layout
+    known: frozenset[str]
+    kinds: frozenset[TransactionType]  # What a new kind of row may be: types the code can check
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +200,26 @@ def map_columns(
         kept = [] if wrong_length else mapping.kept.items()
         extra = tuple((label, cells[places[name]]) for name, label in kept if cells[places[name]])
         mapped.append(Line(line.number, row + wrong_length, line.cells, extra))
+    return mapped
+
+
+def map_words(bank: KnownWords, lines: list[Line], words: Mapping[str, str]) -> list[Line]:
+    """The rows with the words that the user matched: each new word -> the known word that it
+    replaces, or our type for a new kind of row. Any other new word is left for review."""
+    for word, meaning in words.items():
+        _check_word(bank, word, meaning)
+    kinds: dict[str, TransactionType] = {kind: kind for kind in bank.kinds}
+    mapped = []
+    for line in lines:
+        word = line.cells[bank.place] if len(line.cells) > bank.place else ""
+        meaning = words.get(word, "")
+        if meaning in bank.known:
+            cells = (*line.cells[: bank.place], meaning, *line.cells[bank.place + 1 :])
+            original = line.original or line.cells
+            line = replace(line, cells=cells, original=original, label=word)
+        elif meaning:
+            line = replace(line, kind=kinds[meaning])
+        mapped.append(line)
     return mapped
 
 
@@ -285,6 +323,24 @@ def _check_kept(headings: Sequence[str], rows: list[tuple[str, ...]], mapping: C
                 f"Column {place + 1} can't be kept: it may hold a description, personal details "
                 "or a security's number."
             )
+
+
+def _check_word(bank: KnownWords, word: str, meaning: str) -> None:
+    if meaning not in bank.known | bank.kinds:
+        raise MappingError("A word is matched to a kind of row that can't be read.")
+    # Without case, spaces and punctuation, so that "SELL TO OPEN" can't become a plain sell
+    same = {known for known in bank.known if _plain(known) == _plain(word)}
+    if same and meaning not in same:
+        raise MappingError("A known word always keeps its meaning, so it can't be changed.")
+    if (
+        not any(map(str.isalpha, word))
+        or _NOT_A_WORD.search(word)
+        or looks_personal(word)
+        or not can_keep(word)
+    ):
+        raise MappingError(
+            "A word can't be matched: it may hold a description or personal details."
+        )
 
 
 def _names_account(name: str) -> bool:
