@@ -147,7 +147,7 @@ def compare(name: str, *, details: bool) -> int:
     if not compared:
         print("Nothing was compared.")
     if details:
-        write_details(Path(name).resolve(), found, side, history)
+        write_details(Path(name).resolve(), exports.names, found, side, history)
         print("Details written.")
     if not compared:
         return NOTHING_COMPARED

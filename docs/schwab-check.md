@@ -85,7 +85,7 @@ The column "What" says what a row is:
 | may affect another ticker | A merger, a spin-off, a new name or something similar. Such a row can name only one of its tickers. A spin-off names the new company, so the old one stays in with its old cost |
 | row without a security | A row that may have moved shares, but doesn't show of which ticker |
 
-"File" and "Line" say where to look. Transactions files have the numbers that `columns` shows, and lines count from the top of the file. The last two kinds of row are facts from your own transactions, and so is the column "Facts". They never change a count.
+"File" and "Line" say where to look, and lines count from the top of the file. (`columns` and `compare` print only "Transactions file 1" and so on, in the order of the numbers in the file names, because a number could be private.) The last two kinds of row are facts from your own transactions, and so is the column "Facts". They never change a count.
 
 ## 6. Look into an unexplained line
 

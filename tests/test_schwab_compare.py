@@ -317,9 +317,9 @@ def test_unplaced_rows_are_announced_and_listed(folder: Path, run: Run) -> None:
     assert UNPLACED in run()[1]
     run("--details")
     assert listed(folder, "row without a security") == [
-        ("", "Reinvest Shares", "Transactions file 2", "2"),
-        ("", "Security Transfer", "Transactions file 1", "3"),
-        ("", "", "Transactions file 1", "4"),  # Too few cells, so none is sure to be the action
+        ("", "Reinvest Shares", "transactions-2.csv", "2"),
+        ("", "Security Transfer", "transactions.csv", "3"),
+        ("", "", "transactions.csv", "4"),  # Too few cells, so none is sure to be the action
     ]
 
 
@@ -338,12 +338,35 @@ def test_rows_that_can_affect_another_ticker_are_listed_and_change_no_count(
     (folder / "transactions.csv").write_bytes(transactions(SELL, row, BUY))
     code, out = run("--details")
     assert listed(folder, "may affect another ticker") == [
-        ("BIRX", action, "Transactions file 1", "3")
+        ("BIRX", action, "transactions.csv", "3")
     ]
     # Only the ticker that the row names is left out. ALDX still matches
     assert (code, before[0]) == (0, 0)
     assert "Matched              1        1\nExplained            0        0\n" in out
     assert "Not compared         0        1\n" in out
+
+
+@pytest.mark.parametrize("cells", [{"price": "ten"}, {"date": "3/3/2026"}, {"quantity": "x"}])
+def test_an_unreadable_name_change_is_listed_too(
+    folder: Path, run: Run, cells: dict[str, str]
+) -> None:
+    row = changed(BUY, **{"action": "Name Change", "symbol": "BIRX"} | cells)
+    (folder / "transactions.csv").write_bytes(transactions(SELL, row, BUY))
+    run("--details")
+    assert listed(folder, "may affect another ticker") == [
+        ("BIRX", "Name Change", "transactions.csv", "3")
+    ]
+
+
+def test_details_name_the_file_but_the_output_does_not(folder: Path, run: Run) -> None:
+    (folder / "transactions.csv").rename(folder / "transactions-7.csv")
+    row = changed(BUY, date="02/02/2026", action="Mystery", symbol="BIRX")
+    (folder / "transactions-98765432.csv").write_bytes(transactions(row))
+    _, out = run("--details")
+    assert listed(folder, "left out") == [("BIRX", "Mystery", "transactions-98765432.csv", "2")]
+    assert "98765432" not in out  # It could be a date or an account number
+    (folder / "transactions-98765432.csv").write_bytes(b"")
+    assert "Transactions file 2: The file is empty." in run()[1]
 
 
 @pytest.mark.parametrize("action", ["Reinvest Shares", "Journal", "Assigned", "Mystery"])
@@ -375,8 +398,8 @@ def test_details_show_both_sides_and_every_reason(folder: Path, run: Run) -> Non
     }
     assert found[1]["Kind"] == "left out: reinvested dividend; unknown action"
     assert listed(folder, "left out") == [
-        ("BIRX", "Reinvest Shares", "Transactions file 1", "3"),
-        ("BIRX", "Mystery", "Transactions file 1", "4"),
+        ("BIRX", "Reinvest Shares", "transactions.csv", "3"),
+        ("BIRX", "Mystery", "transactions.csv", "4"),
     ]
 
 
@@ -425,7 +448,7 @@ def test_a_ticker_change_is_one_line_on_each_side(folder: Path, run: Run) -> Non
     found = [(row["Symbol"], row["Kind"]) for row in details(folder) if row["What"] == "holding"]
     assert ("ALDX", "only on our side") in found
     assert ("BIRX", "only at Schwab") in found
-    number = ("00000EXA1", "Name Change", "Transactions file 1", "3")
+    number = ("00000EXA1", "Name Change", "transactions.csv", "3")
     assert listed(folder, "may affect another ticker") == [number]
     assert listed(folder, "row without a security") == [number]
 

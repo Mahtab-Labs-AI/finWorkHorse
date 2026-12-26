@@ -24,7 +24,9 @@ REORGANIZATION = re.compile(
 )
 
 
-def write_details(folder: Path, found: Sequence[Compared], side: OurSide, history: History) -> None:
+def write_details(
+    folder: Path, names: Sequence[str], found: Sequence[Compared], side: OurSide, history: History
+) -> None:
     """Replace details.csv, readable only by its owner. A link is replaced, never followed."""
     target = folder / "details.csv"
     if target.is_dir() and not target.is_symlink():
@@ -34,7 +36,7 @@ def write_details(folder: Path, found: Sequence[Compared], side: OurSide, histor
         with os.fdopen(handle, "w", encoding="utf-8", newline="") as file:
             writer = csv.DictWriter(file, FIELDS, restval="")
             writer.writeheader()
-            for number, row in enumerate(_rows(found, side, history), 1):
+            for number, row in enumerate(_rows(names, found, side, history), 1):
                 writer.writerow({"ID": f"D{number}"} | {k: _safe(v) for k, v in row.items()})
         os.replace(name, target)
     except BaseException:
@@ -43,7 +45,7 @@ def write_details(folder: Path, found: Sequence[Compared], side: OurSide, histor
 
 
 def _rows(
-    found: Sequence[Compared], side: OurSide, history: History
+    names: Sequence[str], found: Sequence[Compared], side: OurSide, history: History
 ) -> Iterator[dict[str, object]]:
     for each in found:
         if each.count == "matched" and not each.facts:
@@ -67,26 +69,27 @@ def _rows(
             "Symbol": reason.symbol,
             "Kind": reason.reason,
             "Action": reason.action,
-            "File": f"Transactions file {reason.file}" if reason.file else "",
+            "File": names[reason.file - 1] if reason.file else "",
             "Line": reason.line,
         }
     # Such a row names only one ticker. The other one stays in, with its old cost
     for row in history.review:
-        if row.item.reason == "corporate_action" or (
-            row.item.reason == "unknown_action" and REORGANIZATION.search(row.item.cells[1])
+        whole = len(row.item.cells) == len(COLUMNS) and row.item.reason != "option"
+        if whole and (
+            row.item.reason == "corporate_action" or REORGANIZATION.search(row.item.cells[1])
         ):
-            yield _row("may affect another ticker", row)
+            yield _row("may affect another ticker", names, row)
     for row in side.unplaced:
-        yield _row("row without a security", row)
+        yield _row("row without a security", names, row)
 
 
-def _row(what: str, row: Filed[ReviewRow]) -> dict[str, object]:
+def _row(what: str, names: Sequence[str], row: Filed[ReviewRow]) -> dict[str, object]:
     whole = len(row.item.cells) == len(COLUMNS)  # Otherwise no cell is sure to be the action
     return {
         "What": what,
         "Symbol": row.item.cells[2] if whole else "",
         "Action": row.item.cells[1] if whole else "",
-        "File": f"Transactions file {row.file}",
+        "File": names[row.file - 1],
         "Line": row.item.line,
     }
 
