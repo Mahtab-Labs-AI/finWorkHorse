@@ -1,10 +1,12 @@
 """The sign-in endpoints. Each names its own check, because some must work while signed out."""
 
+import asyncio
 import logging
 from dataclasses import asdict
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 
 from api.auth.discovery import ProviderUnavailable
@@ -18,6 +20,11 @@ logger = logging.getLogger(__name__)
 SIGN_IN_COOKIE = "__Host-fwh_sign_in"
 SIGN_IN_SECONDS = 600
 COOKIE_FLAGS: dict[str, Any] = {"path": "/", "secure": True, "httponly": True, "samesite": "lax"}
+
+# How many of the 40 worker threads that all sync routes share may wait for a provider. Without a
+# limit, strangers starting sign-ins during its outage would stall everyone who is signed in.
+SIGN_IN_THREADS = 10
+_sign_in_threads = asyncio.Semaphore(SIGN_IN_THREADS)
 
 router = APIRouter(prefix="/api/v1/auth")
 
@@ -48,9 +55,14 @@ def providers(request: Request) -> ProviderList:
 
 
 @router.get("/{provider}/sign-in", include_in_schema=False)
-def start_sign_in(provider: str, request: Request) -> Response:
+async def start_sign_in(provider: str, request: Request) -> Response:
     """Send the browser to the provider, which sends it back to the callback (#234)."""
     client = _client(request, provider)
+    async with _sign_in_threads:
+        return await run_in_threadpool(_start, client, provider, request)
+
+
+def _start(client: ProviderClient, provider: str, request: Request) -> Response:
     secrets = SignInSecrets.new()
     try:
         response = _redirect(client.authorization_url(secrets))

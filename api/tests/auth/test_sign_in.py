@@ -1,20 +1,24 @@
 """Starting a sign-in, for both providers (#213, ADR-0007)."""
 
+import asyncio
 import logging
 import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
+import httpx2
 import pytest
 from fakeredis import FakeRedis, FakeServer
 from fastapi.testclient import TestClient
 
+from api.auth import routes
 from api.auth.session import SessionStore
 from api.main import app
 from api.tests.auth.browser import Browser
@@ -113,6 +117,37 @@ def test_a_provider_outage_is_reported(browser: Browser, redis: Any) -> None:
 
     assert failure(browser.start()) == "unavailable"
     assert redis.keys() == []
+
+
+def test_a_silent_provider_leaves_threads_for_everyone_else(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answered = threading.Event()
+
+    def wait_for_the_provider(_: object) -> str:
+        answered.wait(10)
+        return "https://provider.example"
+
+    client = app.state.providers[browser.name]
+    monkeypatch.setattr(client, "authorization_url", wait_for_the_provider)
+    # A semaphore belongs to one event loop, and each run of this test has its own.
+    threads = asyncio.Semaphore(routes.SIGN_IN_THREADS)
+    monkeypatch.setattr(routes, "_sign_in_threads", threads)
+
+    async def burst() -> tuple[int, set[int]]:
+        transport = httpx2.ASGITransport(app=app)
+        async with httpx2.AsyncClient(transport=transport, base_url=PUBLIC_URL) as http:
+            # Twice the 40 worker threads that every sync route shares.
+            start = f"/api/v1/auth/{browser.name}/sign-in"
+            waiting = [asyncio.create_task(http.get(start)) for _ in range(80)]
+            await asyncio.sleep(0.3)
+            try:
+                other = await asyncio.wait_for(http.get("/api/v1/auth/session"), timeout=1)
+            finally:
+                answered.set()
+            return other.status_code, {done.status_code for done in await asyncio.gather(*waiting)}
+
+    assert asyncio.run(burst()) == (401, {303})
 
 
 def test_the_providers_are_listed_and_others_do_not_exist(browser: Browser) -> None:
