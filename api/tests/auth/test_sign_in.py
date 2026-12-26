@@ -2,15 +2,9 @@
 
 import asyncio
 import logging
-import os
-import socket
-import subprocess
-import sys
 import threading
-import time
-import urllib.request
 from typing import Any
-from urllib.error import HTTPError, URLError
+from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
 
 import httpx2
@@ -24,6 +18,7 @@ from api.main import app
 from api.tests.auth.browser import Browser
 from api.tests.auth.mock_issuer import CLIENT_SECRET, PUBLIC_URL, MockIssuer
 from api.tests.auth.test_startup import VALID
+from api.tests.server import output_of
 
 SIGN_IN_COOKIE = "__Host-fwh_sign_in"
 
@@ -191,28 +186,9 @@ def test_nothing_secret_is_logged(browser: Browser, caplog: pytest.LogCaptureFix
 
 
 def test_the_real_servers_access_log_has_no_code_or_state() -> None:
-    with socket.create_server(("127.0.0.1", 0)) as free:
-        port = free.getsockname()[1]
-    command = [sys.executable, "-m", "uvicorn", "api.main:app", "--port", str(port)]
-    env = {**os.environ, "AUTH_PROVIDERS": ""}
-    with subprocess.Popen(
-        command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
-    ) as server:
-        try:
-            base = f"http://127.0.0.1:{port}"
-            for _ in range(100):
-                try:
-                    urllib.request.urlopen(f"{base}/health?kept=yes").close()
-                    break
-                except URLError:
-                    time.sleep(0.1)
-            for path in ("/api/v1/auth/google/callback", "/api/v1/%61uth/google/callback"):
-                with pytest.raises(HTTPError):
-                    urllib.request.urlopen(f"{base}{path}?code=secret-code&state=secret-state")
-        finally:
-            server.terminate()
-        assert server.stdout is not None
-        log = server.stdout.read()
+    query = "?code=secret-code&state=secret-state"
+    callbacks = ("/api/v1/auth/google/callback", "/api/v1/%61uth/google/callback")
+    log = output_of("api.main:app", ["/health?kept=yes", *(path + query for path in callbacks)])
 
     assert log.count('uth/google/callback HTTP/1.1" 404') == 2
     assert "/health?kept=yes" in log

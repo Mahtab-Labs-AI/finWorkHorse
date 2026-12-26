@@ -1,0 +1,145 @@
+"""Secrets and email addresses never reach the log (#239). Every secret here is made up."""
+
+import logging
+import re
+import time
+
+import pytest
+
+from api.log_redaction import RedactingFormatter, Redactor
+from api.tests.log_probe import EMAIL, ROW, TOKEN
+from api.tests.server import output_of
+
+SECRET = "made-up.client+secret(1)[a]"
+ENV = {
+    "AUTH_GOOGLE_CLIENT_SECRET": SECRET,
+    "DATABASE_URL": "postgresql+psycopg://fwh_app:made%40up%2Fpassword@db:5432/finworkhorse",
+    "REDIS_URL": "redis://:raw/made@up@redis:6379/0",
+    "SECRETS_KEYS": "bmV3LW1hZGUtdXA=,b2xkLW1hZGUtdXA=",
+}
+hide = Redactor(ENV)
+
+
+def test_a_real_server_prints_no_planted_secret() -> None:
+    env = ENV | {"DECODED_PASSWORD": "made@up/password"}
+    callback = "/api/v1/{}/google/callback?{}=code-1&{}=state-1"
+    paths = [
+        "/health?kept=yes",
+        callback.format("auth", "code", "state"),
+        callback.format("%61uth", "c%6Fde", "state"),
+        "/other/callback?code=code-1&st%61te=state-1&page=2",
+        "/leak",
+    ]
+    log = output_of("api.tests.log_probe:app", paths, env)
+
+    planted = [EMAIL, TOKEN, ROW, "made@up", "code-1", "state-1", "made-up"]
+    assert [secret for secret in planted if secret in log] == []
+    # What is around them stays, once, and uvicorn's own lines look as they always do.
+    access = r'^INFO:     127\.0\.0\.1:\d+ - "GET {} HTTP/1\.1" {}$'
+    for line in (
+        access.format(r"/health\?kept=yes", "200 OK"),
+        access.format(
+            r"/other/callback\?code=\[redacted\]&st%61te=\[redacted\]&page=2", "404 Not Found"
+        ),
+        "^INFO:     Application startup complete.$",
+        "^harmless: 3 rows, reason=invalid_grant$",
+        r"^sent \[redacted\] for \[redacted\]$",
+        r"^the password is \[redacted\]$",
+        r"^WARNING: api\.tests\.log_probe: line \d+ of log_probe\.py can't be shown: TypeError$",
+        "^ERROR:    Exception in ASGI application$",
+        r"^sqlalchemy\.exc\.IntegrityError: .*duplicate key$",
+        r"^RuntimeError: no import for \[redacted\]$",
+    ):
+        assert len(re.findall(line, log, re.MULTILINE)) == 1, line
+    assert "Logging error" not in log
+
+
+def test_redaction_starts_before_the_settings_are_read() -> None:
+    log = output_of("api.tests.log_probe:app", ["/health"], {"REFUSE_TO_START": "yes"})
+    assert "RuntimeError: bad settings for [redacted]" in log
+    assert "Application startup failed" in log
+    assert EMAIL not in log
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        (f"client {SECRET}!", "client [redacted]!"),
+        (f"repr {SECRET + chr(10)!r}", r"repr '[redacted]\n'"),
+        # Split by a formatter that wraps and indents
+        (f"split {SECRET[:9]}\n    {SECRET[9:]} end", "split [redacted] end"),
+        ("made%40up%2Fpassword or made@up/password", "[redacted] or [redacted]"),
+        ("raw/made@up", "[redacted]"),
+        ("bmV3LW1hZGUtdXA= b2xkLW1hZGUtdXA=", "[redacted] [redacted]"),
+        ("redis://user:pw@host:6379/0", "redis://user:[redacted]@host:6379/0"),
+        ("postgresql://u:a@b@host/db", "postgresql://u:[redacted]@host/db"),
+        ("Authorization: Bearer made-up-access-token", "Authorization: Bearer [redacted]"),
+        (f"token={TOKEN}, next", "token=[redacted], next"),
+        ("key " + "sk-" + "x" * 24, "key [redacted]"),
+        ("key " + "AIza" + "x" * 24, "key [redacted]"),
+        ("Cookie: __Host-fwh_session=abc; a=b", "Cookie: __Host-fwh_session=[redacted]; a=b"),
+        ("{'__Host-fwh_sign_in': 'abc'}", "{'__Host-fwh_sign_in': '[redacted]'}"),
+        ("X-CSRF-Token: abc", "X-CSRF-Token: [redacted]"),
+        ("(b'x-csrf-token', b'abc')", "(b'x-csrf-token', b'[redacted]')"),
+        ("/a?key=abc&Access_Token=d#e", "/a?key=[redacted]&Access_Token=[redacted]#e"),
+        (f"to <{EMAIL}>", "to <[redacted]>"),
+        ("/a?hint=person%40example.test&b=1", "/a?hint=[redacted]&b=1"),
+        ("bad\nDETAIL:  x\ny\n[SQL: SELECT 1]", "bad\nDETAIL: [redacted]\n[SQL: SELECT 1]"),
+        ("bad\nCONTEXT:  JSON data: x", "bad\nCONTEXT: [redacted]"),
+        (r"Error('bad\nDETAIL:  x')", r"Error('bad\nDETAIL: [redacted]"),
+    ],
+)
+def test_secrets_are_hidden(text: str, shown: str) -> None:
+    assert hide(text) == shown
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Code refused: provider=google reason=invalid_grant",
+        'password authentication failed for user "fwh_app"',
+        "The CSRF token is missing or wrong",
+        "Bearer authentication is off",
+        "status code=404, state=closed",
+        "https://example.test:8443/a?page=2&codes=3",
+        "token = answer.get('id_token')",
+        "    @router.get('/session')",
+        "asked for more DETAIL: none",
+    ],
+)
+def test_harmless_lines_stay_as_they_are(text: str) -> None:
+    assert hide(text) == text
+
+
+@pytest.mark.parametrize("password", ["postgres", "finworkhorse", "short-1", ""])
+def test_a_common_or_short_password_does_not_hide_ordinary_words(password: str) -> None:
+    url = f"postgresql://finworkhorse:{password}@db/finworkhorse"
+    hide = Redactor({"POSTGRES_PASSWORD": password, "DATABASE_URL": url})
+    line = "short-1: finworkhorse connects to postgres"
+    assert hide(line) == line
+    if password:  # Still hidden where a password is expected
+        assert hide(url) == "postgresql://finworkhorse:[redacted]@db/finworkhorse"
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        *("a", "a@", "eyJ", "eyJ.", "sk-", "://a:", "?a", "&code=", "Bearer ", "%", "\n", " |"),
+        *("DETAIL:", "\nDETAIL:", "\\nDETAIL:", "__Host-fwh_", SECRET[:9], SECRET[:9] + "\n"),
+    ],
+)
+def test_a_long_line_is_quick(part: str) -> None:
+    # A visitor chooses the address in uvicorn's access line.
+    line = (part * 65_000)[:65_000]
+    start = time.perf_counter()
+    hide(line)
+    assert time.perf_counter() - start < 1
+
+
+def test_a_failure_hides_the_line_and_nothing_crashes() -> None:
+    def broken(_text: str) -> str:
+        raise RuntimeError(EMAIL)
+
+    record = logging.LogRecord("api.x", logging.ERROR, "/a/x.py", 7, "to %s", (EMAIL,), None)
+    shown = RedactingFormatter(logging.Formatter(), broken).format(record)
+    assert shown == "ERROR: api.x: line 7 of x.py can't be shown: RuntimeError"

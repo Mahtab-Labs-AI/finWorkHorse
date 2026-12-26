@@ -10,6 +10,7 @@ from analytics.money import install_context
 from api.auth.routes import router as auth_router
 from api.auth.session import current_session
 from api.auth.startup import lifespan as auth_lifespan
+from api.log_redaction import install_redaction
 from api.schemas.activity import LotPage, PageFilters, TransactionPage
 from api.schemas.common import NotImplementedYet, PortfolioFilters, refuse_repeated_filters
 from api.schemas.holdings import AllocationFilters, AllocationHistory, HoldingsTree
@@ -18,6 +19,7 @@ from api.schemas.performance import PerformanceSeries, PerformanceSummary, Serie
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    install_redaction()  # first, so that an error in the settings is redacted too
     install_context()  # before any request: worker threads copy it (ADR-0010 section 3)
     async with auth_lifespan(app):
         yield
