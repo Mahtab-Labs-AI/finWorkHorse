@@ -392,6 +392,17 @@ SETTLEMENT, ACCOUNT_TYPE = "settlement status", "account type"
         *((n, ("USD", "CAD"), NOT_USD) for n in ("Security Currency", "Net CCY", "Currency Name")),
         ("Account Type Description", ("Cash", "Roth IRA"), ACCOUNT_TYPE),
         ("Type of Account", ("Cash", "Roth IRA"), ACCOUNT_TYPE),
+        ("Account Type Name", ("Cash", "Roth IRA"), ACCOUNT_TYPE),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Account Description", "Account Ref")),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Account Name & Number", "IRA Account")),
+        *((n, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for n in ("Trading Account", "Account Ending In")),
+        ("Account Registration Type", ("Individual", "Roth IRA"), ACCOUNTS),
+        *(
+            (n, ("Filled", "Cancelled"), STATUS)
+            for n in ("Order Execution Status", "Trade Order State")
+        ),
+        ("Trade Settlement Status", ("Pending", "Cancelled"), SETTLEMENT),
+        *((n, ("USD", "CAD"), NOT_USD) for n in ("ISO Currency", "Fee Currency", "Commission CCY")),
     ],
 )
 def test_a_column_that_changes_the_result_stops_the_file(
@@ -457,6 +468,11 @@ def test_an_account_is_never_the_description(name: str) -> None:
     ("name", "values"),
     [
         ("Account", ("One", "", "One")),
+        ("Account", ("One", "ONE", "one")),
+        ("Account Registration Type", ("Individual", "Individual", "")),
+        ("Trade Settlement Status", ("Settled", "Pending", "")),
+        ("Account Status", ("Active", "Closed", "")),  # Not about the trade
+        ("To Account", ("One", "Two", "")),  # The other side of a transfer
         ("Currency", ("USD", "", "usd")),
         ("Status", ("Completed", "", "EXECUTED")),
         ("Status", ("Filled", "Paid", "Cleared")),
