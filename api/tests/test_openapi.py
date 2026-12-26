@@ -28,6 +28,7 @@ INTEGERS = {"limit", "missing_mark_count", "stale_mark_count", "xirr_days"}
 TEXT = {
     *("currency", "data_sources", "detail", "field", "group_path", "id", "label", "node", "nodes"),
     *("cursor", "dimension", "name", "next_cursor", "occ_symbol", "ticker", "underlying_ticker"),
+    *("amr", "csrf_token", "provider"),
 }
 FASTAPI_SCHEMAS = {"HTTPValidationError", "ValidationError"}
 
@@ -135,9 +136,12 @@ def test_the_check_accepts_a_money_string() -> None:
 
 
 @pytest.mark.parametrize(("path", "model"), STUBS.items())
-def test_stub_publishes_its_model_and_returns_501(path: str, model: str) -> None:
+def test_stub_publishes_its_model_and_returns_501(
+    signed_in: TestClient, path: str, model: str
+) -> None:
     responses = app.openapi()["paths"][path]["get"]["responses"]
 
     assert responses["200"]["content"]["application/json"]["schema"]["$ref"].endswith(f"/{model}")
     assert "501" in responses
-    assert TestClient(app).get(path).status_code == 501
+    assert signed_in.get(path).status_code == 501
+    assert TestClient(app).get(path).status_code == 401

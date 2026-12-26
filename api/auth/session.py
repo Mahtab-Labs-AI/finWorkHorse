@@ -1,5 +1,6 @@
-"""Sign-in sessions in Redis (ADR-0007 decision 2)."""
+"""Sign-in sessions in Redis, and the check that every request passes (ADR-0007 decision 2)."""
 
+import hmac
 import json
 import logging
 import secrets
@@ -11,14 +12,18 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 from hashlib import sha256
-from typing import Any, Self
+from typing import Annotated, Any, Self
 from uuid import UUID
 
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException, Request
 from redis import Redis, RedisError
 
 logger = logging.getLogger(__name__)
 
+# __Host- makes browsers refuse the cookie unless it is Secure, for Path=/ and from this exact host.
+COOKIE = "__Host-fwh_session"
+CSRF_HEADER = "X-CSRF-Token"
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 IDLE_SECONDS = 3600
 MAX_SECONDS = 12 * 3600
 REDIS_TIMEOUT_SECONDS = 2
@@ -132,3 +137,21 @@ class SessionStore:
     def delete(self, cookie: str) -> None:
         with _redis_errors():
             self._redis.delete(_key(cookie))
+
+
+def current_session(request: Request) -> Session:
+    """The signed-in session. A request that may change data must also carry its CSRF token."""
+    cookie = request.cookies.get(COOKIE)
+    # No store means that no provider is configured, so nobody can be signed in.
+    store: SessionStore | None = getattr(request.app.state, "sessions", None)
+    session = store.read(cookie) if store and cookie else None
+    if session is None:
+        raise HTTPException(status_code=401, detail="Not signed in")
+    if request.method not in SAFE_METHODS:
+        sent = request.headers.get(CSRF_HEADER, "")
+        if not hmac.compare_digest(sent.encode(), session.csrf_token.encode()):
+            raise HTTPException(status_code=403, detail="The CSRF token is missing or wrong")
+    return session
+
+
+CurrentSession = Annotated[Session, Depends(current_session)]

@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 
 from analytics.money import install_context
 from api.auth.config import lifespan as auth_lifespan
+from api.auth.routes import router as auth_router
+from api.auth.session import current_session
 from api.schemas.activity import LotPage, PageFilters, TransactionPage
 from api.schemas.common import NotImplementedYet, PortfolioFilters, refuse_repeated_filters
 from api.schemas.holdings import AllocationFilters, AllocationHistory, HoldingsTree
@@ -23,11 +25,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="finWorkHorse API", lifespan=lifespan)
 
-# Stubs that publish the contract the web client is generated from (#44). They hold no data; each
-# is replaced when its endpoint is built.
+# Every route here needs a sign-in, and a CSRF token when it changes data
+# (api/tests/test_every_route.py). The sign-in runs before the filters are checked, but FastAPI
+# reads a JSON body before either.
+# These are stubs that publish the contract the web client is generated from (#44). They hold no
+# data; each is replaced when its endpoint is built.
 v1 = APIRouter(
     prefix="/api/v1",
-    dependencies=[Depends(refuse_repeated_filters)],
+    dependencies=[Depends(current_session), Depends(refuse_repeated_filters)],
     responses={501: {"model": NotImplementedYet}},
 )
 
@@ -37,8 +42,9 @@ def _not_implemented() -> HTTPException:
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    """Liveness only: the process is up. Database and Redis checks arrive when the API uses them."""
+async def health() -> dict[str, str]:
+    """Liveness only: the process is up, whatever the database and Redis do."""
+    # Async, so it needs no worker thread. Requests waiting for a silent Redis can hold all of them.
     return {"status": "ok"}
 
 
@@ -79,3 +85,4 @@ def transactions(filters: Annotated[PageFilters, Query()]) -> TransactionPage:
 
 
 app.include_router(v1)
+app.include_router(auth_router)

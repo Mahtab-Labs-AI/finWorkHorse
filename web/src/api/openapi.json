@@ -8,7 +8,7 @@
     "/health": {
       "get": {
         "summary": "Health",
-        "description": "Liveness only: the process is up. Database and Redis checks arrive when the API uses them.",
+        "description": "Liveness only: the process is up, whatever the database and Redis do.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
@@ -1075,6 +1075,37 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/session": {
+      "get": {
+        "summary": "Session Info",
+        "description": "Whether and how this browser is signed in. 401 when it isn't.",
+        "operationId": "session_info_api_v1_auth_session_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/sign-out": {
+      "post": {
+        "summary": "Sign Out",
+        "description": "End this browser's session at once. The provider's own session is left alone.",
+        "operationId": "sign_out_api_v1_auth_sign_out_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           }
         }
       }
@@ -2452,6 +2483,41 @@
         ],
         "title": "SeriesPoint",
         "description": "One day of a series."
+      },
+      "SessionInfo": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider",
+            "description": "The configured name of the sign-in provider."
+          },
+          "amr": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Amr",
+            "description": "Authentication methods, if the provider reported any."
+          },
+          "mfa_reported": {
+            "type": "boolean",
+            "title": "Mfa Reported",
+            "description": "False also when the provider doesn't say."
+          },
+          "csrf_token": {
+            "type": "string",
+            "title": "Csrf Token",
+            "description": "Send as X-CSRF-Token with every POST, PUT, PATCH, DELETE."
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "amr",
+          "mfa_reported",
+          "csrf_token"
+        ],
+        "title": "SessionInfo"
       },
       "Transaction": {
         "properties": {
