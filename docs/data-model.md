@@ -142,9 +142,10 @@ Benchmarks read `prices_daily.adj_close` so every comparison is total return.
 
 A closure is its opening and closing transaction ids, closing date, security id, realized P&L, currency and calc\_version. An unknown P&L is a null inside `before` or `after`, never zero.
 
-- **Money is text,** at the scale of its column (`"500.000000"`), next to its `currency`. `record` refuses a float, NaN and infinity.
-- **Never in an entry:** tokens, keys, email addresses, account numbers, file names, broker descriptions, `broker_label`, account names or notes. When such a field is edited, the entry only names it, in a `text_changed` list. `record` refuses any text that isn't a short code: letters, underscores and at most 3 digits, up to 40 characters. It can't tell a single plain word, such as a one-word account name, from a code.
+- **Money is text,** at the scale of its column (`"500.000000"`), next to its `currency`. The writer passes a `Decimal`. `record` refuses a float, NaN and infinity. A whole number is only for counts and versions, from 0 to 9,999,999.
+- **Never in an entry:** tokens, keys, email addresses, account numbers, file names, broker descriptions, `broker_label`, or account names, broker names (`accounts.broker`) and notes. When such a field is edited, the entry only names it, in a `text_changed` list. `record` refuses any text that isn't a short code: letters, underscores and at most 3 digits, up to 40 characters. This catches mistakes, not everything: a one-word account name, a masked account number such as `x123` or a key made only of letters still passes. Whoever adds an action must keep them out.
 - **Size.** `before` and `after` are JSON objects of at most 4,096 bytes each. A larger one fails the whole transaction.
+- **Order.** `at` is when the entry was written, not when its transaction began, so a change that waited for another is logged after it.
 - **A new action** goes in the list in `api/audit.py` and in the table above. The database checks only the format ([ADR-0009](adr/0009-schema-conventions.md) rule 7).
 - **What it describes can be deleted.** `entity_id` has no foreign key, so deleting an account keeps its entries. A cascading key would let the app delete entries that way.
 - **A user with entries can't be deleted** until account deletion is specified. It should delete the entries too, because they are that person's data.

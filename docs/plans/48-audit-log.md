@@ -38,7 +38,7 @@ PRs 2 and 3 each add a line to the startup code in `api/main.py`, which #213 als
 | `entity` | `text NOT NULL`: the kind of thing, such as `account` | App |
 | `entity_id` | `uuid NOT NULL`: which one. **No foreign key** | App |
 | `before`, `after` | `jsonb`, null when there was nothing before or after | App |
-| `at` | `timestamptz NOT NULL DEFAULT now()` | Database only |
+| `at` | `timestamptz NOT NULL DEFAULT clock_timestamp()`: when the entry was written | Database only |
 
 - **Checks:** `action` and `entity` match `^[a-z][a-z_]{0,49}$`. `before` and `after` are JSON objects of at most 4,096 bytes, and at least one is present.
 - **Index:** (`user_id`, `entity_id`, `at`), to read one account's history. It replaces the usual index on `user_id` alone.
@@ -81,7 +81,7 @@ PRs 2 and 3 each add a line to the startup code in `api/main.py`, which #213 als
 - The security and date are included because an undo followed by a new import gives the transactions new ids.
 - #202 writes its entries in the rebuild's own transaction, so a failed rebuild logs nothing.
 
-**Never in an entry:** tokens, keys, email addresses, file names, broker descriptions, `broker_label`, account names or notes. If a text field is edited, the entry gives only the field's name, in `text_changed`.
+**Never in an entry:** tokens, keys, email addresses, file names, broker descriptions, `broker_label`, account names, broker names or notes. If a text field is edited, the entry gives only the field's name, in `text_changed`.
 
 ### The one function that writes
 
@@ -103,8 +103,9 @@ def record(conn: Connection, user_id: UUID, *entries: Entry) -> None
 
 - It works in the caller's transaction and never commits. The change and its entry are saved together or not at all.
 - **Money:** a `Decimal` is saved as text with its own number of decimals (`"500.000000"`). A `float` is a `TypeError`. NaN and infinity are refused. JSON numbers are used only for whole counts and versions.
-- **Text:** only short codes are accepted: letters, underscores and at most 3 digits, up to 40 characters (`preview`, `USD`, `401k`). That refuses email addresses, descriptions, account numbers and tokens. The error names the field, never its value.
-- **Limit:** a single plain word, such as a one-word account name, would pass this check. The table above and code review cover that.
+- **Text:** only short codes are accepted: letters, underscores and at most 3 digits, up to 40 characters (`preview`, `USD`, `401k`). That catches email addresses, descriptions, full account numbers and session tokens. The error names the field, never its value.
+- **Whole numbers:** only 0 to 9,999,999, so a full account number is refused here too.
+- **Limit:** the check catches mistakes, not everything. A one-word account name, `x123` or a key made only of letters would pass. The table above and code review cover that.
 
 ### Files
 
@@ -228,6 +229,7 @@ Errors are raised outside `except` blocks, as in `api/auth/`, so no library erro
 
 - **Accepted sign-in:** the entry is written in the same transaction as `auth_resolve_user`, right after it returns the user's id, and before the session is made. So there is never a session without an entry. If Redis then fails, there can be an entry without a session.
 - **If the entry can't be saved, the sign-in fails.** Both use the same database, so this adds no new way to fail.
+- **Provider names:** `AUTH_PROVIDERS` allows names that the log refuses, such as `okta2026` (4 digits) or one over 40 characters. Every sign-in with it would then fail. So this PR gives provider names the same limit at startup, with a test. *(Found in the review of PR 1.)*
 - **Refused sign-in:** no entry. There is no user to attach it to, and a row without a user would break the rule that every tenant row has one. The app log already records the provider and a fixed reason code, such as `email_unverified`, and #213 adds the allowlist refusal. Never the email address.
 - **Tests, on the real database:** a first and a second sign-in each add one entry for the right user. A refused one adds none. The entry has no email, subject or token. If saving the entry fails, there is no new user and no session.
 

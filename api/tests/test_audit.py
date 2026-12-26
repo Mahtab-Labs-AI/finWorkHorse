@@ -20,7 +20,7 @@ ID = UUID("0193f3a0-0000-7000-8000-00000000000a")
         (Decimal("1E+3"), "1000"),
         (Decimal("0.00000001"), "0.00000001"),
         (None, None),  # Unknown P&L: never zero
-        (3, 3),
+        (9_999_999, 9_999_999),
         (True, True),
         (ID, str(ID)),
         (date(2026, 2, 2), "2026-02-02"),
@@ -50,6 +50,13 @@ def test_an_amount_must_be_finite(value: str) -> None:
 def test_other_types_are_refused(value: Value) -> None:
     with pytest.raises(TypeError, match="realized_pnl"):
         to_json({"realized_pnl": value})
+
+
+@pytest.mark.parametrize("value", [12345678, 10_000_000, -1])
+def test_a_whole_number_must_look_like_a_count(value: int) -> None:
+    with pytest.raises(ValueError, match="row_count") as error:
+        to_json({"row_count": value})
+    assert str(value) not in str(error.value)
 
 
 PRIVATE = [

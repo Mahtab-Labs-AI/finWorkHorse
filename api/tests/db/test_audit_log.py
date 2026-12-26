@@ -48,11 +48,10 @@ def test_an_entry_is_read_back_as_it_was_written(app_engine: Engine, user_id: UU
         record(conn, user_id, Entry("realized_pnl_recalculated", "account", account_id, before))
         changed = Entry("realized_pnl_recalculated", "account", account_id, before, after)
         record(conn, user_id, changed)
-        rows = conn.execute(
-            text(f"SELECT {COLUMNS}, at = now() FROM audit_log ORDER BY after NULLS FIRST")
-        ).all()
+        rows = conn.execute(text(f"SELECT {COLUMNS}, at > now() FROM audit_log ORDER BY at")).all()
     key = (user_id, "realized_pnl_recalculated", "account", account_id, before)
-    # A closure that is gone has no "after"; an unknown P&L is a null inside it.
+    # A closure that is gone has no "after"; an unknown P&L is a null inside it. The time is
+    # when the entry was written, not when its transaction began, which may have waited for another.
     assert [tuple(row) for row in rows] == [
         (*key, None, True),
         (*key, {"realized_pnl": "500.000000", "calc_version": 2}, True),

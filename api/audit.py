@@ -25,9 +25,11 @@ Action = Literal[
     "realized_pnl_recalculated",
     "sign_in",
 ]
-# Letters, underscores and at most 3 digits, such as "SPECIFIC_ID" or "401k". That refuses an email
-# address, a description, an account number and a token. A single plain word still passes.
+# Letters, underscores and at most 3 digits, such as "SPECIFIC_ID" or "401k". That catches an email
+# address, a description, a full account number or a session token passed by mistake. It can't catch
+# everything: a plain word, "x123" or a key made of letters passes, so never pass one here.
 _CODE = re.compile(r"(?=.*[A-Za-z])(?!(?:.*[0-9]){4})[A-Za-z0-9_]{1,40}")
+_MAX_COUNT = 9_999_999  # Whole numbers are counts and versions. Account numbers are longer
 _INSERT = """
     INSERT INTO audit_log (user_id, action, entity, entity_id, before, after)
     VALUES (:user_id, :action, :entity, :entity_id, CAST(:before AS jsonb), CAST(:after AS jsonb))
@@ -71,7 +73,11 @@ def to_json(values: Mapping[str, Value] | None) -> str | None:
 
 def _plain(field: str, value: Value) -> bool | int | str | list[str] | None:
     match value:
-        case None | bool() | int():
+        case None | bool():
+            return value
+        case int():
+            if not 0 <= value <= _MAX_COUNT:
+                raise ValueError(f"audit entry: {field} must be a count of at most {_MAX_COUNT}")
             return value
         case Decimal():  # As text, so that no reader can turn money into a float
             if not value.is_finite():

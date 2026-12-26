@@ -37,7 +37,14 @@ def upgrade() -> None:
         sa.Column("entity_id", sa.Uuid(), nullable=False),
         sa.Column("before", postgresql.JSONB(), nullable=True),
         sa.Column("after", postgresql.JSONB(), nullable=True),
-        sa.Column("at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        # When the entry was written. now() is when its transaction began, so a change that waited
+        # for another one would be logged as the earlier of the two.
+        sa.Column(
+            "at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.func.clock_timestamp(),
+        ),
         # Only the format: the list of actions is in api/audit.py (ADR-0009 rule 7).
         *(
             sa.CheckConstraint(f"{column} ~ '^[a-z][a-z_]{{0,49}}$'", name=f"{column}_format")
