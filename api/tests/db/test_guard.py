@@ -27,6 +27,7 @@ EXPECTED = {
     "lots",
     "lot_closures",
     "lot_flags",
+    "audit_log",
 }
 # Rebuilt from transactions, so every row says which rules made it (ADR-0010 section 8).
 DERIVED = {"lots", "lot_closures", "lot_flags", "valuation_daily"}
@@ -51,6 +52,9 @@ GRANTS = {
     "user_identities": {"SELECT"},
     "currencies": {"SELECT"},
     "securities": {"SELECT"},
+    # Added to and read, never changed. The database alone sets id and at.
+    "audit_log": {"SELECT"}
+    | {f"INSERT ({c})" for c in ("user_id", "action", "entity", "entity_id", "before", "after")},
 }
 # On functions and the schema itself, PUBLIC's default USAGE included.
 OTHER_GRANTS = {
