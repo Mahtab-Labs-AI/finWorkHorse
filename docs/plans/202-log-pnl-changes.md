@@ -250,7 +250,7 @@ Buy 10 AAA for 0.00 (t1) and 10 BBB for 100.00 (t2) on 2025-01-02. On 2025-02-03
   - unknown on both sides gives no change
   - the same key twice on one side raises an error, also when the opening transaction is null
 - [x] **3. Write `pnl_changes`** until steps 1 and 2 pass.
-- [ ] **4. Failing database tests** in `test_log_pnl_changes.py`:
+- [x] **4. Failing database tests** in `test_log_pnl_changes.py`:
 
 | Test | Proves |
 | --- | --- |
@@ -266,9 +266,9 @@ Buy 10 AAA for 0.00 (t1) and 10 BBB for 100.00 (t2) on 2025-01-02. On 2025-02-03
 | Newer rows in one table or in all, with older ones in the others | `lock_account` and `rebuild_lots` both refuse. The same rows, ids and versions, and no entry |
 | Old rows, and a lot method the engine doesn't support | `lock_account` refuses and changes nothing |
 
-- [ ] **5. Change `rebuild.py`** until they pass. The existing tests in `test_rebuild_lots.py` must still pass. *Changed while building:* their `broken` fixture made a rebuild fail by setting `CALC_VERSION` to 0, which now counts as older code. It breaks an insert instead; the tests are the same.
-- [ ] **6. Update the docs.**
-- [ ] **7. Check:** `make golden`, `make lint-python test-python`, `make migrations-check` on an empty throwaway database, then `/code-review`. Each PR closes its own issue, and I stop after each. No merging. Step 7 applies to both PRs; only the second needs `make migrations-check`.
+- [x] **5. Change `rebuild.py`** until they pass. The existing tests in `test_rebuild_lots.py` must still pass. *Changed while building:* their `broken` fixture made a rebuild fail by setting `CALC_VERSION` to 0, which now counts as older code. It breaks an insert instead; the tests are the same.
+- [x] **6. Update the docs.**
+- [x] **7. Check:** `make golden`, `make lint-python test-python`, `make migrations-check` on an empty throwaway database, then `/code-review`. Each PR closes its own issue, and I stop after each. No merging. Step 7 applies to both PRs; only the second needs `make migrations-check`.
 
 ## Size
 
