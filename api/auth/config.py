@@ -1,18 +1,22 @@
 """Sign-in settings from the environment, checked when the app starts (ADR-0007).
 
 AUTH_PROVIDERS lists provider names. Each NAME needs AUTH_NAME_ISSUER, AUTH_NAME_CLIENT_ID and
-AUTH_NAME_CLIENT_SECRET. With any provider, AUTH_PUBLIC_URL (the address people open the app at)
-and AUTH_ALLOWED_EMAILS (who may sign in) are required too. AUTH_NAME_MFA_CAPABLE and
+AUTH_NAME_CLIENT_SECRET. With any provider, AUTH_PUBLIC_URL (the address people open the app at),
+AUTH_ALLOWED_EMAILS (who may sign in) and REDIS_URL are required too. AUTH_NAME_MFA_CAPABLE and
 AUTH_REQUIRE_MFA default to false.
 """
 
+import json
 import os
 import re
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from hashlib import sha256
 
 from fastapi import FastAPI
+
+from api.auth.session import SessionStore
 
 
 class AuthConfigError(Exception):
@@ -34,6 +38,13 @@ class AuthSettings:
     require_mfa: bool
     public_url: str = ""
     allowed_emails: frozenset[str] = field(default=frozenset(), repr=False)  # lower case
+    redis_url: str = field(default="", repr=False)
+
+    def fingerprint(self) -> str:
+        """Changes when the rules on who may sign in do, which ends every session."""
+        providers = sorted([p.name, p.issuer, p.client_id] for p in self.providers)
+        rules = [providers, sorted(self.allowed_emails), self.require_mfa]
+        return sha256(json.dumps(rules).encode()).hexdigest()
 
 
 def _flag(env: Mapping[str, str], name: str) -> bool:
@@ -94,7 +105,12 @@ def load_settings(env: Mapping[str, str]) -> AuthSettings:
     require_mfa = _flag(env, "AUTH_REQUIRE_MFA")
     if not providers:
         return AuthSettings(providers, require_mfa)
-    settings = AuthSettings(providers, require_mfa, _public_url(env), _allowed_emails(env))
+    redis_url = env.get("REDIS_URL", "")
+    if not re.fullmatch(r"rediss?://\S+", redis_url):
+        raise AuthConfigError("REDIS_URL must be a redis:// or rediss:// URL")
+    settings = AuthSettings(
+        providers, require_mfa, _public_url(env), _allowed_emails(env), redis_url
+    )
     incapable = [provider.name for provider in settings.providers if not provider.mfa_capable]
     if settings.require_mfa and incapable:
         raise AuthConfigError(
@@ -105,5 +121,15 @@ def load_settings(env: Mapping[str, str]) -> AuthSettings:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    app.state.auth = load_settings(os.environ)
-    yield
+    settings = app.state.auth = load_settings(os.environ)
+    sessions = (
+        SessionStore.connect(settings.redis_url, settings.fingerprint())
+        if settings.providers
+        else None
+    )
+    app.state.sessions = sessions
+    try:
+        yield
+    finally:
+        if sessions:
+            sessions.close()

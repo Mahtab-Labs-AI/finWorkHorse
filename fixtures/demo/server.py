@@ -15,6 +15,7 @@ from api.schemas.activity import LotPage, PageFilters, TransactionPage
 from api.schemas.common import NotImplementedYet, PortfolioFilters, refuse_repeated_filters
 from api.schemas.holdings import AllocationFilters, AllocationHistory, HoldingsTree
 from api.schemas.performance import PerformanceSeries, PerformanceSummary, SeriesFilters
+from api.schemas.session import SessionInfo
 from fixtures.demo.build import END, HERE, PERIOD, _id
 
 SCOPES = {_id("account", key): key for key in ("taxable", "roth")}
@@ -114,6 +115,17 @@ def transactions(filters: Annotated[PageFilters, Query()]) -> TransactionPage:
     end = filters.to.isoformat() if filters.to else END
     rows = [row for row in page["items"] if start <= row["trade_date"] <= end]
     return TransactionPage.model_validate(_page({**page, "items": rows}, filters))
+
+
+# The demo is always signed in, and nothing here checks it: the data is invented.
+@app.get("/api/v1/auth/session")
+def session_info() -> SessionInfo:
+    return SessionInfo(provider="demo", amr=["mfa"], mfa_reported=True, csrf_token="demo")
+
+
+@app.post("/api/v1/auth/sign-out", status_code=204)
+def sign_out() -> None:
+    return None
 
 
 app.include_router(v1)

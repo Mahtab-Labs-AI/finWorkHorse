@@ -9,6 +9,7 @@ from fastapi import Depends, HTTPException
 from psycopg.pq import TransactionStatus
 from sqlalchemy import Connection
 
+from api.auth.session import CurrentSession
 from api.db.session import POOL_SIZE, app_database, set_current_user
 
 # After this long a request gets a 503. The pool's own timeout never applies, because only as many
@@ -17,9 +18,9 @@ SLOT_WAIT_SECONDS = 10.0
 _free_connections = asyncio.Semaphore(POOL_SIZE)
 
 
-def current_user_id() -> UUID:
-    """The signed-in user. Refuses everyone until #31 reads it from the session (ADR-0007)."""
-    raise HTTPException(status_code=401, detail="Not signed in")
+def current_user_id(session: CurrentSession) -> UUID:
+    """The signed-in user."""
+    return session.user_id
 
 
 async def connection_slot() -> AsyncIterator[None]:
