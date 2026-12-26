@@ -6,7 +6,7 @@ dividends and bank transfers among them.
 
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
@@ -15,8 +15,11 @@ from itertools import groupby, pairwise
 from api.importers.mapping import (
     ColumnMap,
     KnownLayout,
+    KnownWords,
     MappingError,
+    WordsNeededError,
     map_columns,
+    map_words,
     renames_numbers,
     require_proof,
 )
@@ -86,6 +89,12 @@ REVIEW: dict[str, Reason] = {
     **dict.fromkeys(("Stock Merger", "Spin-off", "Cash In Lieu"), "corporate_action"),
     **dict.fromkeys(("Reverse Split", "Stock Split", "Stock Split Adj"), "split"),
 }
+WORDS = KnownWords(
+    place=COLUMNS.index("Action"),
+    known=frozenset({*TRADES, *CASH, JOURNAL, *REVIEW}),
+    kinds=frozenset({*TRADES.values(), *CASH.values(), "deposit", "withdrawal"}),
+    trades=frozenset({*TRADES, *TRADES.values()}),
+)
 ZERO = Decimal(0)
 
 
@@ -95,6 +104,8 @@ class _Row:
     trade_date: date
     posted_date: date
     action: str
+    label: str  # The action as it came
+    kind: TransactionType | None  # Of an action that only the user knows
     symbol: str
     description: str
     qty: Decimal | None
@@ -104,13 +115,17 @@ class _Row:
     extra: tuple[tuple[str, str], ...]
 
 
-def read_schwab(data: bytes, mapping: ColumnMap | None = None) -> ParsedFile:
-    """`mapping` is only used for a file whose columns aren't exactly COLUMNS."""
+def read_schwab(
+    data: bytes, mapping: ColumnMap | None = None, words: Mapping[str, str] | None = None
+) -> ParsedFile:
+    """`mapping` is only used for a file whose columns aren't exactly COLUMNS. `words` is used for
+    any file, because Schwab can change an action and keep its columns."""
     headings, lines = read_table(data)
     if headings == COLUMNS:
         mapping = None
     else:
         lines = map_columns(LAYOUT, headings, lines, mapping)
+    lines = map_words(WORDS, lines, words or {})
     require_rows(lines)
     renamed = mapping is not None and renames_numbers(LAYOUT, mapping)
     try:
@@ -147,8 +162,13 @@ def read_schwab(data: bytes, mapping: ColumnMap | None = None) -> ParsedFile:
 def _prove(lines: list[Line]) -> None:
     """Count the trades whose numbers fit, whatever their date and symbol."""
     passed = failed = unread = 0
+    unknown: dict[str, None] = {}  # In the file's order
     for line in lines:
-        if len(line.cells) != len(COLUMNS) or line.cells[1] not in TRADES:
+        if len(line.cells) != len(COLUMNS):
+            continue
+        if not _trade_type(line.cells[1], line.kind):
+            if line.cells[1] and not line.kind and line.cells[1] not in WORDS.known:
+                unknown[line.cells[1]] = None
             continue
         action, symbol = line.cells[1:3]
         try:
@@ -162,6 +182,8 @@ def _prove(lines: list[Line]) -> None:
             passed += 1
         except NeedsReviewError:
             failed += 1
+    if unknown and not passed + failed:
+        raise WordsNeededError(tuple(unknown))
     require_proof(passed, failed, unread)
 
 
@@ -217,6 +239,8 @@ def _read(line: Line) -> _Row:
         trade_date=trade_date,
         posted_date=posted_date,
         action=action,
+        label=line.label or action,
+        kind=line.kind,
         symbol=symbol,
         description=description,
         qty=quantity(qty),
@@ -231,11 +255,15 @@ def _transaction(line: Line) -> ImportedTransaction:
     if len(line.cells) == len(COLUMNS) and (reason := REVIEW.get(line.cells[1])):
         raise NeedsReviewError(reason)
     row = _read(line)
-    if row.action in TRADES:
-        return _trade(row, TRADES[row.action])
-    if row.action in CASH or row.action == JOURNAL:
+    if kind := _trade_type(row.action, row.kind):
+        return _trade(row, kind)
+    if row.kind or row.action in CASH or row.action == JOURNAL:
         return _cash(row)
     raise NeedsReviewError("unknown_action")
+
+
+def _trade_type(action: str, kind: TransactionType | None) -> TransactionType | None:
+    return kind if kind in TRADES.values() else TRADES.get(action)
 
 
 def _trade(row: _Row, kind: TransactionType) -> ImportedTransaction:
@@ -258,14 +286,20 @@ def _cash(row: _Row) -> ImportedTransaction:
         raise NeedsReviewError("unexpected_value")
     if row.amount is None:
         raise NeedsReviewError("missing")
-    if row.action == JOURNAL:
+    if row.action == JOURNAL or row.kind in ("deposit", "withdrawal"):
         if row.symbol:
             raise NeedsReviewError("unexpected_value")
-        if not row.amount:
+        kind: TransactionType = "deposit" if row.amount > 0 else "withdrawal"
+        if not row.amount or row.kind not in (None, kind):
             raise NeedsReviewError("sign")
-        return _make(row, "deposit" if row.amount > 0 else "withdrawal", None, amount=row.amount)
-    if row.action == "Bank Interest" and row.amount < 0:
+        return _make(row, kind, None, amount=row.amount)
+    if row.amount < 0 and (
+        row.action == "Bank Interest" or (row.kind == "interest" and not row.symbol)
+    ):
         raise NeedsReviewError("sign")  # A charge would be a fee, a reversal would be interest
+    if row.kind:
+        optional = row.kind in ("interest", "fee") and not row.symbol
+        return _make(row, row.kind, None if optional else _ticker(row.symbol), amount=row.amount)
     symbol = None if row.action in WITHOUT_SYMBOL and not row.symbol else _ticker(row.symbol)
     return _make(row, CASH[row.action], symbol, amount=row.amount)
 
@@ -348,7 +382,8 @@ def _make(
     return ImportedTransaction(
         lines=(row.line,),
         type=kind,
-        broker_label=row.action,
+        broker_label=row.label,
+        hash_label=row.action,
         trade_date=row.trade_date,
         posted_date=row.posted_date,
         seq=0,  # Set by _in_order

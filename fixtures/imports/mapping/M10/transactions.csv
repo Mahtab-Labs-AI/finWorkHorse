@@ -1,0 +1,6 @@
+lines,trade_date,seq,posted_date,type,broker_label,symbol,qty,price,amount,fees
+7,2026-07-01,1,2026-07-01,deposit,Money In,,,,900.00,0
+6,2026-07-02,1,2026-07-02,buy,Dividend Bought,ALDX,2,20.00,-40.00,0
+5,2026-07-03,1,2026-07-03,dividend,Dividend Paid,ALDX,,,2.00,0
+4,2026-07-06,1,2026-07-06,fee,Service Charge,,,,-5.00,0
+3,2026-07-07,1,2026-07-07,withdrawal,Money Out,,,,-30.00,0

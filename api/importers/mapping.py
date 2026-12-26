@@ -1,27 +1,36 @@
-"""Read a bank's file whose columns were renamed, moved, added or removed (#50).
+"""Read a bank's file whose columns or words changed (#50).
 
-The user says once which column is which. The rows are then put in the layout that the bank's code
-knows, so that its own rules run unchanged. Errors name our columns, never the file's: a column name
-can hold anything. What a mapping may change: docs/architecture.md, "Changed bank files".
+The user says once which column is which, and what a new word means. The rows are then put in the
+layout that the bank's code knows, so that its own rules run unchanged. Errors name our columns,
+never the file's columns or words: those can hold anything. What a mapping may change:
+docs/architecture.md, "Changed bank files".
 """
 
 import json
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 
 from api.importers.reader import ImportFileError, Line, different_columns
+from api.schemas.activity import TransactionType
 
 MAX_KEPT = 100  # Longer text is a description
+# These announce a text or a person, in the name of a column and in a word for a kind of row
+_TEXT_OR_PERSON = (
+    r"desc|memo|note|detail|comment|remark|name|owner|payee|beneficiary|client|customer"
+    r"|account|acct|iban|address|phone|birth|passport|ssn|tax.?(?:id|payer)"
+)
 # Names of columns that can't be kept as text: they describe, name a person or identify a security
 _NOT_KEPT = re.compile(
-    r"desc|memo|note|detail|comment|remark|name|owner|holder|payee|beneficiary|client|customer"
-    r"|account|acct|a/c|iban|address|mail|phone|birth|dob|passport|ssn|social|tax.?(?:id|payer)"
+    rf"{_TEXT_OR_PERSON}|holder|a/c|mail|dob|social"
     r"|issuer|company|security(?!\W*type)|cusip|sedol|(?<![a-z])isin|(?-i:ISIN)",
     re.IGNORECASE,
 )
+# "Shareholder Distribution" is a kind of row
+_NOT_A_WORD = re.compile(rf"{_TEXT_OR_PERSON}|(?<!share)(?<!stock)(?<!unit)holder", re.IGNORECASE)
+_NOT_PLAIN = re.compile(r"short|cover|open|clos")  # A trade with a short position or an option
 _DATE = re.compile(
     r"(?:(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12][0-9]|3[01])/(?:19|20)[0-9]{2}"
     r"|(?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]))"
@@ -45,6 +54,11 @@ _ACCOUNT = re.compile(
     rf"{_ACCOUNT_WORD}(?:name|number|num|no|nbr|id|nickname|title|registration(?:type)?|holder"
     r"|owner|last4?|and|description|desc|reference|ref|alias|label|suffix|ending(?:in)?)*"
 )
+_US_DOLLARS = {"usd", "us$"} | {
+    f"{country} {dollars}"
+    for country in ("us", "u.s.", "united states")
+    for dollars in ("dollar", "dollars")
+}
 _COMPLETED = {"cleared", "complete", "completed", "executed", "filled", "paid", "posted", "settled"}
 _TRADE = r"(?:trade|transaction|trans|txn|order|execution|exec|fill|payment|activity)"
 _ABOUT = r"(?:code|desc|description)?"
@@ -56,8 +70,8 @@ _ONLY = (
             r"|base|original|security|account|iso|fees?|commission)?"
             r"(?:currency|ccy|curr)(?:code|iso|type|name)?"
         ),
-        {"usd"},
-        "The file has a currency other than USD. Only US dollars can be read.",
+        _US_DOLLARS,
+        "The file has a currency that isn't clearly USD. Only US dollars can be read.",
     ),
     (
         # A state on its own could be a place
@@ -86,6 +100,16 @@ class KnownLayout:
     numbers: frozenset[str]  # Quantity, price and money: a mix-up here changes amounts
     other_names: Mapping[str, tuple[str, ...]]  # Only for suggestions; each name for one column
     needs_code: tuple[str, ...]  # Columns that change a result, so they can't just be ignored
+
+
+@dataclass(frozen=True, slots=True)
+class KnownWords:
+    """The words for kinds of rows that a bank's code reads."""
+
+    place: int  # Of their column in the known layout
+    known: frozenset[str]
+    kinds: frozenset[TransactionType]  # What a new kind of row may be: types the code can check
+    trades: frozenset[str]  # Of both, those for a plain buy or sale
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +145,19 @@ class MappingError(ImportFileError):
     """The mapping is incomplete or wrong. The message is safe to show and to log."""
 
 
+class WordsNeededError(MappingError):
+    """No trade can show whether the renamed columns are right, and there are new words."""
+
+    def __init__(self, words: tuple[str, ...]) -> None:
+        super().__init__(
+            "No trade has both a known action and a symbol that can be read, so the renamed "
+            "columns can't be checked. Match the new words, check the columns for Action and "
+            "Symbol, or export a longer period."
+        )
+        # As in the file, to show to its owner. Without those that can't be matched
+        self.words = tuple(filter(can_match, words))
+
+
 def looks_personal(text: str) -> bool:
     """Whether a column's name may hold an e-mail address or an account number."""
     return bool(_PERSONAL.search(_ISO_DATE.sub(",", text)))
@@ -134,6 +171,16 @@ def can_keep(text: str) -> bool:
     if _DATE.fullmatch(text) or _AMOUNT.fullmatch(text):
         return True
     return sum(map(str.isdigit, text)) <= (6 if _NUMBER.fullmatch(text) else 2)
+
+
+def can_match(word: str) -> bool:
+    """Whether a word for a kind of row has no sign of a description or personal details."""
+    return (
+        any(map(str.isalpha, word))
+        and not _NOT_A_WORD.search(word)
+        and not looks_personal(word)
+        and can_keep(word)
+    )
 
 
 def fingerprint(headings: Sequence[str]) -> str:
@@ -182,6 +229,26 @@ def map_columns(
         kept = [] if wrong_length else mapping.kept.items()
         extra = tuple((label, cells[places[name]]) for name, label in kept if cells[places[name]])
         mapped.append(Line(line.number, row + wrong_length, line.cells, extra))
+    return mapped
+
+
+def map_words(bank: KnownWords, lines: list[Line], words: Mapping[str, str]) -> list[Line]:
+    """The rows with the words that the user matched: each new word -> the known word that it
+    replaces, or our type for a new kind of row. Any other new word is left for review."""
+    for word, meaning in words.items():
+        _check_word(bank, word, meaning)
+    kinds: dict[str, TransactionType] = {kind: kind for kind in bank.kinds}
+    mapped = []
+    for line in lines:
+        word = line.cells[bank.place] if len(line.cells) > bank.place else ""
+        meaning = words.get(word, "")
+        if meaning in bank.known:
+            cells = (*line.cells[: bank.place], meaning, *line.cells[bank.place + 1 :])
+            original = line.original or line.cells
+            line = replace(line, cells=cells, original=original, label=word)
+        elif meaning:
+            line = replace(line, kind=kinds[meaning])
+        mapped.append(line)
     return mapped
 
 
@@ -285,6 +352,23 @@ def _check_kept(headings: Sequence[str], rows: list[tuple[str, ...]], mapping: C
                 f"Column {place + 1} can't be kept: it may hold a description, personal details "
                 "or a security's number."
             )
+
+
+def _check_word(bank: KnownWords, word: str, meaning: str) -> None:
+    if meaning not in bank.known | bank.kinds:
+        raise MappingError("A word is matched to a kind of row that can't be read.")
+    # Without case, spaces and punctuation, so that "SELL TO OPEN" can't become a plain sell
+    same = {known for known in bank.known if _plain(known) == _plain(word)}
+    if same and meaning not in same:
+        raise MappingError("A known word always keeps its meaning, so it can't be changed.")
+    if meaning in bank.trades and _NOT_PLAIN.search(_plain(word)):
+        raise MappingError(
+            "A word that opens or closes a short position can't be a plain buy or sale."
+        )
+    if not can_match(word):
+        raise MappingError(
+            "A word can't be matched: it may hold a description or personal details."
+        )
 
 
 def _names_account(name: str) -> bool:

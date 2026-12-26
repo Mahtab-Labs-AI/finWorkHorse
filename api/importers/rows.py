@@ -44,7 +44,10 @@ class ImportedTransaction:
 
     lines: tuple[int, ...]  # The lines of the file it came from; a split has two
     type: TransactionType
-    broker_label: str  # The broker's own row type, as it came; never the description
+    # The broker's own row type, as it came; never the description
+    broker_label: str = field(repr=False)
+    # The same, or the known word that it replaces: for row_hash (#51), so old rows still match
+    hash_label: str = field(repr=False)
     trade_date: date  # The effective date, when the broker gives two
     posted_date: date
     seq: int  # Order within the trade date, from 1

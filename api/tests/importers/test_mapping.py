@@ -356,7 +356,7 @@ def test_a_field_may_have_a_number_in_its_name() -> None:
     assert read(headings, BUY, columns=columns).transactions
 
 
-ACCOUNTS, NOT_USD, STATUS = "more than one account", "other than USD", "completed trade"
+ACCOUNTS, NOT_USD, STATUS = "more than one account", "clearly USD", "completed trade"
 SETTLEMENT, ACCOUNT_TYPE = "settlement status", "account type"
 
 
@@ -366,7 +366,7 @@ SETTLEMENT, ACCOUNT_TYPE = "settlement status", "account type"
         *((name, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for name in ("Account", "ACCT", "Account #")),
         *((name, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for name in ("Account Name", "Acct. No.")),
         *((name, ("USD", "CAD"), NOT_USD) for name in ("Currency", "currency_code", "CCY")),
-        *(("Currency", (value, ""), NOT_USD) for value in ("--", "$", "US Dollar", "USD CAD")),
+        *(("Currency", (value, ""), NOT_USD) for value in ("--", "$", "Dollar", "USD CAD")),
         *((name, ("", "Cancelled"), STATUS) for name in ("Status", "Trade Status", "ORDER STATUS")),
         *(("Status", (value, "Filled"), STATUS) for value in ("Pending", "Received", "HIDDEN")),
         *(
@@ -475,6 +475,8 @@ def test_an_account_is_never_the_description(name: str) -> None:
         ("Account Status", ("Active", "Closed", "")),  # Not about the trade
         ("To Account", ("One", "Two", "")),  # The other side of a transfer
         ("Currency", ("USD", "", "usd")),
+        ("Currency", ("US Dollar", "US DOLLARS", "U.S. Dollar")),
+        ("Currency Name", ("United States Dollar", "US$", "USD")),
         ("Status", ("Completed", "", "EXECUTED")),
         ("Status", ("Filled", "Paid", "Cleared")),
         ("Settlement Status", ("Settled", "Pending", "")),  # The trade itself is done
