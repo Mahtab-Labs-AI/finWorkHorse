@@ -8,17 +8,11 @@ AUTH_REQUIRE_MFA default to false.
 
 import hmac
 import json
-import os
 import re
-from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from hashlib import sha256
 from urllib.parse import urlsplit
-
-from fastapi import FastAPI
-
-from api.auth.session import SessionStore
 
 
 class AuthConfigError(Exception):
@@ -143,19 +137,3 @@ def load_settings(env: Mapping[str, str]) -> AuthSettings:
             f"AUTH_REQUIRE_MFA is on, but not MFA-capable: {', '.join(incapable)}"
         )
     return settings
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    settings = app.state.auth = load_settings(os.environ)
-    sessions = (
-        SessionStore.connect(settings.redis_url, settings.fingerprint())
-        if settings.providers
-        else None
-    )
-    app.state.sessions = sessions
-    try:
-        yield
-    finally:
-        if sessions:
-            sessions.close()

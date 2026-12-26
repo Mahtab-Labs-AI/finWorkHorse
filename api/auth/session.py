@@ -61,9 +61,9 @@ def _redis_errors() -> Iterator[None]:
         ) from None
 
 
-def _key(cookie: str) -> str:
+def _key(cookie: str, kind: str = "session") -> str:
     # Hashed, so a copy of Redis holds nothing that a browser could send.
-    return f"session:{sha256(cookie.encode(errors='surrogatepass')).hexdigest()}"
+    return f"{kind}:{sha256(cookie.encode(errors='surrogatepass')).hexdigest()}"
 
 
 class SessionStore:
@@ -137,6 +137,20 @@ class SessionStore:
     def delete(self, cookie: str) -> None:
         with _redis_errors():
             self._redis.delete(_key(cookie))
+
+    def remember(self, values: dict[str, str], seconds: int) -> str:
+        """Keep a started sign-in for its callback. Returns the cookie value to take it with."""
+        cookie = secrets.token_urlsafe(32)
+        with _redis_errors():
+            self._redis.set(_key(cookie, "sign-in"), json.dumps(values), ex=seconds)
+        return cookie
+
+    def take(self, cookie: str) -> dict[str, str] | None:
+        """The started sign-in, only once: reading it deletes it."""
+        with _redis_errors():
+            stored = self._redis.getdel(_key(cookie, "sign-in"))
+        values: dict[str, str] | None = json.loads(stored, parse_float=Decimal) if stored else None
+        return values
 
 
 def current_session(request: Request) -> Session:

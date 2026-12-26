@@ -189,7 +189,7 @@ What IBKR's read tools return, per their tool definitions, and what still needs 
 
 ## API design
 
-REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics call takes the same filter block: `accounts` or `account_group`, `from`, `to`, `group_path`, `node` (drill-down position), `benchmark`. `accounts` and `group_path` take several values by repeating the parameter (`accounts=A&accounts=B`). An unknown, contradictory or wrongly repeated filter returns 422, so a typo never shows the whole portfolio under one account's label. The published contract is `api/schemas/`; until an endpoint is built, its route returns 501. Every endpoint answers 401 to someone who isn't signed in, whatever the filters say.
+REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics call takes the same filter block: `accounts` or `account_group`, `from`, `to`, `group_path`, `node` (drill-down position), `benchmark`. `accounts` and `group_path` take several values by repeating the parameter (`accounts=A&accounts=B`). An unknown, contradictory or wrongly repeated filter returns 422, so a typo never shows the whole portfolio under one account's label. The published contract is `api/schemas/`; until an endpoint is built, its route returns 501. Every endpoint except the three that sign someone in answers 401 to someone who isn't signed in, whatever the filters say.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -220,6 +220,8 @@ REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics
 | POST | `/ai/chat` | Assistant turn; streams the answer with tool-call citations |
 | GET | `/ai/insights` | Insight cards for the current scope |
 | GET / DELETE | `/mcp/grants` | List and revoke AI clients connected over MCP |
+| GET | `/auth/providers` | Names of the configured sign-in providers; works signed out |
+| GET | `/auth/{provider}/sign-in`, `/auth/{provider}/callback` | Browser navigation, not in the OpenAPI contract: go to the provider, and come back with a session |
 | GET | `/auth/session` | The sign-in provider, its reported methods and the CSRF token; 401 when signed out |
 | POST | `/auth/sign-out` | End this browser's session |
 | — | `/mcp` | MCP Streamable HTTP endpoint; `/.well-known/oauth-protected-resource` for discovery |
@@ -247,7 +249,12 @@ Banks rename, move, add and remove columns, and change the words for kinds of ro
 
 ### Sign-in sessions
 
-The API keeps each session in Redis, and the browser holds only a random ID in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie ([ADR-0007](adr/0007-sign-in-and-identity-provider.md)). Nobody can start a session yet: the sign-in itself arrives with #213.
+The API keeps each session in Redis, and the browser holds only a random ID in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie ([ADR-0007](adr/0007-sign-in-and-identity-provider.md)). The email allowlist applies to every provider.
+
+- **Signing in.** `/auth/{provider}/sign-in` keeps a one-time `state`, nonce and PKCE verifier in Redis for 10 minutes, under a cookie of its own, and redirects to the provider. The callback refuses an answer that this browser didn't ask for before it sends anything to the provider. Then it exchanges the code, checks the ID token and the allowlist, and only then calls `auth_resolve_user`. The new session replaces the browser's old one.
+- **After signing in** the browser always goes to the start page, so there is no return address that could lead to another site.
+- **A failed sign-in** goes to `/sign-in?error=` with `try_again`, `cancelled`, `not_allowed`, `mfa_required` or `unavailable`, and never with the provider's text. A session that was there stays. The page itself is #35.
+- **Logs** hold no code, `state`, token, email or subject. The API cuts the query string from uvicorn's access log for `/api/v1/auth/`; a proxy in front of it must do the same.
 
 - **Expiry.** A session ends after 1 hour without a request, and always after 12 hours. Signing out ends it at once. It also ends when the API restarts with other providers, another allowlist, another `AUTH_REQUIRE_MFA` or another client secret.
 - **CSRF.** Any request other than GET, HEAD or OPTIONS needs the token from `GET /auth/session` in the `X-CSRF-Token` header, or it gets a 403.

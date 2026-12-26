@@ -1109,6 +1109,25 @@
           }
         }
       }
+    },
+    "/api/v1/auth/providers": {
+      "get": {
+        "summary": "Providers",
+        "description": "The configured sign-in providers. Empty when nobody can sign in.",
+        "operationId": "providers_api_v1_auth_providers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderList"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2360,6 +2379,23 @@
         ],
         "title": "PerformanceSummary",
         "description": "The headline tiles for one node and period."
+      },
+      "ProviderList": {
+        "properties": {
+          "providers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Providers",
+            "description": "Names for `/api/v1/auth/{provider}/sign-in`."
+          }
+        },
+        "type": "object",
+        "required": [
+          "providers"
+        ],
+        "title": "ProviderList"
       },
       "Series": {
         "properties": {
