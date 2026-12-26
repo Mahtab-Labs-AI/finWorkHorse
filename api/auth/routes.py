@@ -24,7 +24,8 @@ from api.schemas.session import ProviderList, SessionInfo
 
 logger = logging.getLogger(__name__)
 
-# Ties a callback to the browser that started the sign-in.
+# Ties a callback to the browser that started the sign-in. Never cleared, because by then it may
+# belong to another tab. It is useless once its entry is taken, and expires by itself.
 SIGN_IN_COOKIE = "__Host-fwh_sign_in"
 SIGN_IN_SECONDS = 600
 COOKIE_FLAGS: dict[str, Any] = {"path": "/", "secure": True, "httponly": True, "samesite": "lax"}
@@ -134,7 +135,6 @@ async def finish_sign_in(
     # Always the start page. A return address would have to be checked against other sites.
     response = _redirect(f"{request.app.state.auth.public_url}/")
     response.set_cookie(COOKIE, cookie, **COOKIE_FLAGS)
-    response.delete_cookie(SIGN_IN_COOKIE, **COOKIE_FLAGS)
     return response
 
 
@@ -176,7 +176,6 @@ def _client(request: Request, provider: str) -> ProviderClient:
 
 def _failed(request: Request, provider: str, code: str) -> Response:
     logger.warning("Sign-in failed: provider=%s reason=%s", provider, code)
-    # The cookie stays: it may belong to a sign-in in another tab.
     return _redirect(f"{request.app.state.auth.public_url}/sign-in?error={code}")
 
 

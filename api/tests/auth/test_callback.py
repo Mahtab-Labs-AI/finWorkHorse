@@ -80,16 +80,15 @@ def test_the_cookies_and_what_the_browser_gets(browser: Browser) -> None:
     start = browser.start()
     [pending] = start.headers.get_list("Set-Cookie")
     done = browser.sign_in()
-    cookies = done.headers.get_list("Set-Cookie")
-    [session] = [cookie for cookie in cookies if cookie.startswith(COOKIE)]
-    [cleared] = [cookie for cookie in cookies if cookie.startswith(SIGN_IN_COOKIE)]
+    # Only the session: the sign-in cookie may be another tab's by now.
+    [session] = done.headers.get_list("Set-Cookie")
+    assert session.startswith(f"{COOKIE}=")
 
-    for cookie in (pending, session, cleared):
+    for cookie in (pending, session):
         for part in ("Path=/", "Secure", "HttpOnly", "SameSite=lax"):
             assert part in cookie
         assert "Domain" not in cookie
     assert "Max-Age=600" in pending
-    assert "Max-Age=0" in cleared
     assert "Max-Age" not in session
     for response in (start, done):
         assert response.headers["Cache-Control"] == "no-store"
