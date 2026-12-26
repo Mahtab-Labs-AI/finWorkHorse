@@ -22,3 +22,7 @@ row, amount or company comes from a real account. A golden file changes only wit
 | M08 | A short file with a renamed Amount: one bad trade goes to review, and the other three are read |
 | M13 | Fees & Comm matched to an empty column, while each sell has a fee of one cent |
 | M14 | A trade date in a column of its own, which only new code can read |
+| M15 | Two accounts in one file |
+| M16 | A row in Canadian dollars |
+| M17 | A cancelled trade |
+| M18 | One account, only US dollars and only completed trades: read as usual |

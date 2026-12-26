@@ -270,7 +270,7 @@ REFUSED = [
         *((name, "Text", "x") for name in ("Remarks", "Owner", "CUSIP_No", "ISINCode")),
         *((name, "Text", "x") for name in ("SSN", "Tax ID", "Security", "Issuer")),
         *((name, "Text", "03/02/1970") for name in ("Date of Birth", "DOB", "Passport")),
-        *((name, "Text", "1234") for name in ("Social Security", "Taxpayer ID", "A/C No", "IBAN")),
+        *((name, "Text", "1234") for name in ("Social Security", "Taxpayer ID", "IBAN")),
         *((name, "Text", "x") for name in ("Security ID", "Security Number", "BondISIN")),
         ("Venue", "My notes", "x"),
         ("Venue", " ", "x"),
@@ -354,3 +354,84 @@ def test_a_field_may_have_a_number_in_its_name() -> None:
     headings = renamed(quantity="Quantity (x100)")
     columns = {**SAME, "Quantity": "Quantity (x100)"}
     assert read(headings, BUY, columns=columns).transactions
+
+
+ACCOUNTS, NOT_USD, STATUS = "more than one account", "other than USD", "completed trade"
+
+
+@pytest.mark.parametrize(
+    ("name", "values", "message"),
+    [
+        *((name, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for name in ("Account", "ACCT", "Account #")),
+        *((name, ("HIDDEN1", "HIDDEN2"), ACCOUNTS) for name in ("Account Name", "Acct. No.")),
+        *((name, ("USD", "CAD"), NOT_USD) for name in ("Currency", "currency_code", "CCY")),
+        *(("Currency", (value, ""), NOT_USD) for value in ("--", "$", "US Dollar", "USD CAD")),
+        *((name, ("", "Cancelled"), STATUS) for name in ("Status", "Trade Status", "ORDER STATUS")),
+        *(
+            ("Status", (value, "Filled"), STATUS)
+            for value in ("Pending", "Not completed", "HIDDEN")
+        ),
+    ],
+)
+def test_a_column_that_changes_the_result_stops_the_file(
+    name: str, values: tuple[str, str], message: str
+) -> None:
+    first, last = ([*BUY, value] for value in values)
+    without = {**SAME, "Description": None}
+    renamed_description = [*COLUMNS[:3], name, *COLUMNS[4:]]
+    as_description = ([*BUY[:3], value, *BUY[4:]] for value in values)
+    twice = ([*BUY, "", value] for value in values)
+    for headings, rows, columns, kept in (
+        ([*COLUMNS, name], (first, last), SAME, {}),
+        ([*COLUMNS, name], (first, last), SAME, {name: "Label"}),
+        ([*COLUMNS, name, name], twice, SAME, {}),
+        (renamed_description, as_description, without, {}),
+    ):
+        with pytest.raises(MappingError, match=message) as error:
+            read(headings, *rows, columns=columns, kept=kept)
+        assert not any(
+            text in str(error.value) for text in (*filter(None, values), "Label") if text != "USD"
+        )
+
+
+def test_one_account_is_read_but_its_name_is_not_kept() -> None:
+    headings, row = [*COLUMNS, "A/C No"], [*BUY, "1234"]
+    assert read(headings, row).transactions
+    with pytest.raises(MappingError, match="Column 9 can't be kept"):
+        read(headings, row, kept={"A/C No": "Place"})
+
+
+def test_currency_and_status_are_also_checked_as_description() -> None:
+    for name, value, message in (("Currency", "CAD", NOT_USD), ("Status", "Pending", STATUS)):
+        row = [*BUY[:3], value, *BUY[4:]]
+        with pytest.raises(MappingError, match=message):
+            read(renamed(description=name), row, columns={**SAME, "Description": name})
+
+
+@pytest.mark.parametrize("name", ["Account", "Acct Name", "A/C No", "Brokerage Account Number"])
+def test_an_account_is_never_the_description(name: str) -> None:
+    with pytest.raises(MappingError, match="account can't be matched to Description") as error:
+        read(renamed(description=name), BUY, columns={**SAME, "Description": name})
+    assert name not in str(error.value).replace("an account", "")
+
+
+@pytest.mark.parametrize(
+    ("name", "values"),
+    [
+        ("Account", ("One", "", "One")),
+        ("Currency", ("USD", "", "usd")),
+        ("Status", ("Completed", "", "EXECUTED")),
+        ("Account Type", ("Cash", "Margin", "")),  # One account can have both
+        ("Mystery", ("One", "CAD", "Cancelled")),  # An unknown name isn't caught
+    ],
+)
+def test_a_column_that_changes_nothing_is_read(name: str, values: tuple[str, ...]) -> None:
+    parsed = read([*COLUMNS, name], *([*BUY, value] for value in values))
+    assert (len(parsed.transactions), parsed.review) == (3, [])
+
+
+@pytest.mark.parametrize("name", ["Account", "Currency", "Status"])
+def test_a_row_of_the_wrong_length_does_not_stop_the_file(name: str) -> None:
+    good, shifted = [*BUY, "USD" if name == "Currency" else "Filled"], [*BUY, "x", "y"]
+    parsed = read([*COLUMNS, name], good, shifted)
+    assert [row.reason for row in parsed.review] == ["columns"]

@@ -38,7 +38,7 @@ def expected(case: str, name: str) -> list[dict[str, str]]:
 
 
 def test_every_case_is_found() -> None:
-    assert (len(READ), len(STOPPED), len(ASKED)) == (4, 6, 3)
+    assert (len(READ), len(STOPPED), len(ASKED)) == (5, 9, 3)
 
 
 @pytest.mark.parametrize("case", READ)

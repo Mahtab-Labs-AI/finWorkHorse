@@ -36,6 +36,19 @@ _ISO_DATE = re.compile(r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b")
 # An e-mail address, an account number such as 1234-5678, or the end of one, such as ...123
 _PERSONAL = re.compile(r"@|[0-9](?:[ -]?[0-9]){6}|(?:\.{3}|…|(?<![Xx*])[Xx*]{2,}-?)[0-9]{3}")
 
+# Columns whose values can change the result, whatever the user does with them. Names as _plain
+# writes them, so "Acct #" is "acct"
+_ACCOUNT = re.compile(
+    r"(?:brokerage|client|customer)?(?:accounts?|acct|ac)(?:name|number|num|no|nbr|id|nickname)?"
+)
+_CURRENCY = re.compile(
+    r"(?:trade|trading|transaction|settlement|settle|cash|price|amount|local|base|account)?"
+    r"(?:currency|ccy|curr)(?:code|iso)?"
+)
+_STATUS = re.compile(r"(?:trade|transaction|order|execution|settlement|activity)?status(?:code)?")
+_COMPLETED = {"complete", "completed", "executed", "filled", "posted", "settled"}
+_NAMES_ACCOUNT = re.compile(r"account|acct|\ba/c\b", re.IGNORECASE)  # Never the description
+
 
 @dataclass(frozen=True, slots=True)
 class KnownLayout:
@@ -130,7 +143,9 @@ def map_columns(
     if mapping is None or mapping.fingerprint != fingerprint(headings):
         raise MappingNeededError(layout.export, suggest(layout, headings))
     _check_columns(layout, headings, mapping)
-    _check_kept(headings, lines, mapping)
+    whole = [line.cells for line in lines if len(line.cells) == len(headings)]
+    _check_values(headings, whole)
+    _check_kept(headings, whole, mapping)
     places = {name: place for place, name in enumerate(headings)}
     sources = [mapping.columns.get(column) for column in layout.columns]
     mapped = []
@@ -191,6 +206,8 @@ def _check_columns(layout: KnownLayout, headings: Sequence[str], mapping: Column
                 raise MappingError(f"{column} is missing.")
         elif looks_personal(name):
             raise MappingError(f"The name of the column for {column} may hold personal details.")
+        elif column == layout.optional and _NAMES_ACCOUNT.search(name):
+            raise MappingError(f"An account can't be matched to {column}.")
         elif count[name] != 1:
             raise MappingError(f"The column for {column} isn't in the file, or is there twice.")
     used = [name for name in mapping.columns.values() if name]
@@ -205,11 +222,25 @@ def _check_columns(layout: KnownLayout, headings: Sequence[str], mapping: Column
             )
 
 
-def _check_kept(headings: Sequence[str], lines: list[Line], mapping: ColumnMap) -> None:
+def _check_values(headings: Sequence[str], rows: list[tuple[str, ...]]) -> None:
+    """Stop if the rows aren't all completed trades in USD in one account. A column whose name isn't
+    known can't be checked."""
+    for place, name in enumerate(map(_plain, headings)):
+        values = {row[place] for row in rows if row[place]}
+        if _ACCOUNT.fullmatch(name) and len(values) > 1:
+            raise MappingError("The file has more than one account. Export one account at a time.")
+        if _CURRENCY.fullmatch(name) and any(value.upper() != "USD" for value in values):
+            raise MappingError(
+                "The file has a currency other than USD. Only US dollars can be read."
+            )
+        if _STATUS.fullmatch(name) and any(value.casefold() not in _COMPLETED for value in values):
+            raise MappingError("The file has a status that doesn't clearly mean a completed trade.")
+
+
+def _check_kept(headings: Sequence[str], rows: list[tuple[str, ...]], mapping: ColumnMap) -> None:
     labels = [label.strip().casefold() for label in mapping.kept.values()]
     if len(set(labels)) != len(labels):
         raise MappingError("Two kept columns have the same label.")
-    whole = [line.cells for line in lines if len(line.cells) == len(headings)]
     for name, label in mapping.kept.items():
         if headings.count(name) != 1 or name in mapping.columns.values():
             raise MappingError("A kept column isn't in the file, is there twice or is matched.")
@@ -219,7 +250,7 @@ def _check_kept(headings: Sequence[str], lines: list[Line], mapping: ColumnMap) 
             or any(map(_NOT_KEPT.search, (name, label)))
             or any(map(looks_personal, (name, label)))
             or len(label) > MAX_KEPT
-            or not all(can_keep(cells[place]) for cells in whole)
+            or not all(can_keep(cells[place]) for cells in rows)
         ):
             raise MappingError(
                 f"Column {place + 1} can't be kept: it may hold a description, personal details "
