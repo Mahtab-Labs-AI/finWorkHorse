@@ -66,7 +66,8 @@ _POSITIONS_TITLE = re.compile(
 _ALL_ACCOUNTS = re.compile(r"(?<![^\W_])all(?:[\W_](?:.*[\W_])?)?accounts(?![^\W_])", re.IGNORECASE)
 _ENDING = re.compile(r"(?:\.{3}|…|(?<!\S)[Xx*]{2,}-?)([0-9]{3,})$")  # ...123 or XXXX-0123
 _BLANK_LINES = re.compile(rb'\A[\s",]*\n')  # Also lines such as "" and ,,,
-_ACCOUNT_COLUMN = re.compile(r"\b(?:account|acct)\b", re.IGNORECASE)
+_ACCOUNT_COLUMN = re.compile(r"account|acct", re.IGNORECASE)
+_ABOUT_THE_HOLDING = re.compile(r"%|percent|pct|type|value|total", re.IGNORECASE)
 CUT_OFF = {1_500, 10_000}  # The limits per export that guides give
 
 
@@ -114,6 +115,7 @@ class PositionsFile:
     holdings: list[Holding]
     has_total: bool  # With no holding below it. If not, the file may be cut off
     unread: list[Line] = field(repr=False)
+    unread_symbols: dict[int, str] = field(repr=False)  # By line, if it is as long as the headings
 
 
 def read_transactions(data: bytes) -> ParsedFile:
@@ -195,10 +197,12 @@ def read_positions(data: bytes) -> PositionsFile:
                 "The file repeats its cash or total line, so it may be of several accounts. "
                 "Export one account."
             )
-        _refuse_accounts(
-            headings, [line.cells for line in lines if line.cells[symbol] not in TOTALS]
-        )
-    return PositionsFile(account, day, holdings, has_total, unread)
+        whole = [line.cells for line in lines if len(line.cells) == len(headings)]
+        _refuse_accounts(headings, [cells for cells in whole if cells[symbol] not in TOTALS])
+    symbols = {
+        line.number: line.cells[symbol] for line in unread if len(line.cells) == len(headings)
+    }
+    return PositionsFile(account, day, holdings, has_total, unread, symbols)
 
 
 def _open_positions(
@@ -216,9 +220,9 @@ def _open_positions(
 def _refuse_accounts(headings: Sequence[str], rows: Sequence[Sequence[str]]) -> None:
     """Refuse a column that names several accounts. Its values are never shown."""
     for place, name in enumerate(headings):
-        if not _ACCOUNT_COLUMN.search(name) or "%" in name:  # Such as "% of Account"
+        if not _ACCOUNT_COLUMN.search(name) or _ABOUT_THE_HOLDING.search(name):
             continue
-        named = {_value(row[place]) for row in rows if len(row) == len(headings)} - {""}
+        named = {_value(row[place]) for row in rows} - {""}
         if len(named) > 1:
             raise ImportFileError("The file is of several accounts. Export one account.")
 

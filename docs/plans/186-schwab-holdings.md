@@ -38,7 +38,7 @@ The title gives the account and the date. Without it:
 | **Layout** | The first line with text must be the headings, with Symbol, quantity and Cost Basis exactly once each |
 | **Date** | A column "Snapshot Date" (YYYY-MM-DD) is needed. Every holding must have the same date, or the file is refused. If a file has a title too, both dates must agree. A file with neither is refused |
 | **Account** | Nothing in the file shows it, so the program always prints "Check that all files are of the same account" |
-| **All accounts** | An export of all accounts has one block per account, each with its own total line. So a file with more than one total line, or with the same cash line twice, is refused. So is one with an account column that has more than one value, without showing the values |
+| **All accounts** | An export of all accounts has one block per account, each with its own total line. So a file with more than one total line, or with the same cash line twice, is refused. So is one with an account column, such as "Account Number", that has more than one value, without showing the values |
 | **Older than the transactions** | Refused, as today |
 | **Newer than the transactions** | The program can't tell whether transactions are missing or there were none. It prints "Check that the transactions go up to the day of positions.csv", without any date |
 | **Total line missing** | Refused, as today, because the file may be cut off. The same goes for a file with holdings below its total line, with or without a title |
@@ -53,9 +53,10 @@ Each security is one line on our side: the open lots added up, unrounded. Schwab
 
 | # | If | Count | Kind in `details.csv` |
 | --- | --- | --- | --- |
-| 1 | Schwab's line can't be read, or its symbol isn't a ticker (an option, a bond, a preferred share) | Not compared. If our side left out the same symbol, rule 2 names the reason | Unreadable, or not a ticker |
+| 1 | Schwab's line can't be read (if it shows a ticker, our side of it isn't compared either), or its symbol isn't a ticker (an option, a bond, a preferred share) | Not compared. If our side left out the same symbol, rule 2 names the reason | Unreadable, or not a ticker |
 | 2 | The security is left out on our side | Not compared, on both sides | Left out, with every reason |
 | 2a | It is on two lines of a file without a title line | Not compared, on both sides | Twice in a file without a title line |
+| 2b | Schwab shows no shares, and we have none | Not compared | No shares on either side |
 | 3 | The quantities differ, or only one side has the security | **Unexplained** | Quantity, or one side only |
 | 4 | Schwab shows no cost | Not compared | No cost at Schwab |
 | 5 | The costs are within one cent, ours rounded to cents | Matched | |
@@ -170,7 +171,7 @@ The sizes are code and tests, without golden files and docs. My earlier estimate
 | --- | --- | --- | --- |
 | 1 | #210, new | **Accept the two files.** `realized.csv` optional, and a positions file without its title line, with the checks above. Then the maintainer can already run `columns` on the two files, before more is built on their layout | about 180 |
 | 2 | #208, smaller | **Build our lots.** `ours.py` from commit 38a4003, with the changes listed on #208, without the several realized files. New: a symbol that isn't a ticker, such as a bond's, leaves out that symbol instead of counting as a row without a security | about 330 |
-| 3 | #207 | **Compare holdings.** H01 to H14, `compare.py`, the four counts and the adds-up check. ADR-0010 section 5 gets rule 6, and `AGENTS.md` the command | about 650 |
+| 3 | #207 | **Compare holdings.** H01 to H14, `compare.py`, the four counts and the adds-up check. ADR-0010 section 5 gets rule 6, and `AGENTS.md` the command | about 700 |
 | 4 | #224, new | **Details and the guide.** `--details` with its lists and facts, and `docs/schwab-check.md` | about 300 |
 | On hold | #206 | **Compare sales,** when a real realized file is available: C01 to C17, several realized files, wash sales, older shares and other lots | not estimated again |
 

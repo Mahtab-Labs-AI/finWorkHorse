@@ -74,7 +74,9 @@ def test_a_ticker_twice_in_a_file_of_one_account_is_added_up() -> None:
     assert kinds(positions(half, no_cost, TOTAL), SELL, BUY)[0][2] == "no cost at Schwab"
 
 
-@pytest.mark.parametrize("name", ["Account", "Account Number", "account name", "Acct #"])
+@pytest.mark.parametrize(
+    "name", ["Account", "account name", "Acct #", "Account_Number", "AccountNumber", "ACCOUNTS"]
+)
 def test_an_untitled_file_with_several_accounts_is_refused(name: str) -> None:
     def data(*accounts: str) -> bytes:
         rows = [[*HELD, "2026-12-04", account] for account in accounts]
@@ -86,19 +88,46 @@ def test_an_untitled_file_with_several_accounts_is_refused(name: str) -> None:
     assert SECRET not in str(error.value)
 
 
-def test_the_share_of_the_account_is_no_account_column() -> None:
-    headings = [*HEADINGS[:4], "% of Acct (% of Account)", "Snapshot Date"]
-    rows = [[*HELD[:4], share, "2026-12-04"] for share in ("60%", "40%")]
-    file = read_positions(text(headings, *rows, [*TOTAL, "2026-12-04"]))
-    assert len(file.holdings) == 2
+@pytest.mark.parametrize(
+    "name", ["% of Acct (% of Account)", "Percent of Account", "Account Type", "Description"]
+)
+def test_a_column_about_the_holding_names_no_account(name: str) -> None:
+    headings = [name, "Symbol", "Quantity", "Cost Basis", "Snapshot Date"]
+    rows = [[value, "ALDX", "6", "$60.00", "2026-12-04"] for value in ("60%", "Margin")]
+    total = ["--", "Account Total", "--", "--", "2026-12-04"]
+    # A short line, such as a footnote, has no cell for the symbol
+    file = read_positions(text(headings, *rows, total, ["Footnote"]))
+    assert (len(file.holdings), len(file.unread)) == (2, 1)
 
 
 def test_a_line_that_cannot_be_read_is_not_compared() -> None:
-    data = positions(HELD, ["BIRX", "", "six", "$1.00", ""], TOTAL)
-    assert kinds(data, SELL, BUY) == [
-        ("ALDX", "matched", ""),
-        ("", "not compared", "a line that can't be read"),
+    unread = "a line that can't be read"
+    data = positions(HELD, ["BIRX", "", "six", "$1.00", ""], [SECRET], TOTAL)
+    ours_too = changed(BUY, symbol="BIRX")
+    expected = [("ALDX", "matched", ""), ("BIRX", "not compared", unread)]
+    assert kinds(data, SELL, BUY, ours_too) == [*expected, ("", "not compared", unread)]
+    # One of its two lines can't be read, so the other one isn't all of it
+    data = positions(HELD, ["ALDX", "", "six", "$1.00", ""], TOTAL)
+    (found,) = compare_holdings(ours([SELL, BUY]), read_positions(data))
+    assert (found.count, found.kind, found.schwab_lines) == ("not compared", unread, (4, 5))
+
+
+@pytest.mark.parametrize("symbol", ["BRK/B", "BRK.B"])
+def test_a_class_share_is_compared_however_it_is_written(symbol: str) -> None:
+    data = positions([symbol, "", "9", "$100.00", ""], TOTAL)
+    found = kinds(data, changed(BUY, symbol="BRK/B"))
+    assert found == [("BRK.B", "unexplained", "quantity")]
+
+
+def test_a_line_without_shares_is_no_holding() -> None:
+    data = positions(["ALDX", "", "0", "$0.00", ""], TOTAL)
+    all_sold = changed(SELL, quantity="10", amount="$120.00")
+    assert kinds(data, all_sold, BUY) == [
+        ("ALDX", "not compared", "no shares on either side"),
     ]
+    # Without the purchase, the files are incomplete
+    assert kinds(data, all_sold) == [("ALDX", "unexplained", "only on our side")]
+    assert kinds(data, BUY) == [("ALDX", "unexplained", "quantity")]
 
 
 def test_an_option_that_our_files_do_not_have_is_no_ticker() -> None:

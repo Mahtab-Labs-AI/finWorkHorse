@@ -18,6 +18,7 @@ from tools.schwab_check.ours import OurSide, ticker
 Count = Literal["matched", "explained", "not compared", "unexplained"]
 COUNTS: tuple[Count, ...] = ("matched", "explained", "not compared", "unexplained")
 ZERO = Decimal(0)
+UNREAD = "a line that can't be read"
 OVERSOLD = "sold more than the files bought"
 LOSS = "a sale at a loss with another purchase within 30 days"
 
@@ -45,16 +46,20 @@ def compare_holdings(side: OurSide, positions: PositionsFile) -> list[Compared]:
             held[lot.security_id].append(lot)
     schwab: dict[str, list[Holding]] = defaultdict(list)
     for line in positions.holdings:
-        schwab[ticker(line.symbol) or line.symbol].append(line)
+        schwab[_ticker(line.symbol) or line.symbol].append(line)
+    unread: dict[str, list[int]] = defaultdict(list)
+    for each in positions.unread:
+        unread[_ticker(positions.unread_symbols.get(each.number, "")) or ""].append(each.number)
+    nameless, short = unread.pop("", []), _short(side)
     reasons: dict[str, list[str]] = defaultdict(list)
-    for each in side.left_out:
-        if each.reason not in reasons[each.symbol]:
-            reasons[each.symbol].append(each.reason)
+    for cause in side.left_out:
+        if cause.reason not in reasons[cause.symbol]:
+            reasons[cause.symbol].append(cause.reason)
     facts = _facts(side)
     found = []
-    for symbol in sorted(held.keys() | _short(side).keys() | reasons.keys() | schwab.keys()):
+    for symbol in sorted({*held, *short, *reasons, *schwab, *unread}):
         lots, lines = held.get(symbol, []), schwab.get(symbol, [])
-        ours = bool(lots) or symbol in _short(side)
+        ours = bool(lots) or symbol in short
         costs = [line.cost for line in lines if line.cost is not None]
         cost = sum(costs, ZERO) if lines and len(costs) == len(lines) else None
         qty = sum((line.qty for line in lines), ZERO) if lines else None
@@ -63,12 +68,18 @@ def compare_holdings(side: OurSide, positions: PositionsFile) -> list[Compared]:
         count: Count
         if symbol in reasons:
             count, kind = "not compared", "left out: " + "; ".join(reasons[symbol])
-        elif lines and ticker(lines[0].symbol) is None:
+        elif symbol in unread:
+            count, kind = "not compared", UNREAD
+        elif lines and _ticker(symbol) is None:
             count, kind = "not compared", "not a ticker"
         elif len(lines) > 1 and positions.account is None:  # It could be of several accounts
             count, kind = "not compared", "twice in a file without a title line"
-        elif not lines or not ours:
-            count, kind = "unexplained", "only on our side" if ours else "only at Schwab"
+        elif not qty and not ours:
+            count, kind = "not compared", "no shares on either side"
+        elif not lines or (not qty and not lots):
+            count, kind = "unexplained", "only on our side"
+        elif not ours:
+            count, kind = "unexplained", "only at Schwab"
         elif our_qty != qty:
             count, kind = "unexplained", "quantity"
         elif cost is None:
@@ -82,7 +93,7 @@ def compare_holdings(side: OurSide, positions: PositionsFile) -> list[Compared]:
         found.append(
             Compared(
                 symbol=symbol,
-                schwab_lines=tuple(line.line for line in lines),
+                schwab_lines=(*(line.line for line in lines), *unread.get(symbol, [])),
                 our_lines=int(ours or symbol in reasons),
                 count=count,
                 kind=kind,
@@ -93,10 +104,12 @@ def compare_holdings(side: OurSide, positions: PositionsFile) -> list[Compared]:
                 facts=tuple(facts[symbol]) if ours else (),
             )
         )
-    return found + [
-        Compared("", (line.number,), 0, "not compared", "a line that can't be read")
-        for line in positions.unread
-    ]
+    return found + [Compared("", (number,), 0, "not compared", UNREAD) for number in nameless]
+
+
+def _ticker(symbol: str) -> str | None:
+    """BRK.B for both BRK/B and BRK.B: Schwab may write a class share either way."""
+    return ticker(symbol.replace(".", "/"))
 
 
 def _cents(value: Decimal) -> Decimal:
