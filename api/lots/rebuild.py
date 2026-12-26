@@ -1,8 +1,9 @@
 """Save an account's lots, closures and flags (FR-05, ADR-0010 section 8).
 
 Both functions work in the caller's transaction and never commit, so a change to the transactions
-and the rebuild after it succeed or fail together. Whoever changes an account's transactions calls
-lock_account first: changing them before the lock could deadlock with a rebuild.
+and the rebuild after it succeed or fail together. Whoever changes an account's transactions or lot
+method calls lock_account first: changing them before the lock could deadlock with a rebuild, and
+the audit log would mix that change with what new lot rules changed (#202).
 """
 
 from collections.abc import Sequence
@@ -12,7 +13,8 @@ from uuid import UUID
 
 from sqlalchemy import Connection, text
 
-from analytics.lots import CALC_VERSION
+from analytics.lots import CALC_VERSION, RealizedPnl, pnl_changes
+from api.audit import Entry, Value, record
 from api.lots.stored import StoredTransaction, build_lots
 
 # Row-level security shows all of the user's accounts, so every statement names the account.
@@ -22,6 +24,19 @@ TRANSACTIONS = """
            s.underlying_id::text AS underlying_id, t.qty, t.amount, t.accrued_interest
     FROM transactions t LEFT JOIN securities s ON s.id = t.security_id
     WHERE t.account_id = :account_id
+"""
+# Flags too: an account whose lots are all withheld has nothing else.
+VERSIONS = """
+    SELECT min(calc_version), max(calc_version) FROM (
+        SELECT calc_version FROM lots WHERE account_id = :account_id
+        UNION ALL SELECT calc_version FROM lot_closures WHERE account_id = :account_id
+        UNION ALL SELECT calc_version FROM lot_flags WHERE account_id = :account_id) AS saved
+"""
+REALIZED = """
+    SELECT l.open_txn_id::text AS open_txn_id, c.close_txn_id::text AS close_txn_id, c.close_date,
+           l.security_id::text AS security_id, c.realized_pnl, c.currency, c.calc_version
+    FROM lot_closures c JOIN lots l ON l.id = c.lot_id
+    WHERE c.account_id = :account_id
 """
 # Other tables point at lots, so a lot that still exists is updated and never deleted.
 DELETES = (
@@ -57,25 +72,55 @@ SAVE_FLAG = """
 """
 
 
+class NewerRulesError(Exception):
+    """Newer lot rules than this code has made some of the account's saved rows.
+
+    Nothing was changed. Trying again doesn't help: it needs the newer code.
+    """
+
+
 class Account(NamedTuple):
     user_id: UUID
     lot_method: str
 
 
 def lock_account(conn: Connection, account_id: UUID) -> Account:
-    """Make other rebuilds of the account wait until this transaction ends."""
-    sql = "SELECT user_id, lot_method FROM accounts WHERE id = :id FOR NO KEY UPDATE"
-    row = conn.execute(text(sql), {"id": account_id}).one_or_none()
-    if row is None:  # Row-level security hides another user's account
-        raise LookupError("no such account")
-    return Account(*row)
+    """Make other rebuilds of the account wait until this transaction ends.
+
+    Rows of older lot rules are rebuilt and logged now, before the caller changes anything.
+    """
+    account, older = _lock(conn, account_id)
+    if older is not None:
+        _replace(conn, account_id, account, older)
+    return account
 
 
 def rebuild_lots(conn: Connection, account_id: UUID) -> None:
     """Replace the account's saved lots, closures and flags with those of its transactions."""
-    account = lock_account(conn, account_id)
+    account, older = _lock(conn, account_id)
+    _replace(conn, account_id, account, older)
+
+
+def _lock(conn: Connection, account_id: UUID) -> tuple[Account, int | None]:
+    """Lock the account. Also return the version of its saved rows if older rules made them."""
+    sql = "SELECT user_id, lot_method FROM accounts WHERE id = :id FOR NO KEY UPDATE"
+    row = conn.execute(text(sql), {"id": account_id}).one_or_none()
+    if row is None:  # Row-level security hides another user's account
+        raise LookupError("no such account")
+    # Read after the lock: another rebuild may just have brought the rows up to date.
+    oldest, newest = conn.execute(text(VERSIONS), {"account_id": account_id}).one()
+    if newest is not None and newest > CALC_VERSION:
+        raise NewerRulesError(
+            f"the saved lots have rules version {newest}; this code has only {CALC_VERSION}"
+        )
+    return Account(*row), oldest if oldest is not None and oldest < CALC_VERSION else None
+
+
+def _replace(conn: Connection, account_id: UUID, account: Account, older: int | None) -> None:
+    """Rebuild a locked account, and log what changed if its rows have an `older` version."""
     if account.lot_method != "FIFO":
         raise ValueError(f"the lot engine has no {account.lot_method} yet")
+    before = [] if older is None else _realized(conn, account_id)
     keys = {"user_id": account.user_id, "account_id": account_id, "calc_version": CALC_VERSION}
     # Read after the lock, so that it includes what an earlier rebuild's transaction saved.
     found = conn.execute(text(TRANSACTIONS), keys).mappings()
@@ -87,6 +132,36 @@ def rebuild_lots(conn: Connection, account_id: UUID) -> None:
     _save(conn, SAVE_LOT, [keys | asdict(lot) | {"status": lot.status} for lot in rows.lots])
     _save(conn, SAVE_CLOSURE, [asdict(closure) for closure in rows.closures])
     _save(conn, SAVE_FLAG, [keys | asdict(flag) for flag in rows.flags])
+    if older is not None:
+        changes = pnl_changes(before, _realized(conn, account_id))
+        entries = [_entry(account_id, was, now, older) for was, now in changes]
+        record(conn, account.user_id, *entries)
+
+
+def _realized(conn: Connection, account_id: UUID) -> list[RealizedPnl]:
+    """The closures as they are stored, so that both sides of a comparison have the same scale."""
+    rows = conn.execute(text(REALIZED), {"account_id": account_id}).mappings()
+    return [RealizedPnl(**row) for row in rows]
+
+
+def _entry(account_id: UUID, was: RealizedPnl | None, now: RealizedPnl | None, older: int) -> Entry:
+    before, after = _values(was), _values(now)
+    # A closure on one side only names the version of the other side too, which is null as a whole.
+    if before is None and after is not None:
+        after["other_calc_version"] = older
+    if after is None and before is not None:
+        before["other_calc_version"] = CALC_VERSION
+    return Entry("realized_pnl_recalculated", "account", account_id, before, after)
+
+
+def _values(closure: RealizedPnl | None) -> dict[str, Value] | None:
+    if closure is None:
+        return None
+    ids = ("open_txn_id", "close_txn_id", "security_id")
+    return {
+        name: UUID(value) if name in ids and value is not None else value
+        for name, value in asdict(closure).items()
+    }
 
 
 def _save(conn: Connection, sql: str, rows: Sequence[dict[str, object]]) -> None:
