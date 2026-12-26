@@ -97,6 +97,7 @@ def test_starts_with_a_safe_configuration(
         ("REDIS_URL", "redis://redis.example.com:0/0"),
         ("REDIS_URL", "redis://redis..example.com/0"),
         ("REDIS_URL", "redis://redis.example.com/not-a-number"),
+        ("REDIS_URL", "redis://redis.example.com/9999999999"),  # too big for any Redis
         ("REDIS_URL", "redis://[::1/0"),
         ("AUTH_ALLOWED_EMAILS", "a@example.com;b@example.com"),
         ("AUTH_ALLOWED_EMAILS", "example.com"),

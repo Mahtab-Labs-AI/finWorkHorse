@@ -10,6 +10,7 @@ from uuid import UUID
 import pytest
 from fakeredis import FakeRedis, FakeServer
 from fastapi import HTTPException
+from redis import ResponseError
 
 from api.auth import session
 from api.auth.session import SessionStore
@@ -172,6 +173,30 @@ def test_redis_down_is_an_outage_not_a_sign_out() -> None:
 
     server.connected = True
     assert sessions.read(cookie)
+
+
+@pytest.mark.parametrize(
+    ("answer", "names_the_setting"),
+    [("DB index is out of range", True), ("unknown command, with args: 'a-secret'", False)],
+)
+def test_the_log_explains_a_wrong_database_number_and_quotes_nothing(
+    sessions: SessionStore,
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    answer: str,
+    names_the_setting: bool,
+) -> None:
+    def refuse(key: str) -> None:
+        raise ResponseError(answer)
+
+    monkeypatch.setattr(redis, "get", refuse)
+    with pytest.raises(HTTPException, match="503"):
+        sessions.read("x")
+
+    assert ("REDIS_URL" in caplog.text) is names_the_setting
+    assert "ResponseError" in caplog.text
+    assert answer not in caplog.text
 
 
 def test_a_silent_redis_does_not_hold_the_request(monkeypatch: pytest.MonkeyPatch) -> None:

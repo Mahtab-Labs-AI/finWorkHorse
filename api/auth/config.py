@@ -111,7 +111,7 @@ def _redis_url(env: Mapping[str, str]) -> str:
             url.startswith(("redis://", "rediss://"))  # redis-py wants lower case too
             and bool((parts.hostname or "").encode("idna"))
             and parts.port != 0
-            and re.fullmatch(r"(/[0-9]*)?", parts.path) is not None
+            and re.fullmatch(r"(/[0-9]{0,9})?", parts.path) is not None
             and not (parts.query or parts.fragment or re.search(r"\s", url))
         )
     except ValueError:

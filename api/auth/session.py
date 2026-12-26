@@ -39,7 +39,10 @@ def _redis_errors() -> Iterator[None]:
     try:
         yield
     except RedisError as error:
-        logger.error("Session store: %s", type(error).__name__)
+        # A fixed hint, never the server's own text, which can quote a command and its values.
+        wrong_database = "DB index is out of range" in str(error)
+        hint = ": REDIS_URL names a database this server doesn't have" if wrong_database else ""
+        logger.error("Session store: %s%s", type(error).__name__, hint)
         raise HTTPException(
             status_code=503, detail="Sign-in is unavailable", headers={"Retry-After": "5"}
         ) from None
