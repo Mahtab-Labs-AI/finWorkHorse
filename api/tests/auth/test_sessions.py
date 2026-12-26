@@ -3,6 +3,7 @@
 import json
 import re
 import socket
+import sys
 import time
 from collections.abc import Callable
 from typing import Any
@@ -90,11 +91,14 @@ def test_a_session_in_use_still_ends_after_twelve_hours(
     assert sessions.read(cookie) is None
 
 
-def test_changed_settings_end_every_session(redis: Any, cookie: str) -> None:
+def test_changed_settings_end_every_session(
+    sessions: SessionStore, redis: Any, cookie: str
+) -> None:
     changed = SessionStore(redis, "someone left the allowlist")
 
     assert changed.read(cookie) is None
-    assert redis.keys() == []
+    # During a deploy, old and new servers share Redis and must not end each other's sessions.
+    assert sessions.read(cookie)
 
 
 @pytest.mark.parametrize(
@@ -115,7 +119,7 @@ def test_a_session_stored_by_another_version_has_ended(
     redis.set(key, rewrite(redis.get(key)))
 
     assert sessions.read(cookie) is None
-    assert redis.keys() == []
+    assert redis.keys() == [key]  # the other version may still be running
 
 
 def test_a_deleted_session_ends_at_once_and_alone(sessions: SessionStore, cookie: str) -> None:
@@ -211,6 +215,16 @@ def test_an_encrypted_connection_checks_the_host_name() -> None:
 
     assert connection("rediss://redis.example.com").check_hostname is True
     assert connection("redis://redis.example.com")  # which refuses the TLS setting
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux names for the options")
+def test_an_idle_connection_is_kept_alive() -> None:
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        store: Any = SessionStore.connect(f"redis://127.0.0.1:{server.getsockname()[1]}", "s")
+        connected = store._redis.connection_pool.make_connection()._connect()
+        with connected:
+            assert connected.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE)
+            assert connected.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE) == 60
 
 
 def test_a_silent_redis_does_not_hold_the_request(monkeypatch: pytest.MonkeyPatch) -> None:

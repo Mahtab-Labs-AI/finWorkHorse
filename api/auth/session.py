@@ -3,6 +3,8 @@
 import json
 import logging
 import secrets
+import socket
+import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -20,6 +22,12 @@ logger = logging.getLogger(__name__)
 IDLE_SECONDS = 3600
 MAX_SECONDS = 12 * 3600
 REDIS_TIMEOUT_SECONDS = 2
+# Keeps a firewall from dropping an idle connection, which the next request would wait on.
+KEEPALIVE = (
+    {socket.TCP_KEEPIDLE: 60, socket.TCP_KEEPINTVL: 10, socket.TCP_KEEPCNT: 3}
+    if sys.platform == "linux"
+    else {}
+)
 
 
 @dataclass(frozen=True)
@@ -65,7 +73,14 @@ class SessionStore:
         # Off by default in redis-py 5: any host's valid certificate would do.
         tls: dict[str, Any] = {"ssl_check_hostname": True} if url.startswith("rediss://") else {}
         return cls(
-            Redis.from_url(url, socket_connect_timeout=timeout, socket_timeout=timeout, **tls),
+            Redis.from_url(
+                url,
+                socket_connect_timeout=timeout,
+                socket_timeout=timeout,
+                socket_keepalive=True,
+                socket_keepalive_options=KEEPALIVE,
+                **tls,
+            ),
             settings,
         )
 
@@ -105,11 +120,10 @@ class SessionStore:
                 left = session.started_at + MAX_SECONDS - int(time.time())
             except (AttributeError, KeyError, TypeError, ValueError):
                 # Stored by a version of the app with other fields: sign in again, don't crash.
-                self._redis.delete(key)
                 return None
-            # Changed settings end it too: this person may no longer be allowed in.
+            # Changed settings end it too: this person may no longer be allowed in. Not deleted,
+            # because during a deploy it can belong to a newer server. It expires by itself.
             if left <= 0 or session.settings != self._settings:
-                self._redis.delete(key)
                 return None
             # Does nothing if a sign-out deleted the key meanwhile, so that is never undone.
             self._redis.expire(key, min(IDLE_SECONDS, left))
