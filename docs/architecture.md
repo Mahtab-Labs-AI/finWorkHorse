@@ -251,8 +251,8 @@ Banks rename, move, add and remove columns, and change the words for kinds of ro
 
 **The first rule is never to log a secret.** As a second layer, `api/log_redaction.py` replaces secrets with `[redacted]` in the finished text of every log line, tracebacks and uvicorn's own lines included. It starts before the settings are read.
 
-- **By exact value:** every environment variable whose name ends in `SECRET`, `PASSWORD`, `TOKEN`, `KEY` or `KEYS`, and the password in every `*_URL`, percent-encoded or not.
-- **By shape or name:** bearer and ID tokens, AI keys, passwords in URLs, our cookies and CSRF header, email addresses, and query parameters such as `code`, `state` or `api_key`.
+- **By exact value:** every environment variable whose name ends in `SECRET`, `PASSWORD`, `TOKEN`, `KEY` or `KEYS`, and the password in every `*_URL`. Also percent-encoded, in JSON, or split over two lines.
+- **By shape or name:** bearer and ID tokens, AI keys, passwords in URLs, our cookies and CSRF header, email addresses, and values named like a secret in a query string, a form, JSON or a Python object, such as `code`, `state` or `access_token`.
 - **PostgreSQL's `DETAIL:` and `CONTEXT:`,** which can quote a saved value.
 - **Weak passwords.** One with fewer than 8 characters, or only lower-case letters and fewer than 16, isn't hidden by its value: `postgres` would blank out ordinary words. It is still hidden in a URL.
 - **When a line can't be shown,** such as a log call with wrong arguments, the log names only the place and the kind of error. A line that can't be written, for example to a full disk, is lost without a message.

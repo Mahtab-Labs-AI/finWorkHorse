@@ -3,11 +3,11 @@
 import io
 import logging
 import os
+from unittest.mock import patch
 
 from fastapi import FastAPI
 from sqlalchemy.exc import IntegrityError
 
-from api.auth import startup
 from api.main import app as real_app
 
 # An app of its own, so that importing this module doesn't add the route to the real one.
@@ -47,4 +47,4 @@ if "REFUSE_TO_START" in os.environ:
     def refuse(_env: object) -> None:
         raise RuntimeError(f"bad settings for {EMAIL}")
 
-    startup.load_settings = refuse  # type: ignore[assignment]
+    patch("api.auth.startup.load_settings", refuse).start()

@@ -15,7 +15,10 @@ ENV = {
     "AUTH_GOOGLE_CLIENT_SECRET": SECRET,
     "DATABASE_URL": "postgresql+psycopg://fwh_app:made%40up%2Fpassword@db:5432/finworkhorse",
     "REDIS_URL": "redis://:raw/made@up@redis:6379/0",
-    "SECRETS_KEYS": "bmV3LW1hZGUtdXA=,b2xkLW1hZGUtdXA=",
+    # As the settings are read: without the spaces and the newline around a value
+    "SECRETS_KEYS": "bmV3LW1hZGUtdXA=, b2xkLW1hZGUtdXA=\n",
+    "OTHER_KEY": 'Made/Up+"Key"=',
+    "NOT_UTF8_KEY": "made\udcffup-key",  # How Python shows a byte that isn't UTF-8
 }
 hide = Redactor(ENV)
 
@@ -71,10 +74,15 @@ def test_redaction_starts_before_the_settings_are_read() -> None:
         ("made%40up%2Fpassword or made@up/password", "[redacted] or [redacted]"),
         ("raw/made@up", "[redacted]"),
         ("bmV3LW1hZGUtdXA= b2xkLW1hZGUtdXA=", "[redacted] [redacted]"),
+        ("Made/Up%2B%22Key%22%3D Made%2FUp%2B%22Key%22%3D", "[redacted] [redacted]"),
+        (r"Made/Up+\"Key\"=", "[redacted]"),  # In JSON
         ("redis://user:pw@host:6379/0", "redis://user:[redacted]@host:6379/0"),
         ("postgresql://u:a@b@host/db", "postgresql://u:[redacted]@host/db"),
         ("Authorization: Bearer made-up-access-token", "Authorization: Bearer [redacted]"),
         (f"token={TOKEN}, next", "token=[redacted], next"),
+        (f"next=%2Fcb%3Fid_token%3D{TOKEN}", "next=%2Fcb%3Fid_token%3D[redacted]"),
+        (rf"'first\n{TOKEN}'", r"'first\n[redacted]'"),
+        ("a=Bearer%20made-up-access-token", "a=Bearer%20[redacted]"),
         ("key " + "sk-" + "x" * 24, "key [redacted]"),
         ("key " + "AIza" + "x" * 24, "key [redacted]"),
         ("Cookie: __Host-fwh_session=abc; a=b", "Cookie: __Host-fwh_session=[redacted]; a=b"),
@@ -82,11 +90,21 @@ def test_redaction_starts_before_the_settings_are_read() -> None:
         ("X-CSRF-Token: abc", "X-CSRF-Token: [redacted]"),
         ("(b'x-csrf-token', b'abc')", "(b'x-csrf-token', b'[redacted]')"),
         ("/a?key=abc&Access_Token=d#e", "/a?key=[redacted]&Access_Token=[redacted]#e"),
+        ("client_secret=abc&page=2", "client_secret=[redacted]&page=2"),
+        ("{'csrf_token': 'it\\'s', 'a': 'b'}", "{'csrf_token': '[redacted]', 'a': 'b'}"),
+        ('{"access_token": "abc"}', '{"access_token": "[redacted]"}'),
+        ("Pending(verifier='abc', page=2)", "Pending(verifier='[redacted]', page=2)"),
         (f"to <{EMAIL}>", "to <[redacted]>"),
         ("/a?hint=person%40example.test&b=1", "/a?hint=[redacted]&b=1"),
         ("bad\nDETAIL:  x\ny\n[SQL: SELECT 1]", "bad\nDETAIL: [redacted]\n[SQL: SELECT 1]"),
         ("bad\nCONTEXT:  JSON data: x", "bad\nCONTEXT: [redacted]"),
-        (r"Error('bad\nDETAIL:  x')", r"Error('bad\nDETAIL: [redacted]"),
+        (
+            "bad\nDETAIL:  x\n  +--- 2 ---\n  | next",
+            "bad\nDETAIL: [redacted]\n  +--- 2 ---\n  | next",
+        ),
+        (r"Error('bad\nDETAIL:  x')" + "\nnext", r"Error('bad\nDETAIL: [redacted]" + "\nnext"),
+        # A visitor can't hide how their request ended
+        (r'"GET /a?b=\nDETAIL: HTTP/1.1" 200', r'"GET /a?b=\nDETAIL: [redacted] HTTP/1.1" 200'),
     ],
 )
 def test_secrets_are_hidden(text: str, shown: str) -> None:
@@ -111,7 +129,7 @@ def test_harmless_lines_stay_as_they_are(text: str) -> None:
     assert hide(text) == text
 
 
-@pytest.mark.parametrize("password", ["postgres", "finworkhorse", "short-1", ""])
+@pytest.mark.parametrize("password", ["postgres", "finworkhorse", "short-1", "x/Y1", ""])
 def test_a_common_or_short_password_does_not_hide_ordinary_words(password: str) -> None:
     url = f"postgresql://finworkhorse:{password}@db/finworkhorse"
     hide = Redactor({"POSTGRES_PASSWORD": password, "DATABASE_URL": url})
