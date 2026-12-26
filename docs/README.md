@@ -8,6 +8,7 @@
 | [analytics-methodology.md](analytics-methodology.md) | Return, risk and attribution formulas |
 | [ux.md](ux.md) | Weekly review, drill-down, chart catalog, targets and bands |
 | [testing.md](testing.md) | Test strategy, golden files, repository layout |
+| [schwab-check.md](schwab-check.md) | How the maintainer compares our lots with Schwab's figures |
 | [planning.md](planning.md) | Sprints, epics, gates, agent lanes, Definitions of Ready and Done |
 | [decisions.md](decisions.md) | Risks, open questions and the decision log |
 | [sources.md](sources.md) | Sources cited in the planning work |
