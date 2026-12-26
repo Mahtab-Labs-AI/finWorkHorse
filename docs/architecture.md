@@ -189,7 +189,7 @@ What IBKR's read tools return, per their tool definitions, and what still needs 
 
 ## API design
 
-REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics call takes the same filter block: `accounts` or `account_group`, `from`, `to`, `group_path`, `node` (drill-down position), `benchmark`. `accounts` and `group_path` take several values by repeating the parameter (`accounts=A&accounts=B`). An unknown, contradictory or wrongly repeated filter returns 422, so a typo never shows the whole portfolio under one account's label. The published contract is `api/schemas/`; until an endpoint is built, its route returns 501.
+REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics call takes the same filter block: `accounts` or `account_group`, `from`, `to`, `group_path`, `node` (drill-down position), `benchmark`. `accounts` and `group_path` take several values by repeating the parameter (`accounts=A&accounts=B`). An unknown, contradictory or wrongly repeated filter returns 422, so a typo never shows the whole portfolio under one account's label. The published contract is `api/schemas/`; until an endpoint is built, its route returns 501. Every endpoint answers 401 to someone who isn't signed in, before it looks at anything else.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -220,6 +220,8 @@ REST under `/api/v1`, JSON, OpenAPI-generated TypeScript client. Every analytics
 | POST | `/ai/chat` | Assistant turn; streams the answer with tool-call citations |
 | GET | `/ai/insights` | Insight cards for the current scope |
 | GET / DELETE | `/mcp/grants` | List and revoke AI clients connected over MCP |
+| GET | `/auth/session` | The sign-in provider, its reported methods and the CSRF token; 401 when signed out |
+| POST | `/auth/sign-out` | End this browser's session |
 | — | `/mcp` | MCP Streamable HTTP endpoint; `/.well-known/oauth-protected-resource` for discovery |
 
 Responses carry `as_of` (last price date) and `data_sources` so the UI can show where every number came from. Long-running work returns `202` + a job id; the UI polls `/jobs/{id}` or listens on a server-sent-events stream.
@@ -240,6 +242,15 @@ Banks rename, move, add and remove columns. The user then says once which column
   - Two accounts of the same type, when no other column tells them apart.
   - A new fee column that the user ignores or keeps as text, when Amount is before fees. The trade matches to the cent and the fee is lost. Example: a sell of 5 × $20.00 with Amount $100.00 and an ignored "Reg Fee" of $0.01.
 - **Column names can hold personal details,** so errors and logs name our field, never the file's column.
+
+### Sign-in sessions
+
+The API keeps each session in Redis, and the browser holds only a random ID in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie ([ADR-0007](adr/0007-sign-in-and-identity-provider.md)). Nobody can start a session yet: the sign-in itself arrives with #213.
+
+- **Expiry.** A session ends after 1 hour without a request, and always after 12 hours. Signing out ends it at once. It also ends when the API restarts with other providers, another allowlist, another `AUTH_REQUIRE_MFA` or another client secret.
+- **CSRF.** Any request other than GET, HEAD or OPTIONS needs the token from `GET /auth/session` in the `X-CSRF-Token` header, or it gets a 403.
+- **Redis down.** Requests get a 503, not a 401, so the web app doesn't treat an outage as a sign-out. `/health` says only that the process is up, and still answers while requests wait for Redis.
+- **New routes.** Every route under `/api/v1` is protected by default. `api/tests/test_every_route.py` calls every route the app has, and fails if one answers without a sign-in and isn't on its short public list, or changes data without the CSRF token.
 
 ### Signs and units
 

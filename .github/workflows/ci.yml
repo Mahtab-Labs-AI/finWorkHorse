@@ -83,12 +83,12 @@ jobs:
           body="$(curl -fsS http://127.0.0.1:8000/health)"
           echo "$body"
           test "$body" = '{"status":"ok"}'
-      # The stub's 501 shows the request reached the API. Building the endpoint changes this check.
+      # The API's 401 shows that the request reached it, and that it refuses who isn't signed in.
       - name: Web port forwards /api
         run: |
           status="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:5173/api/v1/lots)"
           echo "$status"
-          test "$status" = 501
+          test "$status" = 401
       # Static index.html has only an empty <div id="root">, so this passes only if React renders.
       - name: Web page renders in a browser
         run: |

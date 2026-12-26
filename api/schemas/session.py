@@ -1,0 +1,10 @@
+"""What the web app learns about the sign-in. Never an email, a subject or a provider token."""
+
+from pydantic import BaseModel, Field
+
+
+class SessionInfo(BaseModel):
+    provider: str = Field(description="The configured name of the sign-in provider.")
+    amr: list[str] = Field(description="Authentication methods, if the provider reported any.")
+    mfa_reported: bool = Field(description="False also when the provider doesn't say.")
+    csrf_token: str = Field(description="Send as X-CSRF-Token with every POST, PUT, PATCH, DELETE.")
