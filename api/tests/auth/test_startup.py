@@ -19,11 +19,12 @@ VALID = {
     "AUTH_AUTH0_MFA_CAPABLE": "true",
     "AUTH_PUBLIC_URL": "https://app.example.com",
     "AUTH_ALLOWED_EMAILS": "Person@Example.com, second@example.com",
+    "REDIS_URL": "redis://:redis-password@redis.example.com:6379/0",
 }
 
 
 def start(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> int:
-    for name in [name for name in os.environ if name.startswith("AUTH_")]:
+    for name in [name for name in os.environ if name.startswith("AUTH_") or name == "REDIS_URL"]:
         monkeypatch.delenv(name)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -85,6 +86,8 @@ def test_starts_with_a_safe_configuration(
         ("AUTH_PUBLIC_URL", "https://app.example.com:"),
         ("AUTH_PUBLIC_URL", "http://localhost:99999"),
         ("AUTH_ALLOWED_EMAILS", " , "),
+        ("REDIS_URL", ""),
+        ("REDIS_URL", "http://redis.example.com"),
         ("AUTH_ALLOWED_EMAILS", "a@example.com;b@example.com"),
         ("AUTH_ALLOWED_EMAILS", "example.com"),
         ("AUTH_PROVIDERS", "google,bad-name"),
@@ -106,5 +109,39 @@ def test_settings_never_print_a_secret_or_an_address() -> None:
 
     assert settings.allowed_emails == {"person@example.com", "second@example.com"}
     assert settings.providers[0].client_secret == "google-secret"
-    for hidden in ("google-secret", "auth0-secret", "example.com, ", "person@", "second@"):
+    for hidden in (
+        "google-secret",
+        "auth0-secret",
+        "redis-password",
+        "example.com, ",
+        "person@",
+        "second@",
+    ):
         assert hidden not in repr(settings)
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "same"),
+    [
+        ("AUTH_PROVIDERS", "google", False),
+        ("AUTH_GOOGLE_CLIENT_ID", "another-client", False),
+        ("AUTH_ALLOWED_EMAILS", "person@example.com", False),
+        ("AUTH_REQUIRE_MFA", "true", False),
+        ("AUTH_ALLOWED_EMAILS", "second@example.com,person@example.com", True),
+        ("AUTH_GOOGLE_CLIENT_SECRET", "rotated-secret", True),
+    ],
+)
+def test_the_fingerprint_changes_with_who_may_sign_in(name: str, value: str, same: bool) -> None:
+    env = {**VALID, "AUTH_GOOGLE_MFA_CAPABLE": "true"}
+    before, after = load_settings(env), load_settings({**env, name: value})
+
+    assert (before.fingerprint() == after.fingerprint()) is same
+
+
+@pytest.mark.parametrize("env", [{}, VALID], ids=["no sign-in", "sign-in"])
+def test_sessions_exist_only_with_a_provider(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
+) -> None:
+    start(monkeypatch, env)
+
+    assert (app.state.sessions is not None) is bool(env)
