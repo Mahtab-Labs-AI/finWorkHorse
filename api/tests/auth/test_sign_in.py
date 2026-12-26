@@ -131,8 +131,8 @@ def test_a_silent_provider_leaves_threads_for_everyone_else(
     client = app.state.providers[browser.name]
     monkeypatch.setattr(client, "authorization_url", wait_for_the_provider)
     # A semaphore belongs to one event loop, and each run of this test has its own.
-    threads = asyncio.Semaphore(routes.SIGN_IN_THREADS)
-    monkeypatch.setattr(routes, "_sign_in_threads", threads)
+    threads = asyncio.Semaphore(routes.PROVIDER_THREADS)
+    monkeypatch.setattr(routes, "_start_threads", threads)
 
     async def burst() -> tuple[int, set[int]]:
         transport = httpx2.ASGITransport(app=app)

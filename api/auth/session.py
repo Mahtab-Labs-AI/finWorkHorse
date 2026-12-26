@@ -93,9 +93,15 @@ class SessionStore:
         self._redis.close()
 
     def create(
-        self, user_id: UUID, provider: str, amr: tuple[str, ...], auth_time: int | None
+        self,
+        user_id: UUID,
+        provider: str,
+        amr: tuple[str, ...],
+        auth_time: int | None,
+        *,
+        replaces: str | None = None,
     ) -> str:
-        """Start a session. Returns the cookie value, which is always new."""
+        """Start a session and end the one it replaces, or do neither. Returns the new cookie."""
         cookie = secrets.token_urlsafe(32)
         session = Session(
             user_id,
@@ -106,8 +112,12 @@ class SessionStore:
             started_at=int(time.time()),
             settings=self._settings,
         )
-        with _redis_errors():
-            self._redis.set(_key(cookie), json.dumps(asdict(session), default=str), ex=IDLE_SECONDS)
+        with _redis_errors(), self._redis.pipeline(transaction=True) as both:
+            stored = json.dumps(asdict(session), default=str)
+            both.set(_key(cookie), stored, ex=IDLE_SECONDS)
+            if replaces:
+                both.delete(_key(replaces))
+            both.execute()
         return cookie
 
     def read(self, cookie: str) -> Session | None:
