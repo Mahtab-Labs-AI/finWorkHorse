@@ -2,13 +2,14 @@
 
 import logging
 import re
+import threading
 import time
 
 import pytest
 
-from api.log_redaction import RedactingFormatter, Redactor
+from api.log_redaction import LONGEST_LINE, RedactingFormatter, Redactor
 from api.tests.log_probe import EMAIL, ROW, TOKEN
-from api.tests.server import output_of
+from api.tests.server import get, output_of, running
 
 SECRET = "made-up.client+secret(1)[a]"
 ENV = {
@@ -79,6 +80,8 @@ def test_redaction_starts_before_the_settings_are_read() -> None:
         ("redis://user:pw@host:6379/0", "redis://user:[redacted]@host:6379/0"),
         ("postgresql://u:a@b@host/db", "postgresql://u:[redacted]@host/db"),
         ("Authorization: Bearer made-up-access-token", "Authorization: Bearer [redacted]"),
+        ("authorization: Basic dXNlcjpwYXNz", "authorization: Basic [redacted]"),
+        ("a=basic%20dXNlcjpwYXNz", "a=basic%20[redacted]"),
         (f"token={TOKEN}, next", "token=[redacted], next"),
         (f"next=%2Fcb%3Fid_token%3D{TOKEN}", "next=%2Fcb%3Fid_token%3D[redacted]"),
         (rf"'first\n{TOKEN}'", r"'first\n[redacted]'"),
@@ -90,6 +93,15 @@ def test_redaction_starts_before_the_settings_are_read() -> None:
         ("X-CSRF-Token: abc", "X-CSRF-Token: [redacted]"),
         ("(b'x-csrf-token', b'abc')", "(b'x-csrf-token', b'[redacted]')"),
         ("/a?key=abc&Access_Token=d#e", "/a?key=[redacted]&Access_Token=[redacted]#e"),
+        ("a=1&code=x", "a=1&code=[redacted]"),
+        ("code=x&state=y", "code=[redacted]&state=[redacted]"),
+        ("body 'code=it's&a=1'", "body 'code=[redacted]&a=1'"),
+        ("a='/b?code=x'", "a='/b?code=[redacted]"),
+        (f"a='{EMAIL}' b=({TOKEN})", "a='[redacted]' b=([redacted])"),
+        ("body='code=x&state=y'", "body='code=[redacted]&state=[redacted]"),
+        ("code='a=x&b=1", "code=[redacted]&b=1"),
+        ("password='p&ss' a=1&b=2", "password='[redacted]' a=1&b=2"),
+        ("/cb#access_token=x&a=1", "/cb#access_token=[redacted]&a=1"),
         ("client_secret=abc&page=2", "client_secret=[redacted]&page=2"),
         ("{'csrf_token': 'it\\'s', 'a': 'b'}", "{'csrf_token': '[redacted]', 'a': 'b'}"),
         ('{"access_token": "abc"}', '{"access_token": "[redacted]"}'),
@@ -118,6 +130,7 @@ def test_secrets_are_hidden(text: str, shown: str) -> None:
         'password authentication failed for user "fwh_app"',
         "The CSRF token is missing or wrong",
         "Bearer authentication is off",
+        "Basic Authentication is off, basic settings only",
         "status code=404, state=closed",
         "https://example.test:8443/a?page=2&codes=3",
         "token = answer.get('id_token')",
@@ -139,19 +152,67 @@ def test_a_common_or_short_password_does_not_hide_ordinary_words(password: str) 
         assert hide(url) == "postgresql://finworkhorse:[redacted]@db/finworkhorse"
 
 
+@pytest.mark.parametrize("start", ["", "/health?="])
 @pytest.mark.parametrize(
     "part",
     [
         *("a", "a@", "eyJ", "eyJ.", "sk-", "://a:", "?a", "&code=", "Bearer ", "%", "\n", " |"),
         *("DETAIL:", "\nDETAIL:", "\\nDETAIL:", "__Host-fwh_", SECRET[:9], SECRET[:9] + "\n"),
+        *("'a=", "(a=", "'a='", "(a='", "token='", "basic a", "s\n    ", "s"),
     ],
 )
-def test_a_long_line_is_quick(part: str) -> None:
-    # A visitor chooses the address in uvicorn's access line.
-    line = (part * 65_000)[:65_000]
-    start = time.perf_counter()
-    hide(line)
-    assert time.perf_counter() - start < 1
+def test_a_long_line_is_quick(start: str, part: str) -> None:
+    # A visitor chooses the address in uvicorn's access line, which is written on the event loop.
+    # Not through __call__, whose limit would hide a slow pattern.
+    line = (start + part * 65_000)[:65_000]
+    slow = Redactor(ENV | {"REPEATED_KEY": "s" * 64 + "!"})
+    before = time.perf_counter()
+    slow.redact(line)
+    assert time.perf_counter() - before < 1
+
+
+def test_a_crafted_address_holds_nobody_up() -> None:
+    with running("api.main:app") as (server, address):
+        get(server, f"{address}/health")
+        crafted = address + ("/health?=" + "'a=" * 20_000)
+        visitor = threading.Thread(target=get, args=(server, crafted))
+        visitor.start()
+        waits = []
+        while visitor.is_alive():
+            before = time.perf_counter()
+            get(server, f"{address}/health")
+            waits.append(time.perf_counter() - before)
+    assert max(waits) < 0.5
+
+
+LONG = LONGEST_LINE + 5000
+
+
+@pytest.mark.parametrize(
+    ("text", "end"),
+    [
+        ("x" * LONG, " [6000 characters cut]"),
+        # How the request ended stays
+        (f'"GET /{"x" * (LONG - 20)} HTTP/1.1" 200 OK', ' HTTP/1.1" 200 OK'),
+        ("x" * LONG + "\nValueError: the reason", "\nValueError: the reason"),
+    ],
+)
+def test_a_long_line_is_cut(text: str, end: str) -> None:
+    shown = hide(text)
+    assert len(shown) < LONGEST_LINE
+    assert shown.endswith(end)
+    assert re.search(r" \[\d+ characters cut\]", shown)
+
+
+@pytest.mark.parametrize("secret", [SECRET, TOKEN, EMAIL, "code-1"])
+@pytest.mark.parametrize("before_limit", [1, 5, 15, 40, 500, 990])
+def test_a_cut_never_shows_half_a_secret(secret: str, before_limit: int) -> None:
+    named = f"?code={secret}" if secret == "code-1" else f" {secret}"
+    line = "x " * LONGEST_LINE
+    line = line[: LONGEST_LINE - before_limit] + named + line
+    shown = hide(line)
+    assert "characters cut]" in shown
+    assert secret[:5] not in shown
 
 
 def test_a_failure_hides_the_line_and_nothing_crashes() -> None:

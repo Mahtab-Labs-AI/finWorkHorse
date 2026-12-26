@@ -138,9 +138,10 @@ def record(conn: Connection, user_id: UUID, *entries: Entry) -> None
 
 ## PR 2: log redaction
 
-**Status:** started on 2026-12-26 as issue #239. Two things differ from the plan below:
+**Status:** started on 2026-12-26 as issue #239. Three things differ from the plan below:
 
 - **No new handler on the root logger.** Python's fallback handler, which already prints our warnings, is wrapped instead. So levels and looks stay the same, and no line can appear twice.
+- **Lines over 10,000 characters are cut,** as a safety net against a slow pattern.
 - **Weak passwords,** such as `postgres`, are hidden only in URLs and query strings, not by their value. Otherwise ordinary words would disappear from harmless lines. This replaces the limit of 8 characters alone.
 
 **Today:** the app has no logging setup of its own. Uvicorn prints its lines through two handlers, and our warnings go through Python's fallback.

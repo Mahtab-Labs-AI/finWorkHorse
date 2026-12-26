@@ -252,9 +252,10 @@ Banks rename, move, add and remove columns, and change the words for kinds of ro
 **The first rule is never to log a secret.** As a second layer, `api/log_redaction.py` replaces secrets with `[redacted]` in the finished text of every log line, tracebacks and uvicorn's own lines included. It starts before the settings are read.
 
 - **By exact value:** every environment variable whose name ends in `SECRET`, `PASSWORD`, `TOKEN`, `KEY` or `KEYS`, and the password in every `*_URL`. Also percent-encoded, in JSON, or split over two lines.
-- **By shape or name:** bearer and ID tokens, AI keys, passwords in URLs, our cookies and CSRF header, email addresses, and values named like a secret in a query string, a form, JSON or a Python object, such as `code`, `state` or `access_token`.
+- **By shape or name:** `Bearer` and `Basic` credentials, ID tokens, AI keys, passwords in URLs, our cookies and CSRF header, email addresses, and values named like a secret in a query string, a form, JSON or a Python object, such as `code`, `state` or `access_token`.
 - **PostgreSQL's `DETAIL:` and `CONTEXT:`,** which can quote a saved value.
 - **Weak passwords.** One with fewer than 8 characters, or only lower-case letters and fewer than 16, isn't hidden by its value: `postgres` would blank out ordinary words. It is still hidden in a URL.
+- **Long lines.** A visitor chooses the address in the access line, and it is written on the event loop, so a slow pattern would hold everyone up. Every pattern takes linear time, and a new one needs a case in `test_a_long_line_is_quick`. As a safety net, a line over 10,000 characters is cut to its first 9,000 or fewer, with a note. How a request ended stays.
 - **When a line can't be shown,** such as a log call with wrong arguments, the log names only the place and the kind of error. A line that can't be written, for example to a full disk, is lost without a message.
 
 **Not covered:** a secret with no known value, shape or name; a token of a known shape that is split over two lines; `print` and Python warnings, which don't use the log; a log handler added after the start, such as SQLAlchemy's `echo=True`; and the logs of other programs, such as PostgreSQL or a proxy.
