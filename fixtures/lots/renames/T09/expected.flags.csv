@@ -1,0 +1,3 @@
+txn_id,security_id,reason,row_type,qty_unmatched,proceeds_unmatched
+t3,BBB,ticker_change,split,,
+t3,AAA,needs_review,split,,

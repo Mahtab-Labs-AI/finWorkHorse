@@ -1,7 +1,7 @@
-"""Ticker changes beyond the golden files T01-T10 (tests/golden/test_lots_renames.py)."""
+"""Ticker changes beyond the golden files T01-T12 (tests/golden/test_lots_renames.py)."""
 
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -15,7 +15,7 @@ from api.tests.test_lots_stored import row, split
 
 type Rows = list[StoredTransaction]
 DAY = date(2025, 6, 2)
-TO_B = TickerChange("A", "B", DAY)
+TO_B, B_TO_C = TickerChange("A", "B", DAY), TickerChange("B", "C", date(2025, 7, 1))
 BOUGHT = row("buy", security_id="A")
 
 
@@ -25,6 +25,15 @@ def on(day: date, kind: str, security_id: str, **other: Any) -> StoredTransactio
 
 def flags(rows: Rows, *changes: TickerChange) -> list[tuple[str | None, str]]:
     return [(flag.security_id, flag.reason) for flag in build_lots(rows, changes).flags]
+
+
+@pytest.mark.parametrize("kind", ["reorganization", "return_of_capital", "transfer_out", "other"])
+def test_a_row_that_cannot_be_placed_on_the_first_day_withholds_the_new_ticker(kind: str) -> None:
+    rows = [BOUGHT, on(DAY, kind, "A")]
+    assert build_lots(rows, [TO_B]).lots == []
+    assert flags(rows, TO_B) == [("A", "unsupported_type"), ("B", "ticker_change")]
+    # In a chain, the shares are under the last ticker by now
+    assert flags(rows, TO_B, B_TO_C) == [("A", "unsupported_type"), ("C", "ticker_change")]
 
 
 @pytest.mark.parametrize("kind", ["dividend", "interest", "fee"])
@@ -80,6 +89,137 @@ def test_the_stock_of_an_assigned_option_is_renamed_too() -> None:
     assert flags([BOUGHT, before], TO_B) == [
         ("PUT", "unsupported_type"),
         ("B", "unsupported_type"),
+    ]
+
+
+@pytest.mark.parametrize("day", [DAY, date(2025, 9, 1)], ids=["first day", "later"])
+def test_a_split_that_does_not_fit_withholds_the_last_ticker_and_no_other(day: date) -> None:
+    """The shares of A are under C by now. D and E have nothing to do with it."""
+    other = TickerChange("D", "E", DAY)
+    rows = [
+        BOUGHT,
+        row("buy", txn_id="other", seq=2, security_id="D"),
+        split(security_id="A", trade_date=day),
+    ]
+    results = build_lots(rows, [other, B_TO_C, TO_B])
+    assert [lot.security_id for lot in results.lots] == ["E"]
+    assert [(flag.security_id, flag.reason) for flag in results.flags] == [
+        ("C", "ticker_change"),
+        ("A", "needs_review"),
+    ]
+
+
+LATER = date(2025, 9, 1)
+NEW_COMPANY = on(date(2025, 8, 1), "buy", "A", txn_id="new", qty=Decimal(20))
+
+
+@pytest.mark.parametrize(("before", "withheld"), [(20, False), (10, True), (30, True)])
+def test_a_later_split_must_find_the_shares_of_the_new_company(before: int, withheld: bool) -> None:
+    """10 are the shares that moved, and 30 are both together."""
+    rows = [BOUGHT, NEW_COMPANY, split(before, 5, security_id="A", trade_date=LATER)]
+    assert (("B", "ticker_change") in flags(rows, TO_B)) == withheld
+    assert ("B" in {lot.security_id for lot in build_lots(rows, [TO_B]).lots}) != withheld
+
+
+@pytest.mark.parametrize("bought_before", [True, False])
+def test_a_later_action_fits_if_the_old_ticker_has_shares_then(bought_before: bool) -> None:
+    """One bought on the same day doesn't count: an action comes before the trades of its day."""
+    new = NEW_COMPANY if bought_before else replace(NEW_COMPANY, trade_date=LATER, seq=1)
+    rows = [BOUGHT, new, on(LATER, "return_of_capital", "A", seq=2)]
+    expected = [("A", "unsupported_type")]
+    assert flags(rows, TO_B) == expected + ([] if bought_before else [("B", "ticker_change")])
+
+
+def test_the_new_company_can_change_its_ticker_too() -> None:
+    """Its 20 shares fit. That D was a third company until then is no reason to doubt B."""
+    third = on(date(2025, 8, 4), "buy", "D", txn_id="third")
+    rows = [BOUGHT, NEW_COMPANY, third, split(20, 5, security_id="A", trade_date=LATER)]
+    results = build_lots(rows, [TO_B, TickerChange("A", "D", date(2025, 12, 1))])
+    assert [lot.security_id for lot in results.lots] == ["B"]
+    assert [(flag.txn_id, flag.security_id) for flag in results.flags] == [("third", "D")]
+
+
+@pytest.mark.parametrize("kind", ["buy_to_open", "sell_to_close", "sell_to_open", "buy_to_close"])
+def test_every_kind_of_purchase_and_sale_can_be_the_new_company(kind: str) -> None:
+    trade = on(date(2025, 8, 1), kind, "A", qty=Decimal(20 if kind.startswith("buy") else -20))
+    assert flags([BOUGHT, trade], TO_B) == [("A", "unsupported_type")]
+    # Only a purchase that opens gives shares that a later action can be about
+    rows = [BOUGHT, trade, on(LATER, "return_of_capital", "A")]
+    assert (("B", "ticker_change") in flags(rows, TO_B)) == (kind != "buy_to_open")
+
+
+def test_the_shares_are_counted_in_the_order_of_the_lots() -> None:
+    """The times say 20 bought, then 5 sold. An option without a time must not undo that."""
+    at = datetime(2025, 8, 1, 14, tzinfo=UTC)
+    bought = replace(NEW_COMPANY, seq=2, executed_at=at)
+    sold = replace(bought, txn_id="sold", type="sell", seq=1, qty=Decimal(-5))
+    sold = replace(sold, executed_at=at + timedelta(hours=1))
+    option = on(at.date(), "buy_to_open", "PUT", seq=3, asset_type="option")
+    rows = [BOUGHT, sold, bought, option, split(15, 15, security_id="A", trade_date=LATER)]
+    assert flags(rows, TO_B) == [("PUT", "unsupported_type")]
+
+
+def test_an_old_ticker_that_was_given_up_twice_can_mean_the_shares_of_either_change() -> None:
+    again = TickerChange("A", "D", date(2025, 8, 1))
+    late = split(security_id="A", trade_date=LATER)
+    assert build_lots([BOUGHT, late], [TO_B, again]).lots == []
+    assert flags([BOUGHT, late], TO_B, again) == [
+        ("B", "ticker_change"),
+        ("D", "ticker_change"),
+        ("A", "needs_review"),
+    ]
+
+
+@pytest.mark.parametrize("kind", ["transfer_out", "reorganization"])
+@pytest.mark.parametrize(("qty", "withheld"), [(-20, False), (-30, True)])
+def test_no_more_shares_can_leave_than_the_new_company_has(
+    kind: str, qty: int, withheld: bool
+) -> None:
+    """30 are those of both companies."""
+    rows = [BOUGHT, NEW_COMPANY, on(LATER, kind, "A", qty=Decimal(qty))]
+    assert (("B", "ticker_change") in flags(rows, TO_B)) == withheld
+
+
+def test_an_assignment_can_name_the_stock_itself() -> None:
+    rows = [BOUGHT, on(LATER, "option_assignment", "A")]
+    assert flags(rows, TO_B) == [("A", "unsupported_type"), ("B", "ticker_change")]
+
+
+@pytest.mark.parametrize("new_company", [True, False])
+def test_an_assigned_option_on_the_old_ticker_needs_shares_there(new_company: bool) -> None:
+    put = on(LATER, "option_assignment", "PUT", asset_type="option", underlying_id="A")
+    found = flags([BOUGHT, *[NEW_COMPANY][:new_company], put], TO_B)
+    expected = [("PUT", "unsupported_type"), ("A", "unsupported_type")]
+    assert found == expected + ([] if new_company else [("B", "ticker_change")])
+
+
+@pytest.mark.parametrize(("before", "withheld"), [(20, False), (15, True)])
+def test_shares_that_were_never_held_do_not_count(before: int, withheld: bool) -> None:
+    """5 are sold without a purchase. The new company starts at none, not at -5."""
+    sold = on(date(2025, 7, 1), "sell", "A", qty=Decimal(-5), amount=Decimal(50))
+    rows = [BOUGHT, sold, NEW_COMPANY, split(before, 5, security_id="A", trade_date=LATER)]
+    results = build_lots(rows, [TO_B])
+    assert ("B" not in {lot.security_id for lot in results.lots}) == withheld
+    assert ("A", "insufficient_lots") in flags(rows, TO_B) or withheld
+
+
+@pytest.mark.parametrize(("before", "withheld"), [(21, False), (20, True)])
+def test_a_withheld_old_ticker_still_counts_its_shares(before: int, withheld: bool) -> None:
+    """A has no lots because of the reinvested dividend, but the share it brought is known."""
+    reinvested = on(date(2025, 8, 15), "dividend_reinvestment", "A", qty=Decimal(1))
+    rows = [BOUGHT, NEW_COMPANY, reinvested, split(before, 5, security_id="A", trade_date=LATER)]
+    results = build_lots(rows, [TO_B])
+    assert [lot.security_id for lot in results.lots] == ([] if withheld else ["B"])
+    assert (("B", "ticker_change") in flags(rows, TO_B)) == withheld
+
+
+def test_a_ticker_that_comes_back_is_one_security() -> None:
+    """Its split is checked against all its shares, and is about no other ticker."""
+    back = TickerChange("B", "A", date(2025, 7, 1))
+    fitting = split(security_id="A", trade_date=LATER)
+    assert flags([BOUGHT, fitting], TO_B, back) == []
+    assert flags([BOUGHT, replace(fitting, qty_before=Decimal(5))], TO_B, back) == [
+        ("A", "needs_review")
     ]
 
 

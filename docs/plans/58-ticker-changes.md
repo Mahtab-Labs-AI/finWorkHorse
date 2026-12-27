@@ -2,7 +2,7 @@
 
 **Goal:** after a ticker change, the shares keep their lots, purchase dates and cost under the new ticker, once the user has confirmed the change. The app never links two tickers by itself.
 
-**Status:** approved by the maintainer on 2026-12-27, with all six suggested answers and the changes below, which are worked into the text. Nothing is open. Written against `main` at 6bc7e8e. Every company, date and number is made up.
+**Status:** approved by the maintainer on 2026-12-27, with all six suggested answers and the changes below, which are worked into the text. One point is open, for PR 5: see rule 5. Written against `main` at 6bc7e8e. Every company, date and number is made up.
 
 **Changes with the approval:**
 
@@ -12,7 +12,7 @@
 4. **PR 5:** both securities must be a stock, ETF or fund.
 5. **PR 5:** T06 to T09, T11 and T13 are refused, so the test list is corrected. Several changes can be confirmed in one step, and the result is checked as a whole.
 6. **Migration number:** if #50 part 2 is ready before PR 3, it takes 0016, and PR 3 takes the next number.
-7. **Reorganization rows** get an issue of their own, which waits for the maintainer's answers. Section 3 has an 11th point.
+7. **Reorganization rows** get an issue of their own, #268. The maintainer has answered section 3, except its 11th point: the rows follow spin-offs, and both are done in v1.
 8. **Prices and the final value** get an issue of their own, a Must in S4. The acceptance criteria of #58 point to it.
 9. **More, smaller PRs:** PR 1 is split into 1a and 1b. The old PR 4 is now PR 4, the rebuild reads the changes, and PR 5, confirm and undo. ADR-0015 moves from PR 1 to PR 3.
 
@@ -23,9 +23,9 @@
 - **Nothing changes for other users.** The shared list of securities stays as it is.
 - **A change that doesn't fit is refused or flagged,** for example if the new ticker belonged to another company before.
 - **A migration is needed,** which the issue doesn't mention (question 2).
-- **Schwab's reorganization rows stay in review.** The docs don't say enough to read them (question 3).
+- **Schwab's reorganization rows stay in review.** They follow spin-offs, and both are done in v1 (#268, question 3).
 - **Price history and the final value of a delisted stock can't be built yet.** There are no prices before #64 and no valuation before #69 (question 4).
-- **Six PRs, about 1,568 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
+- **Six PRs, about 1,661 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
 
 ## What we have today
 
@@ -63,11 +63,21 @@ A change has three parts: old security, new security, and the **first day under 
 2. Then look for the next change of the new security, but only one with a **later** first day. So chains work (AAA → BBB → CCC), and a loop is impossible.
 3. The lots are saved under the last name, so the holding shows the current ticker. Opening date, cost and lot ids stay the same.
 4. **It must fit.** If shares were traded under BBB before BBB became AAA's new name, BBB was another company or the day is wrong. BBB then gets the flag `ticker_change` and no lots. The same happens if two tickers would become one, which is a merger. In a chain, this is checked for every ticker that the shares had: T13.
-5. **A split or corporate action under the old ticker, from the first day on,** may still be about the shares that moved to BBB. It is about another company only if the shares now under AAA fit: exactly the broker's number before a split, or any shares for another action. If they don't fit, BBB gets the flag `ticker_change` on that row and no lots.
+5. **A split or corporate action under the old ticker, from the first day on,** may still be about the shares that moved to BBB. It is about another company only if the shares under AAA at that time fit: exactly the broker's number before a split, or for another action any shares, and at least as many as it takes away. If they don't fit, BBB gets the flag `ticker_change` on that row and no lots.
+   - *Added in the code review of PR 1b:* "as many as it takes away"; if AAA was given up more than once, every new ticker is withheld; and an assigned or exercised option on AAA counts as an action too.
    - This covers every row of the old ticker that isn't a buy, a sale or plain cash, such as `split`, `reorganization` and `return_of_capital`. It comes before the trades of its day, so nothing can fit on the first day yet.
    - The row itself stays under AAA, where the existing rules apply to it.
+   - The shares at that time are followed day by day under the ticker they had then. An oversold ticker has none, not fewer than none, and a ticker without lots still counts its known shares.
    - Usually the day is too early, and a later one fits: T09.
    - If older rows of the other company are missing, BBB is withheld without need, until they are imported. That is too careful, but not wrong.
+   - **Open, to decide before PR 5: the rule is too careful in some cases that no import can clear.** PR 5 refuses a change that causes a new flag, so such a user could never confirm a correct change. BBB is withheld without need if
+     1. the first shares of the other company arrive by a transfer, a reinvested dividend or an assigned put;
+     2. a return of capital is paid after all shares of the other company were sold;
+     3. a short position in the other company is split;
+     4. the account never held AAA before the first day, but another account did.
+
+     **Suggested:** a row that only brings shares in counts as a purchase: it stays with AAA, and confirming returns it as left behind. For the others, PR 5 shows the rows, and the user may confirm that they are about another company.
+   - **Known limit:** a sale of more shares than AAA has flags only AAA, as in T07. That includes the sale of an assigned call, and a transfer out after a sale on the same day.
 
 **How exact must the day be?** For lots, any day after the last row under the old ticker and up to the first under the new one gives the same result. The screen can show that range. The exact day matters for prices.
 
@@ -114,12 +124,14 @@ Unique: (user, old, first day) and (user, new, first day). The app may add, read
 
 ## 3. "Reorganized Issue" and "Mandatory Reorg Exc"
 
-**Neither can be read safely today, so both stay in review.** What the repo says:
+**Neither can be read safely today, so both stay in review.** The maintainer answered the points below on 2026-12-27: [the answers are on #268](https://github.com/Mahtab-Labs-AI/finWorkHorse/issues/268).
 
-- ADR-0010: "Mandatory Reorg Exc" is a pair of +1 and −1 that swaps one security for another, and the new side can have a number instead of a ticker. "Reorganized Issue" is a pair for one holding.
-- The fixture S07 has one single row of each. It only proves that they go to review, not what a real pair looks like.
+- **The rows seen so far follow a spin-off.** They aren't ordinary ticker changes, so this plan doesn't need them.
+- One event is two rows, right below each other, with the new security on top. The quantity is plus 1 and minus 1. Whether that is the number of shares or always 1 isn't known.
+- **They are done together with spin-offs, in v1 (#268).** Until then the Schwab check says "not compared", and ADR-0010 says so too.
+- **Point 11 is still not known.**
 
-What I need to know, for each of the two actions. **Answers in words are enough,** such as "two rows, the old one below". No tickers, dates, quantities or amounts.
+The points were:
 
 1. What was it: a new ticker, only a new security number, a merger, or something else?
 2. How many rows did one event make? Were they right below each other?
@@ -367,9 +379,9 @@ def undo_change(conn: Connection, user_id: UUID, change_id: UUID) -> None
 
 **PR 1b (closes #263): rule 5.** Until it is merged, a split or corporate action under the old ticker that doesn't fit isn't caught, so PR 2 waits for it.
 
-- [ ] T09, T11 and T12, failing first. T12 passes without rule 5 too: it guards against withholding too much.
-- [ ] Failing unit tests: in a chain, the last ticker is withheld and no other; another company with some shares, but not the broker's number; a ticker that comes back.
-- [ ] `build_lots`, until they pass. ADR-0010 section 6.
+- [x] T09, T11 and T12, failing first. T12 passes without rule 5 too: it guards against withholding too much.
+- [x] Failing unit tests: in a chain, the last ticker is withheld and no other; another company with some shares, but not the broker's number; a ticker that comes back; the other company changes its ticker too; an old ticker that is oversold or has no lots, or was given up twice; more shares leaving than are held; an assigned option; short sales.
+- [x] `build_lots`, until they pass. ADR-0010, section 6 and the open items.
 
 **PR 2 (#264): the Schwab check. The first help for a Schwab user,** because the app can't save an import yet (#50, #51).
 
@@ -402,12 +414,12 @@ def undo_change(conn: Connection, user_id: UUID, change_id: UUID) -> None
 | PR | Code | Tests | Fixtures | Docs | Total |
 | --- | --- | --- | --- | --- | --- |
 | 1a. Rule and lots | 116 | 188 | 145 | 1 | 450 |
-| 1b. Rule 5 | 39 | 60 | 38 | 1 | 138 |
+| 1b. Rule 5 | 47 | 144 | 38 | 2 | 231 |
 | 2. Schwab check | 60 | 80 | 60 | 40 | 240 |
 | 3. Migration | 50 | 130 | 0 | 75 | 255 |
 | 4. Rebuild | 30 | 120 | 0 | 20 | 170 |
 | 5. Confirm and undo | 130 | 175 | 0 | 10 | 315 |
-| **Together** | 425 | 753 | 243 | 147 | **1,568** |
+| **Together** | 433 | 837 | 243 | 148 | **1,661** |
 
 Without this file. PR 1a and 1b are measured, the others are estimates.
 
@@ -419,7 +431,7 @@ Without this file. PR 1a and 1b are measured, the others are estimates.
 | --- | --- |
 | #266: the screen and its API route: choose the holding, type the new ticker and the day, see the result before saving, undo | The import screens (#50 part 3) |
 | #267: prices across a ticker change, and the final value: V01 to V03. A Must in S4 | #64 and #69 |
-| #268: reading reorganization rows | The maintainer's answers to section 3 |
+| #268: spin-offs, and the reorganization rows that follow them | Nothing. It is planned for v1, after the MVP |
 
 ### Left out
 
@@ -432,7 +444,7 @@ Without this file. PR 1a and 1b are measured, the others are estimates.
 
 1. **Should a confirmed change be a private link that joins the two tickers for that user only, and may I change the data model and add ADR-0015 for it?** The docs say one shared row per security, but joining shared rows would change other users' holdings and couldn't be undone. **Suggested: yes.**
 2. **May I add migration 0016, with the table `ticker_changes` and the flag reason `ticker_change`?** The issue doesn't mention a migration. #50 part 2 is waiting for a number too. **Suggested: yes, as PR 3, when no other migration is open.** *Approved: whichever of the two is ready first takes 0016.*
-3. **Can you answer the eleven points in section 3 in words, without tickers, dates, quantities or amounts?** Until then, "Reorganized Issue" and "Mandatory Reorg Exc" stay in review, and their tickers stay "not compared" in the check. **Suggested: yes, whenever it suits you. The PRs don't wait for it.** *Approved: the answers are still to come, in an issue of their own.*
+3. **Can you answer the eleven points in section 3 in words, without tickers, dates, quantities or amounts?** Until then, "Reorganized Issue" and "Mandatory Reorg Exc" stay in review, and their tickers stay "not compared" in the check. **Suggested: yes, whenever it suits you. The PRs don't wait for it.** *Answered on #268, except point 11, which isn't known yet. The rows are done with spin-offs in v1.*
 4. **May price history and the final value move to a new issue that waits for #64 and #69?** Its rules would be those in section 5: the user's final value may be zero, closes no lot and books no loss. #58 would then close with the last PR, with a note at those two points. **Suggested: yes.** *Approved: the new issue is a Must in S4.*
 5. **May the case of two companies with one ticker, without a ticker change, move from here to #56 and #64?** A comment on #58 asks for it here, but it needs market data and a second security for one ticker. **Suggested: yes.**
 6. **Are four PRs in this order fine, with the Schwab check second and the screen as an issue of its own?** Until the screen exists, only the check can use a confirmed change. **Suggested: yes.** *Approved, then made six.*
