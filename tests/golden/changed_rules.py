@@ -19,6 +19,11 @@ def ignore_splits(transactions: Iterable[StoredTransaction]) -> LotRows:
     return build_lots(row for row in transactions if row.type != "split")
 
 
+def withhold_splits(transactions: Iterable[StoredTransaction]) -> LotRows:
+    """A split withholds its security, as it did in version 1 of the real rules."""
+    return build_lots(replace(row, qty_before=None) for row in transactions)
+
+
 def free_is_unknown(transactions: Iterable[StoredTransaction]) -> LotRows:
     """Shares bought for nothing have an unknown basis, so their closures have no P&L."""
     rows = build_lots(transactions)
@@ -37,4 +42,5 @@ CASES: dict[str, Rule] = {
     "C02": last_first,
     "C03": ignore_splits,
     "C04": free_is_unknown,
+    "C05": withhold_splits,
 }

@@ -21,7 +21,8 @@ from api.lots.stored import StoredTransaction, build_lots
 TRANSACTIONS = """
     SELECT t.id::text AS txn_id, t.trade_date, t.executed_at, t.seq, t.type,
            t.security_id::text AS security_id, s.asset_type,
-           s.underlying_id::text AS underlying_id, t.qty, t.amount, t.accrued_interest
+           s.underlying_id::text AS underlying_id, t.qty, t.qty_before, t.amount,
+           t.accrued_interest
     FROM transactions t LEFT JOIN securities s ON s.id = t.security_id
     WHERE t.account_id = :account_id
 """

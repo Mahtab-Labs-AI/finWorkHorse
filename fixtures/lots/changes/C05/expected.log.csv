@@ -1,0 +1,2 @@
+open_txn_id,close_txn_id,close_date,security_id,before,after
+t1,t3,2026-01-05,AAA,149.750000,none

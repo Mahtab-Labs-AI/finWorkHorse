@@ -3,6 +3,8 @@
 Hand-computed, synthetic cases of what a split does to open lots (#61, ADR-0010 sections 5 and 6). Run
 them with `make golden`. A golden file changes only with a reason here and in the PR.
 
+They run through the engine alone, through `build_lots` and through the database (#248).
+
 The files have the format of [stored](../stored/README.md). `transactions.csv` has one more column:
 `qty_before`, the broker's shares before a split, whose `qty` is only the change.
 
