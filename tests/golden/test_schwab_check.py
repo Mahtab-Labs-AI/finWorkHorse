@@ -1,4 +1,4 @@
-"""Our holdings compared with Schwab's, H01-H14 (#207).
+"""Our holdings compared with Schwab's, H01-H15 (#207, #61).
 
 Conventions: fixtures/lots/schwab/README.md.
 """
@@ -18,7 +18,7 @@ from tools.schwab_check.folder import read_folder
 from tools.schwab_check.ours import build_ours, join_files
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "lots" / "schwab"
-CASES = [f"H{n:02d}" for n in range(1, 15)]
+CASES = [f"H{n:02d}" for n in range(1, 16)]
 
 
 @pytest.fixture(params=CASES)

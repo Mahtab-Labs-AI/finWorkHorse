@@ -21,7 +21,7 @@ Don't open and save the files in a spreadsheet first. That can change dates and 
 
 Schwab limits how many rows one export has. A file with exactly 1,500 or 10,000 rows may be cut off, so the program refuses it.
 
-- **Split by date.** Export shorter ranges. Each one starts the day after the one before it ended.
+- **Divide by date.** Export shorter ranges. Each one starts the day after the one before it ended.
 - **Overlaps are refused.** No day may be in two files.
 - **Check for gaps yourself.** Write the ranges down and check that no day is missing. The file doesn't state its range, so the program can't see a gap.
 - **A range without any activity** gives an empty file, which is refused. Make it part of the next range.
@@ -54,7 +54,7 @@ uv run python -m tools.schwab_check compare <folder> --details   # also write de
 | --- | --- |
 | Matched | The same number of shares, and a cost within one cent |
 | Explained | The difference is exactly the rounding of earlier sales |
-| Not compared | Something can't be read or isn't supported yet, such as splits, options, bonds and reinvested dividends |
+| Not compared | Something can't be read or isn't supported yet, such as options, bonds, reinvested dividends and cash in lieu, or a split doesn't fit our shares (see step 5) |
 | Unexplained | Everything else. It isn't always a bug: see step 6 |
 
 - **Schwab** counts the lines of `positions.csv`. **Ours** counts our securities, also those that were left out and sold long ago. So the two columns can differ.
@@ -85,6 +85,15 @@ The column "What" says what a row is:
 | may affect another ticker | A merger, a spin-off, a new name or something similar. Such a row can name only one of its tickers. A spin-off names the new company, so the old one stays in with its old cost |
 | row without a security | A row that may have moved shares, but doesn't show of which ticker |
 
+**Splits are compared.** Two kinds of "left out" are about a split that couldn't be used:
+
+| Kind | What it means, and what to do |
+| --- | --- |
+| split of a different number of shares: older history is probably missing | Before the split, Schwab had more or fewer shares than your files lead to. Export the older transactions too, and run the program again. If the split came with a new ticker, no file is missing: the older shares are still under the old one (see step 6) |
+| split | Schwab's rows for the split aren't one clear pair, for example two splits of one ticker on the same day. Nothing you can do yet |
+
+If something else also leaves the ticker out, such as a reinvested dividend, only that is shown, because it can be why the shares differ. **Cash in lieu** still leaves its ticker out, as a "corporate action": Schwab gives the dollars, but not the fraction of a share.
+
 "File" and "Line" say where to look, and lines count from the top of the file. (`columns` and `compare` print only "Transactions file 1" and so on, in the order of the numbers in the file names, because a number could be private.) The last two kinds of row are facts from your own transactions, and so is the column "Facts". They never change a count.
 
 ## 6. Look into an unexplained line
@@ -102,7 +111,7 @@ The column "What" says what a row is:
 2. Look at the rows "may affect another ticker" and "row without a security". They often show the change.
 3. If they belong together, it isn't a bug in our lots. The two lines stay unexplained.
 
-If a row names the old ticker, that one is "not compared" instead, and only the new one is unexplained.
+If a row names the old ticker, that one is "not compared" instead, and only the new one is unexplained. If a split came with the new ticker, the new one is "not compared" and only the old one is unexplained.
 
 **The fact "a sale at a loss with another purchase within 30 days"** is a hint at a wash sale. Schwab then adds the loss to the cost of the new shares.
 

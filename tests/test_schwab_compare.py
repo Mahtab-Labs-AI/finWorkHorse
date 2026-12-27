@@ -29,9 +29,11 @@ from tests.test_schwab_check import (
 from tools.schwab_check import __main__ as program
 from tools.schwab_check.compare import Compared, compare_holdings
 from tools.schwab_check.files import read_positions
+from tools.schwab_check.ours import UNFIT
 
 UNPLACED = "Some rows don't say which security they belong to."
 Run = Callable[..., tuple[int, str]]
+Rows = list[list[str]]
 
 
 @pytest.fixture
@@ -166,6 +168,59 @@ def test_a_purchase_counts_within_30_days_of_a_loss(
     # The purchase of the shares that were sold is no other purchase
     (alone,) = compare_holdings(ours([loss, BUY]), read_positions(positions()))
     assert alone.facts == ()
+
+
+# Splits (H15 has the golden figures)
+
+
+def split(before: str, after: str, number: str = "00000EXA1", symbol: str = "ALDX") -> Rows:
+    """Schwab's two rows, on the day before SELL."""
+    new = ["03/03/2026", "Stock Split", symbol, "ALDER EXAMPLE INC", after, "", "", ""]
+    old = [*new[:1], "Stock Split Adj", number, "ALDER EXAFORWARD SPLIT", f"-{before}", "", "", ""]
+    return [new, old]
+
+
+def test_two_splits_of_a_ticker_on_one_day_are_not_compared() -> None:
+    """Together they are the 10 shares that we have, but neither says so."""
+    rows = [*split("6", "12"), *split("4", "8", "00000EXA2"), BUY]
+    left_out = [
+        (name, "not compared", "left out: split") for name in ("00000EXA1", "00000EXA2", "ALDX")
+    ]
+    assert kinds(positions(["ALDX", "", "20", "$100.00", ""], TOTAL), *rows) == left_out
+
+
+@pytest.mark.parametrize("before", ["10", "11"])
+def test_a_row_in_review_is_the_only_reason_beside_a_split(before: str) -> None:
+    """With 11, the reinvested share explains the difference, so no older history is missing."""
+    reinvested = changed(BUY, action="Reinvest Shares", quantity="1", amount="-$10.00")
+    held = positions(["ALDX", "", "22", "$110.00", ""], TOTAL)
+    assert kinds(held, *split(before, "22"), reinvested, BUY) == [
+        ("ALDX", "not compared", "left out: reinvested dividend")
+    ]
+
+
+def test_a_security_that_schwab_no_longer_lists_after_its_split() -> None:
+    nothing = positions(TOTAL)
+    gone = [("ALDX", "unexplained", "only on our side")]
+    assert kinds(nothing, *split("10", "20"), BUY) == gone
+    assert kinds(nothing, *split("11", "22"), BUY) == [
+        ("ALDX", "not compared", f"left out: {UNFIT}")
+    ]
+    # The split came with a new ticker, which had no shares before it
+    renamed = positions(["ALDY", "", "20", "$100.00", ""], TOTAL)
+    assert kinds(renamed, *split("10", "20", symbol="ALDY"), BUY) == [
+        *gone,
+        ("ALDY", "not compared", f"left out: {UNFIT}"),
+    ]
+
+
+def test_a_split_that_does_not_fit_says_where_only_in_the_details(folder: Path, run: Run) -> None:
+    (folder / "transactions.csv").write_bytes(transactions(*split("11", "22"), BUY))
+    code, out = run("--details")
+    assert (code, "Nothing was compared." in out, "ALDX" in out) == (4, True, False)
+    [row] = [row for row in details(folder) if row["What"] == "left out"]
+    assert (row["Symbol"], row["Kind"]) == ("ALDX", UNFIT)
+    assert (row["Action"], row["File"], row["Line"]) == ("Stock Split", "transactions.csv", "2")
 
 
 # The output

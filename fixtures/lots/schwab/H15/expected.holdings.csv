@@ -1,0 +1,4 @@
+symbol,schwab_lines,our_lines,count,kind,our_quantity,schwab_quantity,our_cost,schwab_cost,facts
+ELMX,4,1,matched,,26,26,140,140.00,
+FIRX,5,1,not compared,left out: corporate action,,2,,200.00,
+GUMX,6,1,not compared,left out: split of a different number of shares: older history is probably missing,,40,,210.00,

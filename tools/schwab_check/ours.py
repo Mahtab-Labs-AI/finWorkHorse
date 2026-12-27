@@ -29,6 +29,7 @@ REASONS = {
     "symbol": "not a ticker",
     "unknown_action": "unknown action",
 }
+UNFIT = "split of a different number of shares: older history is probably missing"
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,10 +104,15 @@ def build_ours(history: History, average_cost: bytes = b"") -> OurSide:
         if _is_unplaced(row.item):
             unplaced.append(row)
     stored = [_stored(txn_id, row.item) for txn_id, row in rows.items()]
+    names = {each.symbol for each in left_out}
     for flag in build_lots(stored).flags:
         if flag.reason != "insufficient_lots" and flag.security_id:
+            unfit = flag.reason == "needs_review"  # Only a split: Schwab's always has its shares
+            if unfit and flag.security_id in names:
+                continue  # The shares may be in the row that already leaves it out
             cause = rows[flag.txn_id]
-            reason, label = flag.row_type.replace("_", " "), cause.item.broker_label
+            reason = UNFIT if unfit else flag.row_type.replace("_", " ")
+            label = cause.item.broker_label
             left_out.append(
                 LeftOut(flag.security_id, reason, label, cause.file, cause.item.lines[0])
             )
@@ -193,7 +199,7 @@ def _stored(txn_id: str, item: ImportedTransaction) -> StoredTransaction:
         asset_type="stock" if item.symbol else None,
         underlying_id=None,
         qty=item.qty,
-        qty_before=None,  # So a split leaves its ticker out: the check doesn't compare splits yet
+        qty_before=item.qty_before,
         amount=item.amount,
         accrued_interest=None,
     )
