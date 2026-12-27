@@ -98,6 +98,12 @@ def allocate(total: Money, qtys: Sequence[Qty], whole: Qty) -> list[Money]:
     return pieces
 
 
+def scale_qty(qty: Qty, after: Qty, before: Qty) -> Qty:
+    """What `qty` becomes in a split that turns `before` shares into `after`."""
+    with decimal.localcontext(prec=_WIDE):
+        return quantize_qty(qty * after / before)
+
+
 def install_context() -> None:
     """Pin decimal's behaviour for this thread and every new one. Call once, at startup."""
     for context in (decimal.DefaultContext, decimal.getcontext()):

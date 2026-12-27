@@ -59,7 +59,7 @@ class FlagRow:
 
     txn_id: str
     security_id: str | None
-    reason: Literal["insufficient_lots", "unsupported_type", "unsupported_asset"]
+    reason: Literal["insufficient_lots", "unsupported_type", "unsupported_asset", "needs_review"]
     row_type: TransactionType
     qty_unmatched: Qty | None = None
     proceeds_unmatched: Money | None = None

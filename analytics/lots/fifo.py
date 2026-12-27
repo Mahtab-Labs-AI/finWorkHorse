@@ -1,6 +1,7 @@
 """First in, first out: a sell closes the oldest open lots of its security (ADR-0010).
 
-Golden files: fixtures/lots/fifo/. Every amount is split by `allocate`, so no rounding happens here.
+Golden files: fixtures/lots/fifo/ and fixtures/lots/splits/. Every amount is split by `allocate` and
+every quantity scaled by `scale_qty`, so no rounding happens here.
 """
 
 from collections import defaultdict, deque
@@ -10,7 +11,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
-from analytics.money import Money, Qty, allocate, quantize_money, quantize_qty
+from analytics.money import Money, Qty, allocate, quantize_money, quantize_qty, scale_qty
 
 Side = Literal["buy", "sell"]
 Term = Literal["short", "long"]
@@ -44,6 +45,23 @@ class Trade:
 
 
 @dataclass(frozen=True, slots=True)
+class Split:
+    """The broker's shares before and after a split. It has no ratio, because brokers round."""
+
+    txn_id: str
+    security_id: str
+    trade_date: date
+    seq: int
+    qty_before: Qty
+    qty_after: Qty
+
+    def __post_init__(self) -> None:
+        for qty in (self.qty_before, self.qty_after):
+            if qty != quantize_qty(qty) or qty <= 0:
+                raise ValueError(f"{self.txn_id}: not a quantity of shares that can be stored")
+
+
+@dataclass(frozen=True, slots=True)
 class Lot:
     open_txn_id: str
     security_id: str
@@ -74,15 +92,16 @@ class Closure:
 
 @dataclass(frozen=True, slots=True)
 class LotFlag:
-    """A sell of more than was held, which never becomes a short lot.
+    """A sell of more than was held, or a split of other shares than the lots have.
 
-    The unmatched part is in no closure and no P&L; the flag keeps it for whoever resolves it.
+    An oversell never becomes a short lot. Its unmatched part is in no closure and no P&L; the flag
+    keeps it for whoever resolves it. A split has no amounts, and its security has only this flag.
     """
 
     txn_id: str
-    qty_unmatched: Qty
-    proceeds_unmatched: Money  # Its share of the sell's net amount
-    flag: Literal["insufficient_lots"] = "insufficient_lots"
+    qty_unmatched: Qty | None
+    proceeds_unmatched: Money | None  # Its share of the sell's net amount
+    flag: Literal["insufficient_lots", "needs_review"] = "insufficient_lots"
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,25 +111,44 @@ class LotBook:
     flags: list[LotFlag]
 
 
-def match_fifo(trades: Iterable[Trade]) -> LotBook:
-    """Match all buys and sells of one account, in one currency. Their order doesn't matter."""
-    ordered = sorted(trades, key=lambda trade: (trade.trade_date, trade.seq))
-    if len({(trade.trade_date, trade.seq) for trade in ordered}) < len(ordered):
-        raise ValueError("two trades have the same date and seq, so their order is unknown")
-    if len({trade.txn_id for trade in ordered}) < len(ordered):
-        raise ValueError("two trades have the same txn_id")
+def match_fifo(events: Iterable[Trade | Split]) -> LotBook:
+    """Match all trades and splits of one account, in one currency. Their order doesn't matter."""
+    # A split takes effect before the market opens, so it comes first on its date (section 6).
+    ordered = sorted(events, key=lambda each: (each.trade_date, isinstance(each, Trade), each.seq))
+    if len({(event.trade_date, event.seq) for event in ordered}) < len(ordered):
+        raise ValueError("two trades or splits have the same date and seq: their order is unknown")
+    if len({event.txn_id for event in ordered}) < len(ordered):
+        raise ValueError("two trades or splits have the same txn_id")
 
+    by_security: defaultdict[str, list[Trade | Split]] = defaultdict(list)
+    for event in ordered:
+        by_security[event.security_id].append(event)
+    books = [_match(events) for events in by_security.values()]
+    return LotBook(
+        [lot for book in books for lot in book.lots],
+        [closure for book in books for closure in book.closures],
+        [flag for book in books for flag in book.flags],
+    )
+
+
+def _match(events: Iterable[Trade | Split]) -> LotBook:
+    """Match the trades and splits of one security, in order."""
     lots: dict[str, Lot] = {}
-    open_ids: defaultdict[str, deque[str]] = defaultdict(deque)  # By security, oldest first
+    queue: deque[str] = deque()  # The open lots, oldest first
     closures: list[Closure] = []
     flags: list[LotFlag] = []
-    for trade in ordered:
-        queue = open_ids[trade.security_id]
-        if trade.side == "buy":
-            lots[trade.txn_id] = _open(trade)
-            queue.append(trade.txn_id)
+    for event in events:
+        if isinstance(event, Split):
+            after = _split([lots[txn_id] for txn_id in queue], event)
+            if after is None:  # Shares are missing, so earlier closures can be wrong too
+                return LotBook([], [], [LotFlag(event.txn_id, None, None, "needs_review")])
+            lots |= {lot.open_txn_id: lot for lot in after}
             continue
-        left, matched = trade.qty, list[tuple[Lot, Qty]]()
+        if event.side == "buy":
+            lots[event.txn_id] = _open(event)
+            queue.append(event.txn_id)
+            continue
+        left, matched = event.qty, list[tuple[Lot, Qty]]()
         while left and queue:
             lot = lots[queue[0]]
             qty = min(left, lot.qty_remaining)
@@ -118,14 +156,35 @@ def match_fifo(trades: Iterable[Trade]) -> LotBook:
                 queue.popleft()
             matched.append((lot, qty))
             left = Qty(left - qty)
-        proceeds = _split_proceeds(trade, [qty for _, qty in matched])
+        proceeds = _split_proceeds(event, [qty for _, qty in matched])
         for (lot, qty), share in zip(matched, proceeds, strict=True):
-            lots[lot.open_txn_id], closure = _close(lot, qty, share, trade)
+            lots[lot.open_txn_id], closure = _close(lot, qty, share, event)
             closures.append(closure)
         if left:
-            unmatched = trade.net_amount - sum(proceeds)
-            flags.append(LotFlag(trade.txn_id, left, Money(unmatched)))
+            unmatched = event.net_amount - sum(proceeds)
+            flags.append(LotFlag(event.txn_id, left, Money(unmatched)))
     return LotBook(list(lots.values()), closures, flags)
+
+
+def _split(lots: Sequence[Lot], split: Split) -> list[Lot] | None:
+    """The open lots after a split (section 5), or None if it doesn't fit them.
+
+    Only quantities change. The last lot takes what is left, so that the lots add up to the broker's
+    quantity. Shares sold earlier are scaled too: a lot never has more left than it opened with.
+    """
+    before, left = split.qty_before, split.qty_after
+    if sum((lot.qty_remaining for lot in lots), Decimal(0)) != before:
+        return None
+    result: list[Lot] = []
+    for number, lot in enumerate(lots, 1):
+        last = number == len(lots)
+        qty = left if last else scale_qty(lot.qty_remaining, split.qty_after, before)
+        if qty <= 0:
+            return None
+        left = Qty(left - qty)
+        sold = scale_qty(Qty(lot.qty_open - lot.qty_remaining), split.qty_after, before)
+        result.append(replace(lot, qty_open=Qty(qty + sold), qty_remaining=qty))
+    return result
 
 
 def _open(buy: Trade) -> Lot:
