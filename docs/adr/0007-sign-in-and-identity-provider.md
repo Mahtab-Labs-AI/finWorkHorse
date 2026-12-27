@@ -96,7 +96,7 @@ Both deployments publish `/.well-known/oauth-protected-resource`, which names th
   - #37: adds `user_identities` and `auth_resolve_user`.
   - #34: adds the `amr` spike and the JWKS rotation test.
   - #38: its test-only user dependency is replaced by the real session.
-- New backlog items: a second self-service provider after Google (Should for v1), public self-service sign-up (Later), passkey step-up (Later, or Should for v1 if Google sends no `amr`), account linking across issuers (Later; more likely needed once several providers are offered, because the same person signing in through two providers gets two users), self-hosted Keycloak (Later).
+- New backlog items: a second self-service provider after Google (Should for v1), public self-service sign-up (Later), passkey step-up (Should for v1 since the check on 2026-12-26, see the notes below), account linking across issuers (Later; more likely needed once several providers are offered, because the same person signing in through two providers gets two users), self-hosted Keycloak (Later).
 
 ## Notes from building it (2026-12-26, #34)
 
@@ -106,3 +106,13 @@ The maintainer decided the first two.
 - **The email allowlist applies to every provider, Auth0 too.** The app refuses to start with a provider and an empty allowlist. A switch for deployments that restrict access by connection or Organization can come with the first one.
 - **Changed settings end every session.** Each session stores a keyed fingerprint of the providers, the allowlist, `AUTH_REQUIRE_MFA` and the client secrets. So someone removed from the allowlist is signed out when the API restarts.
 - **The `hd` rule for a Google Workspace domain isn't built yet.** Only whole addresses can be allowed.
+
+**Google's `amr`, checked on 2026-12-26 (#34).** Google sends no `amr` to an app whose publishing status is "Testing". What it sends to a published and verified app is still unknown.
+
+- **What was tried.** A sign-in with the real Google, with scope `openid email` and `claims={"id_token":{"amr":{"essential":true},"auth_time":{"essential":true}}}`. The ID token had neither `amr` nor `auth_time`. Whether the person used a second step or a passkey wasn't recorded.
+- **Why.** Google requires the app to be published and verified, with the security bundle features turned on, and says `amr` may be missing even then ([security bundle](https://developers.google.com/identity/siwg/security-bundle)). For our app in Testing, both settings were listed but greyed out.
+- **What follows, as decided under "MFA".**
+  - Google stays not MFA-capable (`AUTH_GOOGLE_MFA_CAPABLE=false`), so the app refuses to start with `AUTH_REQUIRE_MFA=true` and Google enabled.
+  - The app will show the "turn on 2-Step Verification" banner. It isn't built yet and belongs to the web part of sign-in (#35).
+  - The passkey step-up moves from Later to Should for v1.
+- **Repeat the check** if the app is ever published and verified, with a second step and with a passkey.
