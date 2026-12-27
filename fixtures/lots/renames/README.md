@@ -1,0 +1,22 @@
+# Golden files for ticker changes
+
+Hand-computed, synthetic cases of what a confirmed ticker change does to lots (#58, ADR-0010 section 6).
+Run them with `make golden`. A golden file changes only with a reason here and in the PR.
+
+The files have the format of [splits](../splits/README.md), with two differences:
+
+- `changes.csv` has the changes that the user confirmed. `first_day` is the first day under the new ticker.
+- `expected.lots.csv` also has `security_id`: the ticker that the lot is under now.
+
+| Case | What it proves |
+| --- | --- |
+| T01 | The lots go on under the new ticker. The sale takes the 100 old shares first, and they are long term, because the holding period counts from the purchase |
+| T02 | A delisted stock trades on under another ticker. The sale before the change keeps its P&L of 20.00. The one after it costs 100 × 3 / 10 = 30.00 |
+| T03 | Two changes in a row: both purchases end up under the last ticker |
+| T04 | A reused ticker. `BBB` was one company before 2025-02-03 (now `CCC`), and is another one from 2025-07-01 (before that `AAA`). A third company uses `AAA` later. None of their shares are mixed |
+| T05 | A reverse split under the new ticker on the first day. The older shares count as `BBB`, so the split finds the broker's 150 |
+| T06 | `BBB` was traded before the first day, so it was another company, or the day is wrong. `BBB` has no lots. `CCC` isn't affected |
+| T07 | A sale under the old ticker on the first day stays there. No shares are left under it, so all 4 are missing |
+| T08 | Two tickers can't become one: that is a merger. `t1` came to `CCC` first, and is flagged |
+| T10 | Nothing was traded under the new ticker yet |
+| T13 | T06 with a second change. `t1` was another company's `BBB`, which must not be forgotten when `BBB` becomes `CCC` |

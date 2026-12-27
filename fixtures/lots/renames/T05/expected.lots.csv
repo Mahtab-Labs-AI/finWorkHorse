@@ -1,0 +1,3 @@
+open_txn_id,security_id,open_date,qty_open,qty_remaining,cost_total,cost_remaining,basis_status,status
+t1,BBB,2025-01-02,10.00000000,0.00000000,1000.000000,0.000000,known,closed
+t2,BBB,2025-02-03,5.00000000,3.00000000,650.000000,390.000000,known,open

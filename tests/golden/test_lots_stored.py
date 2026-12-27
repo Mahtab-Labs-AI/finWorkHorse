@@ -10,7 +10,7 @@ from typing import cast
 
 import pytest
 
-from api.lots.stored import StoredTransaction, build_lots
+from api.lots.stored import LotRows, StoredTransaction, build_lots
 from api.schemas.activity import TransactionType
 from tests.golden import test_lots_fifo as fifo
 
@@ -51,10 +51,12 @@ def read_transactions(case: str, folder: Path = FIXTURES) -> list[StoredTransact
     ]
 
 
-def read_expected(case: str, folder: Path = FIXTURES) -> dict[str, list[fifo.Row]]:
+def read_expected(
+    case: str, folder: Path = FIXTURES, expected_columns: dict[str, str] = EXPECTED_COLUMNS
+) -> dict[str, list[fifo.Row]]:
     return {
         name: fifo.read_csv(folder / case / f"expected.{name}.csv", columns)
-        for name, columns in EXPECTED_COLUMNS.items()
+        for name, columns in expected_columns.items()
     }
 
 
@@ -62,18 +64,21 @@ def in_order(rows: list[fifo.Row]) -> list[fifo.Row]:
     return sorted(rows, key=lambda row: list(row.values()))
 
 
-@pytest.mark.parametrize("case", CASES)
-def test_stored_golden(case: str, folder: Path = FIXTURES) -> None:
-    results = build_lots(read_transactions(case, folder))
-    for name, rows in read_expected(case, folder).items():
+def compare(results: LotRows, case: str, folder: Path, columns: dict[str, str]) -> None:
+    for name, rows in read_expected(case, folder, columns).items():
         actual = [
             {
                 column: "" if (value := getattr(item, column)) is None else fifo.as_text(value)
-                for column in EXPECTED_COLUMNS[name].split(",")
+                for column in columns[name].split(",")
             }
             for item in getattr(results, name)
         ]
         assert in_order(actual) == in_order(rows), f"{case}: {name} differ"
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_stored_golden(case: str, folder: Path = FIXTURES) -> None:
+    compare(build_lots(read_transactions(case, folder)), case, folder, EXPECTED_COLUMNS)
 
 
 def test_l01_expects_what_the_engine_case_expects() -> None:
