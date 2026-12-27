@@ -9,6 +9,8 @@
 >
 > **Changed while building PR 1:** the review found that "You're still signed in", with its link, is needed as soon as a failed sign-in shows a message, so it moved from PR 4 to PR 1. The app also gives up on the session and the provider list after 10 seconds without an answer.
 >
+> **Changed while building PR 2:** reloading a page that Back brings from the browser's memory moved from PR 5 to PR 2, because it can show figures after a sign-out.
+>
 > **Issues:** #249 (PR 1), #250 (PR 2), #251 (PR 3), #252 (PR 4), #253 (PR 5). PR 6 closes #35.
 
 ## In short

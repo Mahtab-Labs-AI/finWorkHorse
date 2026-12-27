@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { createApiClient } from "./client";
+import { createApiClient, setCsrfToken } from "./client";
 
 function clientReturning(status: number, body: unknown) {
   const sent: string[] = [];
@@ -33,6 +33,19 @@ describe("API client", () => {
     expect(data).toBeUndefined();
     expect(error).toEqual({ detail });
     expect(response.status).toBe(422);
+  });
+
+  it("sends the CSRF token with every request that changes data, and with no other", async () => {
+    const sent: Record<string, string | null> = {};
+    const client = createApiClient({
+      fetch: (request) => {
+        sent[request.method] = request.headers.get("X-CSRF-Token");
+        return Promise.resolve(Response.json({}));
+      },
+    }) as unknown as Record<string, (path: string) => Promise<unknown>>;
+    setCsrfToken("csrf-1");
+    for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) await client[method]?.("/api/v1/x");
+    expect(sent).toEqual({ GET: null, POST: "csrf-1", PUT: "csrf-1", PATCH: "csrf-1", DELETE: "csrf-1" });
   });
 
   // The Vite proxy answers like this when the API is down. An empty error would pass `if (error)`.

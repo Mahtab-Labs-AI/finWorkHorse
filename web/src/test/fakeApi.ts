@@ -2,9 +2,10 @@ import { vi } from "vitest";
 
 export const SESSION = "/api/v1/auth/session";
 export const PROVIDERS = "/api/v1/auth/providers";
+export const SIGN_OUT = "/api/v1/auth/sign-out";
 export const SESSION_INFO = { provider: "google", amr: [], mfa_reported: false, csrf_token: "csrf-1" };
 
-type Answer = () => Response | Promise<Response>;
+export type Answer = () => Response | Promise<Response>;
 
 /** Answers the app's requests by path, fails any other, and returns the paths asked for so far. */
 export function fakeApi(answers: Record<string, Answer>) {
@@ -20,6 +21,7 @@ export function fakeApi(answers: Record<string, Answer>) {
 
 export const signedIn: Answer = () => Response.json(SESSION_INFO);
 export const signedOut: Answer = () => Response.json({ detail: "Not signed in" }, { status: 401 });
+export const silence: Answer = () => new Promise(() => undefined);
 export const providers =
   (...names: string[]): Answer =>
   () =>

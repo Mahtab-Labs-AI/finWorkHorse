@@ -7,14 +7,26 @@ const PAGES = [
   { name: "not-found", path: "/no-such-page", heading: "Page not found" },
 ];
 
+// There is no API here, so the tests say that someone is signed in.
+test.beforeEach(async ({ page }) => {
+  const json = { provider: "demo", amr: ["mfa"], mfa_reported: true, csrf_token: "demo" };
+  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json }));
+});
+
 for (const { name, path, heading } of PAGES) {
   test(name, async ({ page }) => {
-    // There is no API here, so the test says that someone is signed in.
-    const json = { provider: "demo", amr: ["mfa"], mfa_reported: true, csrf_token: "demo" };
-    await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json }));
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
     await repaint(page);
     await expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
   });
 }
+
+test("sign-out-failed", async ({ page }) => {
+  await page.route("**/api/v1/auth/sign-out", (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByText("You may still be signed in")).toBeVisible();
+  await repaint(page);
+  await expect(page).toHaveScreenshot("sign-out-failed.png", { fullPage: true });
+});
