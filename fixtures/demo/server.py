@@ -8,9 +8,11 @@ import json
 from decimal import Decimal
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
+from starlette.middleware.base import RequestResponseEndpoint
 
+from api.auth.session import MARK_HEADER
 from api.schemas.activity import LotPage, PageFilters, TransactionPage
 from api.schemas.common import NotImplementedYet, PortfolioFilters, refuse_repeated_filters
 from api.schemas.holdings import AllocationFilters, AllocationHistory, HoldingsTree
@@ -27,6 +29,14 @@ v1 = APIRouter(
     dependencies=[Depends(refuse_repeated_filters)],
     responses={501: {"model": NotImplementedYet}},
 )
+
+
+@app.middleware("http")
+async def name_the_session(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    """As the real API does (#277). The demo has one session, and no cookie to name it from."""
+    response = await call_next(request)
+    response.headers[MARK_HEADER] = "demo"
+    return response
 
 
 def _load(filters: PortfolioFilters, *, any_period: bool = False, any_node: bool = False) -> Any:

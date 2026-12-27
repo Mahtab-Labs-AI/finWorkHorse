@@ -3,17 +3,19 @@
 It calls each route, so a check that is written but never wired up is caught too.
 """
 
+import hmac
 import re
 from collections.abc import Callable, Iterator
+from hashlib import sha256
 from typing import Any
 
 import pytest
-from fastapi import Depends, FastAPI, Response, WebSocket
+from fastapi import Depends, FastAPI, HTTPException, Response, WebSocket
 from fastapi.responses import RedirectResponse
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
-from api.auth.session import COOKIE, CSRF_HEADER, SessionStore, current_session
+from api.auth.session import COOKIE, CSRF_HEADER, MARK_HEADER, SessionStore, current_session
 from api.main import app
 from api.tests.conftest import USER_ID
 
@@ -96,6 +98,11 @@ def requests(app: FastAPI) -> Iterator[tuple[str, str, str]]:
             yield method, str(route.path), url
 
 
+def mark_of(cookie: str) -> str:
+    """Written out here, so that changing it, which ends every open tab, is noticed."""
+    return hmac.new(cookie.encode(), b"finWorkHorse session mark", sha256).hexdigest()
+
+
 def test_no_answer_of_the_api_may_be_stored(sessions: SessionStore) -> None:
     """Portfolio data must not stay in a browser's or a proxy's cache after a sign-out."""
     cookie = {COOKIE: sessions.create(USER_ID, "google", (), None)}
@@ -122,21 +129,29 @@ def test_no_answer_of_the_api_may_be_stored(sessions: SessionStore) -> None:
         ("DELETE", "/api/v1/works", 405),
         ("GET", "/api/v1/works/", 307),
         ("GET", "/api/v1/works?number=x", 422),
-        ("GET", "/api/v1/cached", 200),
+        ("GET", "/api/v1/sets-its-own", 200),
+        ("HEAD", "/api/v1/works", 200),
+        ("GET", "/api/v1/busy", 503),
         ("GET", "/api/v1/crash", 500),
         ("GET", "/%61pi/v1/works", 200),
     ],
 )
-def test_a_new_route_cannot_forget_it(method: str, url: str, status: int) -> None:
+def test_a_new_route_cannot_forget_the_headers(method: str, url: str, status: int) -> None:
     small = type(app)(openapi_url=None)
 
-    @small.get("/api/v1/works")
+    @small.api_route("/api/v1/works", methods=["GET", "HEAD"])
     def works(number: int = 1) -> int:
         return number
 
-    @small.get("/api/v1/cached")
-    def cached(response: Response) -> None:
+    @small.get("/api/v1/sets-its-own")
+    def sets_its_own(response: Response) -> None:
         response.headers["Cache-Control"] = "max-age=60"
+        for _ in range(2):
+            response.headers.append(MARK_HEADER, "another")
+
+    @small.get("/api/v1/busy")
+    def busy() -> None:
+        raise HTTPException(503)
 
     @small.get("/api/v1/crash")
     def crash() -> None:
@@ -147,8 +162,10 @@ def test_a_new_route_cannot_forget_it(method: str, url: str, status: int) -> Non
         return None
 
     client = TestClient(small, raise_server_exceptions=False, follow_redirects=False)
-    answer = client.request(method, url)
-    assert (answer.status_code, answer.headers.get_list("Cache-Control")) == (status, ["no-store"])
+    for cookie, marks in (({"Cookie": f"{COOKIE}=abc"}, [mark_of("abc")]), ({}, [])):
+        answer = client.request(method, url, headers=cookie)
+        found = [answer.headers.get_list(name) for name in ("Cache-Control", MARK_HEADER)]
+        assert (answer.status_code, found) == (status, [["no-store"], marks])
     assert "Cache-Control" not in client.get("/other").headers
 
 
