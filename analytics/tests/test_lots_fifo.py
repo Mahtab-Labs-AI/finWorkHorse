@@ -134,9 +134,10 @@ def test_a_split_that_leaves_a_lot_without_shares_is_flagged(sizes: list[str], a
     assert book == LotBook([], [], [LotFlag("t9", None, None, "needs_review")])
 
 
-def test_a_difference_in_the_last_decimal_is_flagged() -> None:
+@pytest.mark.parametrize("before", ["1.00000001", "0.99999999"])  # A purchase or a sale is missing
+def test_a_difference_in_the_last_decimal_is_flagged(before: str) -> None:
     later = {"trade_date": date(2025, 1, 3)}
-    book = match_fifo([trade(1, "buy", "1", "1"), split(2, "1.00000001", "2", **later)])
+    book = match_fifo([trade(1, "buy", "1", "1"), split(2, before, "2", **later)])
 
     assert book == LotBook([], [], [LotFlag("t2", None, None, "needs_review")])
 
