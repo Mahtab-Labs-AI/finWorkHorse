@@ -11,10 +11,25 @@ const emptyFailures: Middleware = {
   },
 };
 
+// Only in this variable: never in storage, an address or a log.
+let csrfToken = "";
+
+export function setCsrfToken(token: string) {
+  csrfToken = token;
+}
+
+/** The API refuses a request that changes data without the session's token. */
+const sendCsrfToken: Middleware = {
+  onRequest({ request }) {
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) request.headers.set("X-CSRF-Token", csrfToken);
+    return request;
+  },
+};
+
 /** The generated paths already start with /api/v1, so the base is only the page's origin. */
 export function createApiClient(options: ClientOptions = {}) {
   const client = createClient<paths>({ baseUrl: window.location.origin, ...options });
-  client.use(emptyFailures);
+  client.use(emptyFailures, sendCsrfToken);
   return client;
 }
 

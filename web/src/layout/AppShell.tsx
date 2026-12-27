@@ -1,11 +1,13 @@
 import { Link, Outlet, useLocation } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 
+import { SignOutContext } from "../auth/signOutContext";
 import { ThemeSwitcher } from "../theme/ThemeSwitcher";
 import { AREAS } from "./areas";
 import { DateRangePicker } from "./DateRangePicker";
 
 export function AppShell() {
+  const signOut = useContext(SignOutContext);
   // Without a trailing slash, so /risk/ and /risk count as the same page.
   const pathname = useLocation({ select: (location) => location.pathname.replace(/\/+$/, "") });
   const shownPath = useRef(pathname);
@@ -31,6 +33,13 @@ export function AppShell() {
         <h1 className="mr-auto text-title font-semibold tracking-tight">finWorkHorse</h1>
         <DateRangePicker />
         <ThemeSwitcher />
+        <button
+          type="button"
+          onClick={signOut}
+          className="cursor-pointer rounded border border-line bg-surface px-3 py-1.5 text-label"
+        >
+          Sign out
+        </button>
       </header>
       <div className="flex flex-1 flex-col md:flex-row">
         <nav

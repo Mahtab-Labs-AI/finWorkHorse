@@ -1,4 +1,4 @@
-import { api } from "../api/client";
+import { api, setCsrfToken } from "../api/client";
 
 export type SessionStatus = "signed-in" | "signed-out" | "unreachable";
 
@@ -8,14 +8,35 @@ const TIMEOUT_MS = 10_000;
 const inTime = <T,>(answer: Promise<T>) =>
   Promise.race([answer, new Promise<never>((_, reject) => setTimeout(reject, TIMEOUT_MS))]);
 
-/** Asks who this browser is signed in as. An outage is never "signed out". */
+/** Asks who this browser is signed in as, and keeps its CSRF token. An outage is never "signed out". */
 export async function checkSession(): Promise<SessionStatus> {
   try {
     const { data, response } = await inTime(api.GET("/api/v1/auth/session"));
     if (response.status === 401) return "signed-out";
-    return typeof data?.csrf_token === "string" ? "signed-in" : "unreachable";
+    if (typeof data?.csrf_token !== "string") return "unreachable";
+    setCsrfToken(data.csrf_token);
+    return "signed-in";
   } catch {
     return "unreachable"; // No connection, no answer, or a web page in place of JSON.
+  }
+}
+
+/** Ends the session. False when the API didn't confirm it: the person may still be signed in. */
+export async function signOut(): Promise<boolean> {
+  try {
+    // keepalive: the browser finishes it even if the person closes the tab at once.
+    const post = async () =>
+      (await inTime(api.POST("/api/v1/auth/sign-out", { keepalive: true }))).response.status;
+    let status = await post();
+    if (status === 403) {
+      // Another tab signed in since, so the token is out of date. Once only, never in a loop.
+      const now = await checkSession();
+      if (now !== "signed-in") return now === "signed-out";
+      status = await post();
+    }
+    return status === 204 || status === 401; // 401: it had already ended.
+  } catch {
+    return false;
   }
 }
 

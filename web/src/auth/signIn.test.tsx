@@ -1,20 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { AREAS } from "../layout/areas";
-import { fakeApi, providers, PROVIDERS, SESSION, signedIn, signedOut } from "../test/fakeApi";
-
-/** Loads the app as a browser does: its router is made once, from the address at that moment. */
-async function openApp(address: string) {
-  window.history.replaceState(null, "", address);
-  vi.resetModules();
-  const { default: App } = await import("../App");
-  render(<App />);
-}
+import { fakeApi, providers, PROVIDERS, SESSION, signedIn, signedOut, silence } from "../test/fakeApi";
+import { openApp } from "../test/openApp";
 
 const heading = (name: string) => screen.findByRole("heading", { level: 2, name });
-
-const silence = () => new Promise<Response>(() => undefined);
 
 function expectNothingOfTheApp() {
   expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
