@@ -56,6 +56,17 @@ def test_every_line_is_accounted_for(case: str) -> None:
     assert sorted(used) == list(range(2, lines + 1))
 
 
+@pytest.mark.parametrize("case", CASES)
+def test_only_a_split_has_a_quantity_before(case: str) -> None:
+    found = {
+        " ".join(map(str, item.lines)): str(item.qty_before)
+        for item in parse(case).transactions
+        if item.qty_before is not None
+    }
+    rows = expected(case, "qty_before") if case == "S08" else []
+    assert found == {row["lines"]: row["qty_before"] for row in rows}
+
+
 def test_every_transaction_type_is_one_the_database_accepts() -> None:
     types = {item.type for case in CASES for item in parse(case).transactions}
     assert types <= set(get_args(TransactionType))
