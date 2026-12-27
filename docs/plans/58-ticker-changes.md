@@ -2,7 +2,7 @@
 
 **Goal:** after a ticker change, the shares keep their lots, purchase dates and cost under the new ticker, once the user has confirmed the change. The app never links two tickers by itself.
 
-**Status:** approved by the maintainer on 2026-12-27, with all six suggested answers and the changes below, which are worked into the text. One point is open, for PR 3: where the user's word about single rows is stored (section 2). Written against `main` at 6bc7e8e. Every company, date and number is made up.
+**Status:** approved by the maintainer on 2026-12-27, with all six suggested answers and the changes below, which are worked into the text. Nothing is open. Written against `main` at 6bc7e8e. Every company, date and number is made up.
 
 **Changes with the approval:**
 
@@ -25,7 +25,7 @@
 - **A migration is needed,** which the issue doesn't mention (question 2).
 - **Schwab's reorganization rows stay in review.** They follow spin-offs, and both are done in v1 (#268, question 3).
 - **Price history and the final value of a delisted stock can't be built yet.** There are no prices before #64 and no valuation before #69 (question 4).
-- **Six PRs, about 1,895 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
+- **Six PRs, about 2,022 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
 
 ## What we have today
 
@@ -92,12 +92,11 @@ A change has three parts: old security, new security, and the **first day under 
 
 Unique: (user, old, first day) and (user, new, first day). The app may add, read and delete rows, but not edit them: a wrong day is undone and confirmed again.
 
-**Open, to decide before PR 3: where is it stored that a row is about another company?** (Rule 5, case 2)
+**Where it is stored that a row is about another company** (rule 5, case 2): *decided on 2026-12-27* in a second table, `ticker_change_rows`, with user, change, account and transaction. It holds only the rows that the user has seen and confirmed.
 
-- **A (suggested): a second table, `ticker_change_rows`,** with user, change, account and transaction. It holds only the rows that the user has seen and confirmed. A later import can't slip through: a new row that doesn't fit withholds BBB again. Undoing the change or the import deletes its rows here too. It has the same row-level security, and rows are added and deleted, never edited.
-- **B: a yes or no column in `ticker_changes`.** Simpler, but it would also cover every later row that nobody has looked at, and that would be a guess.
-
-Either way it belongs in the migration of PR 3.
+- A later import can't slip through: a new row that doesn't fit withholds BBB again. A yes or no on the whole change would have covered it unseen.
+- Undoing the change or the import deletes its entries. After a new import, the user confirms the row again.
+- It has the same row-level security. Entries are added and deleted, never edited.
 
 | Event | What happens |
 | --- | --- |
@@ -213,9 +212,9 @@ Only the maintainer runs it on real files. I won't ask for the results.
 
 ## 8. The migration (0016, or the next free number)
 
-- The table `ticker_changes`.
+- The tables `ticker_changes` and `ticker_change_rows`.
 - One more reason in `lot_flags`: `ticker_change`. `needs_review` means "check this row", and here the confirmation is wrong, not the row.
-- Downgrade drops the table and the reason. It stops with an error if a flag with that reason still exists, because `fwh_owner` can't see users' rows to delete them. The confirmations themselves are lost with the table, so it is for development only.
+- *Changed in PR 3:* the downgrade works with users' rows in the tables. It drops both tables, and what the users confirmed is lost. Flags with the new reason become `needs_review`, so a withheld ticker still has one. For that, the migration lifts forced row-level security on `lot_flags` for the table's owner, inside its own transaction and while the table is locked.
 
 It carries `schema-change`, and only one such PR may be open. If #50 part 2 is ready before PR 3, it takes 0016, and PR 3 takes the next number.
 
@@ -406,9 +405,9 @@ The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvest
 
 **PR 3 (#265): the migration** (`schema-change`)
 
-- [ ] Failing tests: another user can't see, add or delete a change; no editing; both unique rules; the same security twice is refused; the new flag reason.
-- [ ] The place for the user's word about single rows (section 2, open).
-- [ ] The migration, the guard test's lists, `data-model.md`, and ADR-0015 for choice D.
+- [x] Failing tests: another user can't see, add or delete a change or an entry, or learn of one by guessing IDs; no editing; both unique rules; the same security twice is refused; what is deleted with what; two transactions at the same moment; the downgrade with users' rows.
+- [x] `ticker_change_rows` for the user's word about single rows (section 2).
+- [x] The migration, the guard test's lists, `data-model.md`, and ADR-0015 for choice D.
 
 **PR 4 (#269): the rebuild reads the changes**
 
@@ -436,12 +435,12 @@ The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvest
 | 1a. Rule and lots | 116 | 188 | 145 | 1 | 450 |
 | 1b. Rule 5 | 47 | 144 | 38 | 2 | 231 |
 | 2. Schwab check | 60 | 130 | 65 | 34 | 289 |
-| 3. Migration | 75 | 160 | 0 | 85 | 320 |
+| 3. Migration | 102 | 308 | 0 | 37 | 447 |
 | 4. Rebuild | 60 | 160 | 45 | 25 | 290 |
 | 5. Confirm and undo | 130 | 175 | 0 | 10 | 315 |
-| **Together** | 488 | 957 | 293 | 157 | **1,895** |
+| **Together** | 515 | 1105 | 293 | 109 | **2,022** |
 
-Without this file. PR 1a, 1b and 2 are measured, the others are estimates. PR 3 and 4 grew with the decision about rule 5.
+Without this file. PR 1a, 1b, 2 and 3 are measured, the others are estimates. PR 3 and 4 grew with the decision about rule 5.
 
 **The lane:** #58 is labelled data, but PR 1a, 1b, 4 and 5 change the money core. Nobody else works there now.
 

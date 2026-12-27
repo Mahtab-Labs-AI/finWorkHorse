@@ -28,6 +28,8 @@ EXPECTED = {
     "lot_closures",
     "lot_flags",
     "audit_log",
+    "ticker_changes",
+    "ticker_change_rows",
 }
 # Rebuilt from transactions, so every row says which rules made it (ADR-0010 section 8).
 DERIVED = {"lots", "lot_closures", "lot_flags", "valuation_daily"}
@@ -52,6 +54,10 @@ GRANTS = {
     "user_identities": {"SELECT"},
     "currencies": {"SELECT"},
     "securities": {"SELECT"},
+    # Undone and confirmed again, never edited (ADR-0015).
+    "ticker_changes": {"SELECT", "DELETE"}
+    | {f"INSERT ({c})" for c in ("user_id", "old_security_id", "new_security_id", "first_day")},
+    "ticker_change_rows": {"SELECT", "INSERT", "DELETE"},
     # Added to and read, never changed. The database alone sets id and at.
     "audit_log": {"SELECT"}
     | {f"INSERT ({c})" for c in ("user_id", "action", "entity", "entity_id", "before", "after")},
