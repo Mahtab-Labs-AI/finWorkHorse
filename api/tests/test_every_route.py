@@ -4,15 +4,16 @@ It calls each route, so a check that is written but never wired up is caught too
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from typing import Any
 
 import pytest
-from fastapi import Depends, FastAPI, WebSocket
+from fastapi import Depends, FastAPI, Response, WebSocket
 from fastapi.responses import RedirectResponse
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
-from api.auth.session import COOKIE, SessionStore, current_session
+from api.auth.session import COOKIE, CSRF_HEADER, SessionStore, current_session
 from api.main import app
 from api.tests.conftest import USER_ID
 
@@ -68,6 +69,87 @@ def test_the_check_reaches_the_real_endpoints() -> None:
     paths = {route.path for route in iter_route_contexts(app.routes)}
 
     assert {"/api/v1/lots", "/api/v1/auth/session", "/api/v1/auth/sign-out"} <= paths
+
+
+def test_only_sign_out_accepts_a_session_refused_since_the_settings_changed(
+    sessions: SessionStore, redis: Any
+) -> None:
+    before = SessionStore(redis, "before the settings changed")
+    accepted = []
+    for method, path, url in requests(app):
+        cookie = before.create(USER_ID, "google", (), None)
+        found = before.read(cookie)
+        assert found
+        client = TestClient(app, "https://testserver", cookies={COOKIE: cookie})
+        answer = client.request(method, url, headers={CSRF_HEADER: found.csrf_token})
+        if path not in PUBLIC and answer.status_code != 401:
+            accepted.append(f"{method} {path}: {answer.status_code}")
+
+    assert accepted == ["POST /api/v1/auth/sign-out: 204"]
+
+
+def requests(app: FastAPI) -> Iterator[tuple[str, str, str]]:
+    """Method, path and a URL to call, for every route."""
+    for route in iter_route_contexts(app.routes):
+        url = re.sub(r"{[^}]*}", "00000000-0000-4000-8000-000000000000", str(route.path))
+        for method in sorted(route.methods or ()):
+            yield method, str(route.path), url
+
+
+def test_no_answer_of_the_api_may_be_stored(sessions: SessionStore) -> None:
+    """Portfolio data must not stay in a browser's or a proxy's cache after a sign-out."""
+    cookie = {COOKIE: sessions.create(USER_ID, "google", (), None)}
+    stored = [
+        f"{method} {path}: {answer.status_code}"
+        for method, path, url in requests(app)
+        if path.startswith("/api/v1")
+        for cookies in ({}, cookie)
+        for answer in [
+            TestClient(app, "https://testserver", cookies=cookies, follow_redirects=False).request(
+                method, url
+            )
+        ]
+        if answer.headers.get_list("Cache-Control") != ["no-store"]
+    ]
+    assert stored == []
+
+
+@pytest.mark.parametrize(
+    ("method", "url", "status"),
+    [
+        ("GET", "/api/v1/works", 200),
+        ("GET", "/api/v1/unknown", 404),
+        ("DELETE", "/api/v1/works", 405),
+        ("GET", "/api/v1/works/", 307),
+        ("GET", "/api/v1/works?number=x", 422),
+        ("GET", "/api/v1/cached", 200),
+        ("GET", "/api/v1/crash", 500),
+        ("GET", "/%61pi/v1/works", 200),
+    ],
+)
+def test_a_new_route_cannot_forget_it(method: str, url: str, status: int) -> None:
+    small = type(app)(openapi_url=None)
+
+    @small.get("/api/v1/works")
+    def works(number: int = 1) -> int:
+        return number
+
+    @small.get("/api/v1/cached")
+    def cached(response: Response) -> None:
+        response.headers["Cache-Control"] = "max-age=60"
+
+    @small.get("/api/v1/crash")
+    def crash() -> None:
+        raise RuntimeError
+
+    @small.get("/other")
+    def other() -> None:
+        return None
+
+    client = TestClient(small, raise_server_exceptions=False, follow_redirects=False)
+    answer = client.request(method, url)
+    assert (answer.status_code, answer.headers.get_list("Cache-Control")) == (status, ["no-store"])
+    assert "Cache-Control" not in client.get("/other").headers
 
 
 def handler() -> int:

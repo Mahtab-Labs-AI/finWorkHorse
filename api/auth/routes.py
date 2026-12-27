@@ -17,7 +17,7 @@ from api.auth.config import fold_email
 from api.auth.discovery import ProviderUnavailable
 from api.auth.id_token import TokenRejected, VerifiedIdentity
 from api.auth.provider import CodeRejected, ProviderClient, SignInSecrets
-from api.auth.session import COOKIE, CurrentSession
+from api.auth.session import COOKIE, IDLE_SECONDS, CurrentSession, SessionToEnd
 from api.db.request import connection_slot
 from api.db.session import app_database
 from api.schemas.session import ProviderList, SessionInfo
@@ -53,19 +53,20 @@ class SignInFailed(Exception):
 
 
 @router.get("/session")
-def session_info(session: CurrentSession, response: Response) -> SessionInfo:
+def session_info(session: CurrentSession) -> SessionInfo:
     """Whether and how this browser is signed in. 401 when it isn't."""
-    response.headers["Cache-Control"] = "no-store"
     return SessionInfo(
         provider=session.provider,
         amr=list(session.amr),
         mfa_reported="mfa" in session.amr,
         csrf_token=session.csrf_token,
+        idle_seconds=IDLE_SECONDS,
+        seconds_left=session.seconds_left(),
     )
 
 
 @router.post("/sign-out", status_code=204)
-def sign_out(_session: CurrentSession, request: Request, response: Response) -> None:
+def sign_out(_session: SessionToEnd, request: Request, response: Response) -> None:
     """End this browser's session at once. The provider's own session is left alone."""
     request.app.state.sessions.delete(request.cookies[COOKIE])
     response.delete_cookie(COOKIE, **COOKIE_FLAGS)
@@ -180,5 +181,4 @@ def _failed(request: Request, provider: str, code: str) -> Response:
 
 
 def _redirect(url: str) -> Response:
-    headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
-    return RedirectResponse(url, status_code=303, headers=headers)
+    return RedirectResponse(url, status_code=303, headers={"Referrer-Policy": "no-referrer"})

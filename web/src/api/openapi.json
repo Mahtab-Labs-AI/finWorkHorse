@@ -2544,6 +2544,16 @@
             "type": "string",
             "title": "Csrf Token",
             "description": "Send as X-CSRF-Token with every POST, PUT, PATCH, DELETE."
+          },
+          "idle_seconds": {
+            "type": "integer",
+            "title": "Idle Seconds",
+            "description": "Without another request, the session ends after this many seconds, or after seconds_left if that is less. Every request that needs the session starts it again."
+          },
+          "seconds_left": {
+            "type": "integer",
+            "title": "Seconds Left",
+            "description": "The session ends after this many seconds at the latest. No request extends it."
           }
         },
         "type": "object",
@@ -2551,7 +2561,9 @@
           "provider",
           "amr",
           "mfa_reported",
-          "csrf_token"
+          "csrf_token",
+          "idle_seconds",
+          "seconds_left"
         ],
         "title": "SessionInfo"
       },

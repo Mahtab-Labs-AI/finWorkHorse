@@ -18,7 +18,14 @@ import pytest
 from api.auth.discovery import ProviderUnavailable
 from api.auth.id_token import TokenRejected
 from api.auth.provider import CodeRejected, ProviderClient, SignInSecrets
-from api.tests.auth.mock_issuer import CLIENT_ID, CLIENT_SECRET, EMAIL, PUBLIC_URL, MockIssuer
+from api.tests.auth.mock_issuer import (
+    CLIENT_ID,
+    CLIENT_SECRET,
+    EMAIL,
+    GOOGLE,
+    PUBLIC_URL,
+    MockIssuer,
+)
 
 DISCOVERY = "/.well-known/openid-configuration"
 
@@ -44,7 +51,9 @@ def test_authorization_url_asks_for_what_the_callback_checks(
     assert query.pop("claims") == [
         '{"id_token":{"amr":{"essential":true},"auth_time":{"essential":true}}}'
     ]
-    assert query == {
+    # Only Google is known to support it (test_only_google_is_asked_for_the_account below).
+    prompt = {"prompt": ["select_account"]} if issuer.provider.name == "google" else {}
+    assert query == prompt | {
         "response_type": ["code"],
         "client_id": [CLIENT_ID],
         "redirect_uri": [f"{PUBLIC_URL}/api/v1/auth/{issuer.provider.name}/callback"],
@@ -55,6 +64,18 @@ def test_authorization_url_asks_for_what_the_callback_checks(
     }
     assert len(challenge[0]) == 43  # a SHA-256 in base64url without padding (RFC 7636)
     assert secrets.verifier not in url.query
+
+
+@pytest.mark.parametrize("name", ["google", "auth0", "work"])
+def test_only_google_is_asked_for_the_account(
+    issuer: MockIssuer, secrets: SignInSecrets, name: str
+) -> None:
+    provider = dataclasses.replace(issuer.provider, name=name)
+    client = ProviderClient(provider, public_url=PUBLIC_URL, require_mfa=False)
+
+    asked = "prompt=select_account" in client.authorization_url(secrets)
+
+    assert asked is (issuer.issuer == GOOGLE)  # by its address, whatever the provider is called
 
 
 def test_every_sign_in_gets_its_own_secrets() -> None:

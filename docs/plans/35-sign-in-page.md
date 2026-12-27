@@ -11,6 +11,8 @@
 >
 > **Changed while building PR 2:** reloading a page that Back brings from the browser's memory moved from PR 5 to PR 2, because it can show figures after a sign-out.
 >
+> **Added to PR 3** (approved 2026-12-27): signing out also deletes a session that the API refuses only because the sign-in settings changed.
+>
 > **Issues:** #249 (PR 1), #250 (PR 2), #251 (PR 3), #252 (PR 4), #253 (PR 5). PR 6 closes #35.
 
 ## In short

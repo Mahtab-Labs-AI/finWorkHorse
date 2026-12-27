@@ -28,7 +28,40 @@ def test_the_web_app_sees_only_what_it_needs(sessions: SessionStore) -> None:
         assert response.headers["Cache-Control"] == "no-store"
         body = response.json()
         assert len(body.pop("csrf_token")) >= 43
-        assert body == {"provider": "google", "amr": list(amr), "mfa_reported": reported}
+        assert 12 * 3600 - 5 <= body.pop("seconds_left") <= 12 * 3600
+        assert body == {
+            "provider": "google",
+            "amr": list(amr),
+            "mfa_reported": reported,
+            "idle_seconds": 3600,
+        }
+
+
+def test_seconds_left_counts_down_and_never_extends_the_session(
+    sessions: SessionStore, redis: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, clock = sign_in(sessions), [int(time.time())]
+    start = clock[0]
+    monkeypatch.setattr(time, "time", lambda: float(clock[0]))
+    [key] = redis.keys()
+    left: list[int] = []
+    for passed in (*range(0, 12 * 3600, 1800), 12 * 3600 - 60, 12 * 3600 - 1):
+        clock[0] = start + passed
+        body = client.get(SESSION).json()
+        left.append(body["seconds_left"])
+        assert body["idle_seconds"] == 3600  # also near the end, when less than an hour is left
+        # What the contract says: it ends after the smaller of the two.
+        assert redis.ttl(key) <= min(body["idle_seconds"], body["seconds_left"])
+
+    assert left == [*range(12 * 3600, 0, -1800), 60, 1]
+    clock[0] = start + 12 * 3600
+    assert client.get(SESSION).status_code == 401
+
+
+def test_seconds_left_is_never_below_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    ended = session.Session(USER_ID, "google", (), None, "token", int(time.time()) - 13 * 3600, "s")
+
+    assert ended.seconds_left() == 0
 
 
 @pytest.mark.parametrize("cookie", [None, "", "made-up", "é" * 9000])
@@ -78,6 +111,52 @@ def test_sign_out_takes_effect_at_once(sessions: SessionStore) -> None:
     assert other.get(SESSION).status_code == 200  # another browser stays signed in
 
 
+@pytest.fixture
+def refused(sessions: SessionStore, redis: Any) -> tuple[TestClient, str]:
+    """A browser whose session is refused since the sign-in settings changed, and its token."""
+    before = SessionStore(redis, "before someone left the allowlist")
+    client = sign_in(before)
+    found = before.read(client.cookies[COOKIE])
+    assert found and client.get(SESSION).status_code == 401
+    return client, found.csrf_token
+
+
+def test_sign_out_also_ends_a_session_refused_since_the_settings_changed(
+    refused: tuple[TestClient, str], redis: Any
+) -> None:
+    client, token = refused
+
+    response = client.post(SIGN_OUT, headers={"X-CSRF-Token": token})
+
+    assert (response.status_code, redis.keys()) == (204, [])
+    assert "Max-Age=0" in response.headers["Set-Cookie"]
+
+
+@pytest.mark.parametrize("token", [None, "", "another"])
+def test_no_other_website_can_end_a_refused_session(
+    refused: tuple[TestClient, str], sessions: SessionStore, redis: Any, token: str | None
+) -> None:
+    client, _ = refused
+    [key] = redis.keys()
+    redis.expire(key, 100)
+    if token == "another":  # a valid token, but of someone else's session
+        another = sessions.read(sessions.create(USER_ID, "google", (), None))
+        token = another.csrf_token if another else ""
+
+    response = client.post(SIGN_OUT, headers={} if token is None else {"X-CSRF-Token": token})
+
+    assert response.status_code == 403
+    assert "Set-Cookie" not in response.headers
+    assert 0 < redis.ttl(key) <= 100  # still there, and not extended
+
+
+def test_sign_out_without_a_session_is_not_signed_in(sessions: SessionStore, redis: Any) -> None:
+    client = sign_in(sessions)
+    redis.flushall()
+
+    assert client.post(SIGN_OUT, headers={"X-CSRF-Token": "x"}).status_code == 401
+
+
 def test_a_change_needs_this_sessions_csrf_token(sessions: SessionStore) -> None:
     small, ran = FastAPI(), []
     small.state.sessions = sessions
@@ -107,9 +186,8 @@ def test_redis_down_is_an_outage_not_a_sign_out(monkeypatch: pytest.MonkeyPatch)
     client = sign_in(store)
     server.connected = False
 
-    response = client.get(SESSION)
-
-    assert (response.status_code, response.headers["Retry-After"]) == (503, "5")
+    for response in (client.get(SESSION), client.post(SIGN_OUT)):
+        assert (response.status_code, response.headers["Retry-After"]) == (503, "5")
     server.connected = True
     assert client.get(SESSION).status_code == 200
 
