@@ -6,20 +6,22 @@ import { Standalone } from "../layout/Standalone";
 import { checkSession, signOut } from "./api";
 import { LeavingPage } from "./LeavingPage";
 import { reload } from "./reload";
+import { signInFailure } from "./signInFailure";
 import { SignInPage } from "./SignInPage";
 import { SignOutContext } from "./signOutContext";
 import { useLoad } from "./useLoad";
-
-/** After any failure the API returns to /sign-in?error=…. The code itself is never shown. */
-const signInFailed = () =>
-  window.location.pathname === "/sign-in" && new URLSearchParams(window.location.search).has("error");
+import { takeWantedPage } from "./wantedPage";
 
 async function chooseScreen() {
   const status = await checkSession();
   if (status !== "signed-in") return status;
+  const wanted = takeWantedPage(); // Always, so an old one can't surprise anyone later.
   // A failed sign-in leaves an older session alone. Back after a later success comes here too.
-  if (signInFailed()) return "still-signed-in";
-  if (window.location.pathname === "/sign-in") window.history.replaceState(null, "", "/");
+  if (signInFailure()) return "still-signed-in";
+  const { pathname, search } = window.location;
+  if (pathname === "/sign-in") window.history.replaceState(null, "", "/");
+  // The API returns to "/" after a sign-in. Replaced, so Back doesn't stop there.
+  else if (wanted && pathname + search === "/") window.history.replaceState(null, "", wanted);
   return status;
 }
 
@@ -67,16 +69,9 @@ export function SessionGate({ children }: { children: ReactNode }) {
     case "signed-in":
       return <SignOutContext.Provider value={() => void leave()}>{children}</SignOutContext.Provider>;
     case "signed-out":
-      return <SignInPage failed={signInFailed()} />;
+      return <SignInPage />;
     case "still-signed-in":
-      return (
-        <Standalone title="Sign in">
-          <ErrorState title="Sign-in didn't work">You're still signed in.</ErrorState>
-          <a href="/" className="self-start text-accent underline">
-            Go to Overview
-          </a>
-        </Standalone>
-      );
+      return <SignInPage stillSignedIn />;
     case "unreachable":
       return (
         <Standalone title="Something went wrong">
