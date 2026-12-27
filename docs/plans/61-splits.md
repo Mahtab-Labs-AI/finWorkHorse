@@ -307,7 +307,9 @@ Each PR has its own issue and branch, starts after the one before it is merged, 
 
 **PR 4: compare splits in the Schwab check**
 
-- [ ] H15 and the new H08, failing first, then `ours.py` and `docs/schwab-check.md`.
+- [x] H15 and the new H08, failing first, then `ours.py` and `docs/schwab-check.md`.
+
+*Changed while building:* the new reason also says "older history is probably missing". It isn't shown if a row in review already leaves the ticker out, because the missing shares may be in that row.
 
 **Each PR:** `make golden`, `make lint-python test-python`, for PR 1 and 3 also `make migrations-check` on an empty throwaway database, then `/code-review`. Never merge.
 

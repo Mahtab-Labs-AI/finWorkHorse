@@ -20,10 +20,11 @@ Each case has the files that a private folder would hold, in Schwab's layout, an
 | H05 | Schwab sold the newer lot first, so 5 shares at 10.00 are left there, and 5 at 20.00 here |
 | H06 | Shares from before the file: only at Schwab, sold more than bought, and a holding that still matches |
 | H07 | A ticker change is never linked, not even with equal figures. If a row names the old ticker, that one is left out |
-| H08 | Every reason for leaving out a security. An option trade alone leaves the shares in |
+| H08 | The reasons for leaving out a security. An option trade alone leaves the shares in, and so does a split that fits: 10 shares of `ALDX` for 100.00 become 1, still for 100.00. It was left out until splits were compared (#61) |
 | H09 | Schwab shows no cost. Different quantities still count as unexplained |
 | H10 | A wrong cost and a wrong quantity |
 | H11 | A ticker in the private list, whose cost would be wrong |
 | H12 | Two files, and a sale posted in the newer one with a date in the older one's range |
 | H13 | H01 with a positions file without its title line |
 | H14 | A spin-off names only the new company. The parent stays in with its old cost, so it is unexplained |
+| H15 | Splits. `ELMX`: 15 shares for 160.00 become 30, and the 4 sold cost 100 x 4 / 20 = 20.00, so 26 are left for 140.00. `GUMX`: Schwab split 20 shares and we have 10, so older history is probably missing. `FIRX`: cash in lieu without a quantity can't be booked, so it waits in review |
