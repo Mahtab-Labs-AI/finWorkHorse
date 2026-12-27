@@ -104,7 +104,8 @@ The maintainer decided the first two.
 
 - **A session ends after 1 hour without a request, and always after 12 hours.** Both are constants in `api/auth/session.py`.
 - **The email allowlist applies to every provider, Auth0 too.** The app refuses to start with a provider and an empty allowlist. A switch for deployments that restrict access by connection or Organization can come with the first one.
-- **Changed settings end every session.** Each session stores a keyed fingerprint of the providers, the allowlist, `AUTH_REQUIRE_MFA` and the client secrets. So someone removed from the allowlist is signed out when the API restarts.
+- **Changed settings end every session.** Each session stores a keyed fingerprint of the providers, the allowlist, `AUTH_REQUIRE_MFA` and the client secrets. So someone removed from the allowlist is signed out when the API restarts. Such a session stays in Redis until it expires, and signing out deletes it (#251).
+- **Google always shows its account choice** (`prompt=select_account`, #251). Other providers get it once their documentation confirms that they support it.
 - **The `hd` rule for a Google Workspace domain isn't built yet.** Only whole addresses can be allowed.
 
 **Google's `amr`, checked on 2026-12-26 (#34).** Google sends no `amr` to an app whose publishing status is "Testing". What it sends to a published and verified app is still unknown.

@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from urllib.parse import urlsplit
 
+GOOGLE_ISSUER = "https://accounts.google.com"  # fixed by Google; the provider's name is ours
+
 
 class AuthConfigError(Exception):
     """An unsafe or incomplete setting. Names the variable, never its value."""

@@ -30,8 +30,8 @@ export async function signOut(): Promise<boolean> {
     let status = await post();
     if (status === 403) {
       // Another tab signed in since, so the token is out of date. Once only, never in a loop.
-      const now = await checkSession();
-      if (now !== "signed-in") return now === "signed-out";
+      // A 401 here confirms nothing: the API has the session, but refuses it since its settings changed.
+      if ((await checkSession()) !== "signed-in") return false;
       status = await post();
     }
     return status === 204 || status === 401; // 401: it had already ended.

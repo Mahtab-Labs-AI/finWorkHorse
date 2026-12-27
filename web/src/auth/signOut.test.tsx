@@ -114,6 +114,15 @@ describe("Sign out", () => {
     expectNoFigures();
   });
 
+  it("confirms nothing when the API refuses the token and then the session", async () => {
+    // Another tab signed in, and then the sign-in settings changed: the API still has that session.
+    await signOutOf("/risk", { [SESSION]: inTurn(signedIn, signedOut), [SIGN_OUT]: refused });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("You may still be signed in");
+    expect(reload).not.toHaveBeenCalled();
+    expectNoFigures();
+  });
+
   it("gives up after 10 seconds without an answer", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

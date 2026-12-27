@@ -11,6 +11,7 @@ from api.auth.routes import router as auth_router
 from api.auth.session import current_session
 from api.auth.startup import lifespan as auth_lifespan
 from api.log_redaction import install_redaction
+from api.no_store import NoStoreApi
 from api.schemas.activity import LotPage, PageFilters, TransactionPage
 from api.schemas.common import NotImplementedYet, PortfolioFilters, refuse_repeated_filters
 from api.schemas.holdings import AllocationFilters, AllocationHistory, HoldingsTree
@@ -25,7 +26,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
 
 
-app = FastAPI(title="finWorkHorse API", lifespan=lifespan)
+app = NoStoreApi(title="finWorkHorse API", lifespan=lifespan)
 
 # Every route here needs a sign-in, and a CSRF token when it changes data
 # (api/tests/test_every_route.py). The sign-in runs before the filters are checked, but FastAPI

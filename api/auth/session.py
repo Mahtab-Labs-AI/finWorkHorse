@@ -7,7 +7,7 @@ import secrets
 import socket
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal
@@ -44,6 +44,10 @@ class Session:
     csrf_token: str = field(repr=False)
     started_at: int
     settings: str  # AuthSettings.fingerprint() at sign-in
+
+    def seconds_left(self) -> int:
+        """Until the 12 hours are over. Nothing extends them."""
+        return max(0, self.started_at + MAX_SECONDS - int(time.time()))
 
 
 @contextmanager
@@ -122,27 +126,32 @@ class SessionStore:
 
     def read(self, cookie: str) -> Session | None:
         """The session, now good for another hour, or None when it has ended."""
-        key = _key(cookie)
+        session = self.read_to_end(cookie)
+        # Changed settings end it too: this person may no longer be allowed in. Not deleted,
+        # because during a deploy it can belong to a newer server. It expires by itself.
+        if session is None or session.settings != self._settings:
+            return None
         with _redis_errors():
-            stored = self._redis.get(key)
-            if stored is None:
-                return None
-            try:
-                data = json.loads(stored, parse_float=Decimal)
-                session = Session(
-                    **{**data, "user_id": UUID(data["user_id"]), "amr": tuple(data["amr"])}
-                )
-                left = session.started_at + MAX_SECONDS - int(time.time())
-            except (AttributeError, KeyError, TypeError, ValueError):
-                # Stored by a version of the app with other fields: sign in again, don't crash.
-                return None
-            # Changed settings end it too: this person may no longer be allowed in. Not deleted,
-            # because during a deploy it can belong to a newer server. It expires by itself.
-            if left <= 0 or session.settings != self._settings:
-                return None
             # Does nothing if a sign-out deleted the key meanwhile, so that is never undone.
-            self._redis.expire(key, min(IDLE_SECONDS, left))
+            self._redis.expire(_key(cookie), min(IDLE_SECONDS, session.seconds_left()))
         return session
+
+    def read_to_end(self, cookie: str) -> Session | None:
+        """Only for a sign-out: also a session that is refused since the settings changed. If they
+        change back, it would work again. Doesn't extend it."""
+        with _redis_errors():
+            stored = self._redis.get(_key(cookie))
+        if stored is None:
+            return None
+        try:
+            data = json.loads(stored, parse_float=Decimal)
+            session = Session(
+                **{**data, "user_id": UUID(data["user_id"]), "amr": tuple(data["amr"])}
+            )
+            return session if session.seconds_left() else None
+        except (AttributeError, KeyError, TypeError, ValueError):
+            # Stored by a version of the app with other fields: sign in again, don't crash.
+            return None
 
     def delete(self, cookie: str) -> None:
         with _redis_errors():
@@ -165,10 +174,20 @@ class SessionStore:
 
 def current_session(request: Request) -> Session:
     """The signed-in session. A request that may change data must also carry its CSRF token."""
+    return _checked(request, SessionStore.read)
+
+
+def session_to_end(request: Request) -> Session:
+    """Only for a sign-out: the session, or one refused since the settings changed. It needs the
+    session's own CSRF token too, so no other website can sign anyone out."""
+    return _checked(request, SessionStore.read_to_end)
+
+
+def _checked(request: Request, read: Callable[[SessionStore, str], Session | None]) -> Session:
     cookie = request.cookies.get(COOKIE)
     # No store means that no provider is configured, so nobody can be signed in.
     store: SessionStore | None = getattr(request.app.state, "sessions", None)
-    session = store.read(cookie) if store and cookie else None
+    session = read(store, cookie) if store and cookie else None
     if session is None:
         raise HTTPException(status_code=401, detail="Not signed in")
     if request.method not in SAFE_METHODS:
@@ -179,3 +198,4 @@ def current_session(request: Request) -> Session:
 
 
 CurrentSession = Annotated[Session, Depends(current_session)]
+SessionToEnd = Annotated[Session, Depends(session_to_end)]

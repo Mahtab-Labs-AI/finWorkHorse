@@ -120,7 +120,8 @@ def transactions(filters: Annotated[PageFilters, Query()]) -> TransactionPage:
 # The demo is always signed in, and nothing here checks it: the data is invented.
 @app.get("/api/v1/auth/session")
 def session_info() -> SessionInfo:
-    return SessionInfo(provider="demo", amr=["mfa"], mfa_reported=True, csrf_token="demo")
+    times = {"idle_seconds": 3600, "seconds_left": 12 * 3600}
+    return SessionInfo(provider="demo", amr=["mfa"], mfa_reported=True, csrf_token="demo", **times)
 
 
 @app.post("/api/v1/auth/sign-out", status_code=204)

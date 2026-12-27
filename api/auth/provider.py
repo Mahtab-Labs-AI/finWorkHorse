@@ -11,7 +11,7 @@ from typing import Self
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 
-from api.auth.config import Provider
+from api.auth.config import GOOGLE_ISSUER, Provider
 from api.auth.discovery import FETCH_ERRORS, Discovery, ProviderUnavailable, fetch_json
 from api.auth.id_token import IdTokenValidator, VerifiedIdentity
 
@@ -75,6 +75,10 @@ class ProviderClient:
             "code_challenge_method": "S256",
             "claims": json.dumps(CLAIMS, separators=(",", ":")),
         }
+        if self._provider.issuer == GOOGLE_ISSUER:
+            # Otherwise Google may go on with the account that is signed in there, even after a
+            # sign-out or a refusal. Not for others until their documentation confirms it.
+            query["prompt"] = "select_account"
         return f"{endpoint}{'&' if '?' in endpoint else '?'}{urlencode(query)}"
 
     def identity(self, code: str, sign_in: SignInSecrets) -> VerifiedIdentity:
