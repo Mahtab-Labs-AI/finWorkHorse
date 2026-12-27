@@ -2,6 +2,7 @@
 
 import csv
 import random
+import re
 import stat
 from collections.abc import Callable
 from dataclasses import replace
@@ -29,7 +30,7 @@ from tests.test_schwab_check import (
 from tools.schwab_check import __main__ as program
 from tools.schwab_check.compare import Compared, compare_holdings
 from tools.schwab_check.files import read_positions
-from tools.schwab_check.ours import UNFIT
+from tools.schwab_check.ours import MISFIT, UNFIT
 
 UNPLACED = "Some rows don't say which security they belong to."
 Run = Callable[..., tuple[int, str]]
@@ -65,8 +66,8 @@ def listed(folder: Path, what: str) -> list[tuple[str, str, str, str]]:
     return [(row[names[0]], row[names[1]], row[names[2]], row[names[3]]) for row in rows]
 
 
-def kinds(data: bytes, *rows: list[str]) -> list[tuple[str, str, str]]:
-    found = compare_holdings(ours([*rows]), read_positions(data))
+def kinds(data: bytes, *rows: list[str], **private: bytes) -> list[tuple[str, str, str]]:
+    found = compare_holdings(ours([*rows], **private), read_positions(data))
     return [(each.symbol, each.count, each.kind) for each in found]
 
 
@@ -221,6 +222,64 @@ def test_a_split_that_does_not_fit_says_where_only_in_the_details(folder: Path, 
     [row] = [row for row in details(folder) if row["What"] == "left out"]
     assert (row["Symbol"], row["Kind"]) == ("ALDX", UNFIT)
     assert (row["Action"], row["File"], row["Line"]) == ("Stock Split", "transactions.csv", "2")
+
+
+# Confirmed ticker changes (H16 to H19 have the golden figures): ALDX becomes OAKX
+
+OAKX = positions(["OAKX", *HELD[1:]], TOTAL)
+
+
+def test_every_day_between_the_last_old_row_and_the_first_new_one_gives_the_same() -> None:
+    rows = [changed(SELL, date="03/10/2026", symbol="OAKX"), BUY]
+    for day in range(1, 13):
+        expected = ("OAKX", "matched", "")
+        if day <= 2:  # BUY is on March 2, so it stays behind
+            expected = ("OAKX", "unexplained", "quantity")
+        elif day > 10:
+            expected = ("OAKX", "not compared", f"left out: {MISFIT}")
+        found = kinds(OAKX, *rows, changes=f"ALDX OAKX 2026-03-{day:02d}".encode())
+        assert found[-1] == expected, day
+        assert len(found) == (2 if day <= 2 else 1)
+
+
+def test_a_split_under_the_old_ticker_that_does_not_fit_leaves_out_both() -> None:
+    rows = [*split("10", "20"), BUY]
+    assert kinds(OAKX, *rows, changes=b"ALDX OAKX 2026-03-03") == [
+        ("ALDX", "not compared", f"left out: {UNFIT}"),
+        ("OAKX", "not compared", f"left out: {MISFIT}"),
+    ]
+
+
+def test_a_private_reason_goes_for_every_linked_ticker() -> None:
+    chain = b"\nALDX  OAKX 2026-03-03\r\nOAKX YEWX 2026-03-05\n\n"
+    found = kinds(OAKX, BUY, changed(BUY, symbol="BIRX"), average_cost=b"OAKX", changes=chain)
+    left_out = "left out: average cost"
+    assert found == [
+        ("ALDX", "not compared", left_out),
+        ("BIRX", "unexplained", "only on our side"),
+        ("OAKX", "not compared", left_out),
+        ("YEWX", "not compared", left_out),
+    ]
+
+
+@pytest.mark.parametrize(("option", "shares"), [("ALDX", "OAKX"), ("OAKX", "ALDX")])
+def test_an_assigned_option_on_a_ticker_that_no_other_row_names(option: str, shares: str) -> None:
+    day = "03/02/2026" if shares == "ALDX" else "03/06/2026"
+    assigned = changed(BUY, action="Assigned", symbol=f"{option} 06/19/2026 15.00 C")
+    rows = [changed(BUY, date=day, symbol=shares), assigned]
+    found = kinds(OAKX, *rows, changes=b"ALDX OAKX 2026-03-05")
+    left_out = ("not compared", "left out: option assigned or exercised")
+    assert [each for each in found if " " not in each[0]] == [
+        ("ALDX", *left_out),
+        ("OAKX", *left_out),
+    ]
+
+
+def test_a_class_share_can_be_written_either_way() -> None:
+    held = positions(["BRK/B", "", "10", "$100.00", ""], TOTAL)
+    for name in ("BRK.B", "BRK/B"):
+        changes = f"ALDX {name} 2026-03-03".encode()
+        assert kinds(held, BUY, changes=changes) == [("BRK.B", "matched", "")]
 
 
 # The output
@@ -573,6 +632,59 @@ def test_the_private_list_cannot_be_told_from_a_review_row(folder: Path, run: Ru
     row = changed(other, action="Mystery")
     (folder / "transactions.csv").write_bytes(transactions(SELL, BUY, row, other))
     assert run("--details") == listed_one
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        "ALDX OAKX",
+        "ALDX OAKX 2026-03-03 more",
+        "ALDX,OAKX,2026-03-03",
+        "aldx OAKX 2026-03-03",
+        "ALDX ALDX 2026-03-03",
+        "ALDX OAKX 2026-03-03\nALDX OAKX 2026-03-03",
+        "ALDX OAKX 2026-03-03\nALDX YEWX 2026-03-03",
+        "ALDX OAKX 2026-03-03\nBIRX OAKX 2026-03-03",
+        "ALDX OAKX 03/03/2026",
+        "ALDX OAKX 20260303",
+        "ALDX OAKX 2026-W10-2",
+        "ALDX OAKX 2026-02-30",
+        "\xff",
+    ],
+)
+def test_an_unusable_change_reads_like_the_other_private_list(
+    folder: Path, run: Run, lines: str
+) -> None:
+    (folder / "ticker_changes.txt").write_bytes(lines.encode("latin-1"))
+    refused = run("--details")
+    (folder / "ticker_changes.txt").unlink()
+    (folder / "average_cost.txt").write_text(SECRET)
+    assert refused == run("--details")
+    assert refused[0] == 2
+    assert not (folder / "details.csv").exists()
+
+
+@pytest.mark.parametrize("options", [(), ("--details",)])
+@pytest.mark.parametrize("day", ["2026-03-03", "2026-03-05"], ids=["fits", "does not fit"])
+def test_only_the_counts_can_differ_with_a_change(
+    folder: Path, run: Run, options: tuple[str, ...], day: str
+) -> None:
+    rows = [changed(SELL, symbol="OAKX"), changed(BUY, symbol="BIRX"), BUY]
+    (folder / "transactions.csv").write_bytes(transactions(*rows))
+    held = positions(["OAKX", *HELD[1:]], ["BIRX", "", "10", "$100.00", ""], TOTAL)
+    (folder / "positions.csv").write_bytes(held)
+    without = run(*options)
+    (folder / "ticker_changes.txt").write_text(f"ALDX OAKX {day}\n")
+    confirmed = run(*options)
+    assert (without[0], confirmed[0]) == (1, 0)
+    assert without[1] != confirmed[1]
+    without_counts = [
+        re.sub(r"[0-9]+%?", "#", re.sub(" +", " ", out)) for _, out in (without, confirmed)
+    ]
+    assert without_counts[0] == without_counts[1]
+    if options:
+        kinds_listed = {row["Kind"] for row in details(folder)}
+        assert (MISFIT in kinds_listed) == (day == "2026-03-05")
 
 
 @pytest.mark.parametrize("option", [SECRET, "--detail", "-d"])

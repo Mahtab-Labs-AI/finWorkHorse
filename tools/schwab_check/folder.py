@@ -7,8 +7,8 @@ from pathlib import Path
 from api.importers.reader import ImportFileError
 
 # details.csv is our own output (#206)
-KNOWN = {"realized.csv", "positions.csv", "average_cost.txt", "details.csv"}
-# Never names the average cost list: the output is public, and that the list exists is private.
+KNOWN = {"realized.csv", "positions.csv", "average_cost.txt", "ticker_changes.txt", "details.csv"}
+# Never names one of the two lists: the output is public, and that a list exists is private.
 UNUSABLE = "A file in the folder can't be used. See the guide."
 
 
@@ -20,6 +20,7 @@ class Exports:
     realized: bytes | None = field(repr=False)
     positions: bytes = field(repr=False)
     average_cost: bytes = field(repr=False)  # Empty without a list
+    ticker_changes: bytes = field(repr=False)  # The same
 
 
 def read_folder(name: str) -> Exports:
@@ -48,14 +49,19 @@ def read_folder(name: str) -> Exports:
             )
     if not transactions:
         raise ImportFileError("The folder has no transactions.csv.")
-    realized, average_cost = folder / "realized.csv", folder / "average_cost.txt"
+    realized = folder / "realized.csv"
     return Exports(
         transactions=[_read(path) for _, path in sorted(transactions.items())],
         names=[name for _, name in sorted(transactions)],
         realized=_read(realized) if realized.exists(follow_symlinks=False) else None,
         positions=_read(folder / "positions.csv"),
-        average_cost=_read(average_cost) if average_cost.exists(follow_symlinks=False) else b"",
+        average_cost=_read_list(folder / "average_cost.txt"),
+        ticker_changes=_read_list(folder / "ticker_changes.txt"),
     )
+
+
+def _read_list(path: Path) -> bytes:
+    return _read(path) if path.exists(follow_symlinks=False) else b""
 
 
 def _read(path: Path) -> bytes:

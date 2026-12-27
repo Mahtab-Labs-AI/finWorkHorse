@@ -358,7 +358,10 @@ def test_a_link_to_a_folder_in_a_repo_is_refused(folder: Path) -> None:
         read_folder(str(link))
 
 
-@pytest.mark.parametrize("name", ["transactions.csv", "realized.csv", "average_cost.txt"])
+PRIVATE = ["average_cost.txt", "ticker_changes.txt"]
+
+
+@pytest.mark.parametrize("name", ["transactions.csv", "realized.csv", *PRIVATE])
 def test_a_linked_file_is_refused(folder: Path, name: str) -> None:
     (folder / name).unlink(missing_ok=True)
     (folder / name).symlink_to(folder / "positions.csv")
@@ -400,8 +403,9 @@ def test_transactions_files_are_in_the_order_of_their_numbers(folder: Path) -> N
     assert read_folder(str(folder)).transactions == [b"1", b"2", b"10"]
 
 
-def test_the_average_cost_list_is_never_named(folder: Path) -> None:
-    (folder / "average_cost.txt").mkdir()
+@pytest.mark.parametrize("name", PRIVATE)
+def test_a_private_list_is_never_named(folder: Path, name: str) -> None:
+    (folder / name).mkdir()
     with pytest.raises(ImportFileError, match=r"^A file in the folder can't be used\."):
         read_folder(str(folder))
 
@@ -437,9 +441,9 @@ def test_one_row_more_or_less_is_accepted() -> None:
 # Our side: several transactions files as one history
 
 
-def ours(*files: list[list[str]], average_cost: bytes = b"") -> OurSide:
+def ours(*files: list[list[str]], average_cost: bytes = b"", changes: bytes = b"") -> OurSide:
     history = join_files([read_transactions(transactions(*rows)) for rows in files])
-    return build_ours(history, average_cost)
+    return build_ours(history, average_cost, changes)
 
 
 @pytest.mark.parametrize("newest_first", [True, False])
