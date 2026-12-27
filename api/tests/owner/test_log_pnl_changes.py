@@ -7,12 +7,12 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import Connection, Engine, text
 
-from analytics.lots import CALC_VERSION
+from analytics.lots import CALC_VERSION, TickerChange
 from analytics.money import Qty
 from api.audit import Entry, record
 from api.db.session import set_current_user
@@ -21,6 +21,7 @@ from api.lots.rebuild import NewerRulesError, lock_account, rebuild_lots
 from api.lots.stored import LotRows, StoredTransaction, build_lots
 from api.tests.owner.holders import Holder, create_account, insert
 from api.tests.owner.test_rebuild_lots import RESULTS, add, saved, sell
+from api.tests.owner.test_ticker_changes import confirm_row
 from tests.golden import test_lots_changes as golden
 from tests.golden import test_lots_splits as splits
 from tests.golden import test_lots_stored as stored
@@ -37,7 +38,8 @@ type UseRules = Callable[[int, Rule], None]
 def use_rules(monkeypatch: pytest.MonkeyPatch) -> UseRules:
     def use(version: int, rule: Rule) -> None:
         monkeypatch.setattr(rebuild, "CALC_VERSION", version)
-        monkeypatch.setattr(rebuild, "build_lots", rule)
+        # No ticker changed here, so a made-up rule needs to know nothing about it
+        monkeypatch.setattr(rebuild, "build_lots", lambda rows, changes: rule(rows))
 
     return use
 
@@ -53,28 +55,63 @@ def load(
     holder: Holder,
     case: str,
     folder: Path = golden.FIXTURES,
+    changes: Iterable[TickerChange] = (),
 ) -> tuple[UUID, Ids]:
     """A new account with the case's transactions and the lots of the rules in use, and the ids of
     its transactions and securities by name."""
     account_id = create_account(conn, holder.user_id)
     ids: Ids = {}
-    for row in stored.read_transactions(case, folder):
-        assert row.security_id is not None
-        if row.security_id not in ids:
+
+    def security(name: str | None, asset_type: str | None, **option: object) -> UUID | None:
+        if name is not None and name not in ids:
+            values = {"name": "T", "asset_type": asset_type, "multiplier": 100 if option else 1}
             with owner_engine.begin() as owner:
-                stock: dict[str, object] = {
-                    "name": "T",
-                    "asset_type": row.asset_type,
-                    "multiplier": 1,
-                }
-                ids[row.security_id] = insert(owner, "securities", stock)
+                ids[name] = insert(owner, "securities", values | option)
+        return None if name is None else ids[name]
+
+    for row in stored.read_transactions(case, folder):
+        option: dict[str, object] = {}
+        if row.underlying_id:
+            option = {"underlying_id": security(row.underlying_id, "stock"), "strike": 9}
+            option |= {"occ_symbol": str(uuid4()), "expiry": date(2027, 1, 15)}
+            option |= {"option_right": row.option_right or "P"}
+        security_id = security(row.security_id, row.asset_type, **option)
         columns = ("trade_date", "seq", "type", "qty", "qty_before", "amount", "accrued_interest")
         values = {name: value for name, value in asdict(row).items() if name in columns}
-        keys = {"account_id": account_id, "security_id": ids[row.security_id]}
+        keys = {"account_id": account_id, "security_id": security_id}
         unset = {"import_batch_id": None, "price": None, "fees": Decimal(0)}
         ids[row.txn_id] = add(conn, holder, **values | keys | unset)
+    for change in changes:
+        tickers = {
+            name: security(getattr(change, name), "stock")
+            for name in ("old_security_id", "new_security_id")
+        }
+        user = {"user_id": holder.user_id, "first_day": change.first_day}
+        change_id = insert(conn, "ticker_changes", user | tickers)
+        for name in change.other_company:
+            confirm_row(conn, holder, change_id, account_id=account_id, txn_id=ids[name])
     rebuild_lots(conn, account_id)
     return account_id, ids
+
+
+def assert_saved(
+    conn: Connection,
+    account_id: UUID,
+    ids: Ids,
+    case: str,
+    folder: Path,
+    expected_columns: dict[str, str] = stored.EXPECTED_COLUMNS,
+) -> None:
+    names = {id: name for name, id in ids.items()}
+    golden_rows = stored.read_expected(case, folder, expected_columns)
+    for name, sql in RESULTS.items():
+        found = conn.execute(text(sql), {"id": account_id}).mappings().all()
+        assert {row["calc_version"] for row in found} <= {CALC_VERSION}
+        columns = expected_columns[name].split(",")
+        actual = [
+            {each: splits.as_text(names.get(x[each], x[each])) for each in columns} for x in found
+        ]
+        assert stored.in_order(actual) == stored.in_order(golden_rows[name]), name
 
 
 def expected(case: str, ids: Ids, old: int = 1, new: int = 2) -> Log:
@@ -154,25 +191,15 @@ def test_the_real_rules_apply_the_splits_of_version_1_and_log_each_closure_once(
     use_rules(CALC_VERSION, build_lots)
     lock_account(conn, account_id)
 
-    names = {id: name for name, id in ids.items()}
-    golden_rows = stored.read_expected(case, folder)
-    for name, sql in RESULTS.items():
-        found = conn.execute(text(sql), {"id": account_id}).mappings().all()
-        assert {row["calc_version"] for row in found} <= {2}
-        columns = stored.EXPECTED_COLUMNS[name].split(",")
-        actual = [
-            {each: splits.as_text(names.get(x[each], x[each])) for each in columns} for x in found
-        ]
-        assert stored.in_order(actual) == stored.in_order(golden_rows[name]), name
-
+    assert_saved(conn, account_id, ids, case, folder)
     security = {row.txn_id: row.security_id or "" for row in stored.read_transactions(case, folder)}
     appeared = [
         row
         | {"security_id": security[row["open_txn_id"]]}
         | {"before": "none", "after": row["realized_pnl"]}
-        for row in golden_rows["closures"]
+        for row in stored.read_expected(case, folder)["closures"]
     ]
-    log = entries(appeared, ids, old=1, new=2)
+    log = entries(appeared, ids, old=1, new=CALC_VERSION)
     assert logged(conn, account_id) == log
     rebuild_lots(conn, account_id)
     assert logged(conn, account_id) == log

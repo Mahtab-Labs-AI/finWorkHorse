@@ -15,6 +15,8 @@ class TickerChange:
     old_security_id: str
     new_security_id: str
     first_day: date
+    other_company: frozenset[str] = frozenset()
+    """Transactions under the old ticker that the user confirmed to be about another company."""
 
     def __post_init__(self) -> None:
         if self.old_security_id == self.new_security_id:

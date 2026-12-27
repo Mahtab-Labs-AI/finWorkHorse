@@ -25,7 +25,7 @@
 - **A migration is needed,** which the issue doesn't mention (question 2).
 - **Schwab's reorganization rows stay in review.** They follow spin-offs, and both are done in v1 (#268, question 3).
 - **Price history and the final value of a delisted stock can't be built yet.** There are no prices before #64 and no valuation before #69 (question 4).
-- **Six PRs, about 2,022 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
+- **Six PRs, about 2,114 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
 
 ## What we have today
 
@@ -411,12 +411,11 @@ The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvest
 
 **PR 4 (#269): the rebuild reads the changes**
 
-- [ ] T14, T15 and T16 with their golden test, failing first. Then `build_lots`: rows that bring shares in count as purchases, and it takes the rows that the user confirmed. It needs to know whether an option is a put or a call, which `securities` has. ADR-0010 section 6.
-- [ ] A test that fails if, on a day with two changes, the shares move one after the other instead of all leaving first. An option assigned on the new ticker before the first day gets `ticker_change` too.
-
-- [ ] Failing tests on the database: T01 to T16 saved exactly, flags included, with the changes saved first; a change of one user leaves another user's lots alone; nothing is logged for an account without a change.
-- [ ] `rebuild.py`, `CALC_VERSION` 3. The tests of #202 that use version 3 as "newer" move up by one.
-- [ ] Notes on #54, #55, #56, #57, #64, #69, #71 and #194.
+- [x] T14, T15 and T16 with their golden test, failing first. Then `build_lots`: rows that bring shares in count as purchases, and it takes the rows that the user confirmed. It needs to know whether an option is a put or a call, which `securities` has. ADR-0010 section 6.
+- [x] A test that fails if, on a day with two changes, the shares move one after the other instead of all leaving first. An option assigned on the new ticker before the first day gets `ticker_change` too.
+- [x] Failing tests on the database: T01 to T16 saved exactly, flags included, with the changes saved first; a change of one user leaves another user's lots alone; nothing is logged for an account without a change.
+- [x] `rebuild.py`, `CALC_VERSION` 3. The tests of #202 that use version 3 as "newer" stay: they set the version of the code themselves.
+- [ ] After the merge: notes on #54, #55, #56, #57, #64, #69, #71 and #194.
 
 **PR 5 (closes #58): confirm and undo**
 
@@ -436,11 +435,11 @@ The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvest
 | 1b. Rule 5 | 47 | 144 | 38 | 2 | 231 |
 | 2. Schwab check | 60 | 130 | 65 | 34 | 289 |
 | 3. Migration | 102 | 308 | 0 | 37 | 447 |
-| 4. Rebuild | 60 | 160 | 45 | 25 | 290 |
+| 4. Rebuild | 43 | 294 | 40 | 5 | 382 |
 | 5. Confirm and undo | 130 | 175 | 0 | 10 | 315 |
-| **Together** | 515 | 1105 | 293 | 109 | **2,022** |
+| **Together** | 498 | 1239 | 288 | 89 | **2,114** |
 
-Without this file. PR 1a, 1b, 2 and 3 are measured, the others are estimates. PR 3 and 4 grew with the decision about rule 5.
+Without this file. All but PR 5 are measured. PR 3 and 4 grew with the decision about rule 5.
 
 **The lane:** #58 is labelled data, but PR 1a, 1b, 4 and 5 change the money core. Nobody else works there now.
 

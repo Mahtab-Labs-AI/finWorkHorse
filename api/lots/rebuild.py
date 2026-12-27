@@ -3,7 +3,9 @@
 Both functions work in the caller's transaction and never commit, so a change to the transactions
 and the rebuild after it succeed or fail together. Whoever changes an account's transactions or lot
 method calls lock_account first: changing them before the lock could deadlock with a rebuild, and
-the audit log would mix that change with what new lot rules changed (#202).
+the audit log would mix that change with what new lot rules changed (#202). The same goes for the
+user's ticker changes, for each account that they affect: a rebuild that has already read them
+would save lots without the new one.
 """
 
 from collections.abc import Sequence
@@ -13,7 +15,7 @@ from uuid import UUID
 
 from sqlalchemy import Connection, text
 
-from analytics.lots import CALC_VERSION, RealizedPnl, pnl_changes
+from analytics.lots import CALC_VERSION, RealizedPnl, TickerChange, pnl_changes
 from api.audit import Entry, Value, record
 from api.lots.stored import StoredTransaction, build_lots
 
@@ -22,9 +24,16 @@ TRANSACTIONS = """
     SELECT t.id::text AS txn_id, t.trade_date, t.executed_at, t.seq, t.type,
            t.security_id::text AS security_id, s.asset_type,
            s.underlying_id::text AS underlying_id, t.qty, t.qty_before, t.amount,
-           t.accrued_interest
+           t.accrued_interest, s.option_right
     FROM transactions t LEFT JOIN securities s ON s.id = t.security_id
     WHERE t.account_id = :account_id
+"""
+# One statement, so that a change and what was confirmed about it always belong together.
+CHANGES = """
+    SELECT old_security_id::text, new_security_id::text, first_day,
+           ARRAY(SELECT r.txn_id::text FROM ticker_change_rows r
+                 WHERE r.change_id = c.id AND r.account_id = :account_id) AS other_company
+    FROM ticker_changes c WHERE user_id = :user_id
 """
 # Flags too: an account whose lots are all withheld has nothing else.
 VERSIONS = """
@@ -123,9 +132,13 @@ def _replace(conn: Connection, account_id: UUID, account: Account, older: int | 
         raise ValueError(f"the lot engine has no {account.lot_method} yet")
     before = [] if older is None else _realized(conn, account_id)
     keys = {"user_id": account.user_id, "account_id": account_id, "calc_version": CALC_VERSION}
-    # Read after the lock, so that it includes what an earlier rebuild's transaction saved.
+    # Read after the lock, so that they include what an earlier transaction saved.
     found = conn.execute(text(TRANSACTIONS), keys).mappings()
-    rows = build_lots(StoredTransaction(**row) for row in found)
+    changes = [
+        TickerChange(old, new, first_day, frozenset(others))
+        for old, new, first_day, others in conn.execute(text(CHANGES), keys)
+    ]
+    rows = build_lots((StoredTransaction(**row) for row in found), changes)
 
     kept = {"open_txn_ids": [lot.open_txn_id for lot in rows.lots]}
     for delete in DELETES:
@@ -134,8 +147,8 @@ def _replace(conn: Connection, account_id: UUID, account: Account, older: int | 
     _save(conn, SAVE_CLOSURE, [asdict(closure) for closure in rows.closures])
     _save(conn, SAVE_FLAG, [keys | asdict(flag) for flag in rows.flags])
     if older is not None:
-        changes = pnl_changes(before, _realized(conn, account_id))
-        entries = [_entry(account_id, was, now, older) for was, now in changes]
+        differences = pnl_changes(before, _realized(conn, account_id))
+        entries = [_entry(account_id, was, now, older) for was, now in differences]
         record(conn, account.user_id, *entries)
 
 
