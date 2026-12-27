@@ -6,6 +6,10 @@ export type SessionStatus = "signed-in" | "signed-out" | "unreachable";
 
 const TIMEOUT_MS = 10_000;
 
+let withoutSecondStep: string | undefined;
+/** The provider of this session, if it didn't report a second step. */
+export const providerWithoutSecondStep = () => withoutSecondStep;
+
 /** A server that accepts a request and never answers is an outage too. */
 const inTime = <T,>(answer: Promise<T>) =>
   Promise.race([answer, new Promise<never>((_, reject) => setTimeout(reject, TIMEOUT_MS))]);
@@ -29,6 +33,7 @@ export async function checkSession(): Promise<SessionStatus> {
   const found = await askSession();
   if (typeof found === "string") return found;
   setCsrfToken(found.csrf_token);
+  withoutSecondStep = found.mfa_reported ? undefined : found.provider;
   startClock(found.sent, found.idle_seconds, found.seconds_left);
   return "signed-in";
 }

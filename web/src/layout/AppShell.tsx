@@ -1,6 +1,7 @@
 import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import { useContext, useEffect, useRef } from "react";
 
+import { SecondStepBanner } from "../auth/SecondStepBanner";
 import { SignOutContext } from "../auth/signOutContext";
 import { ThemeSwitcher } from "../theme/ThemeSwitcher";
 import { AREAS } from "./areas";
@@ -41,6 +42,7 @@ export function AppShell() {
           Sign out
         </button>
       </header>
+      <SecondStepBanner />
       <div className="flex flex-1 flex-col md:flex-row">
         <nav
           ref={nav}

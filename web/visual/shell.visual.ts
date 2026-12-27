@@ -25,6 +25,15 @@ for (const { name, path, heading } of PAGES) {
   });
 }
 
+test("banner", async ({ page }) => {
+  const session = { ...SESSION, provider: "google", mfa_reported: false };
+  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: session }));
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Hide for 30 days" })).toBeVisible();
+  await repaint(page);
+  await expect(page).toHaveScreenshot("banner.png", { fullPage: true });
+});
+
 test("paused", async ({ page }) => {
   await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: { ...SESSION, idle_seconds: 0 } }));
   await page.goto("/");
