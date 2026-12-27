@@ -5,6 +5,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/states";
 import { Standalone } from "../layout/Standalone";
 import { checkSession, signOut } from "./api";
 import { LeavingPage } from "./LeavingPage";
+import { tellAboutStart, tellOtherTabs } from "./otherTabs";
 import { reload } from "./reload";
 import { signInFailure } from "./signInFailure";
 import { SignInPage } from "./SignInPage";
@@ -14,6 +15,7 @@ import { type Ending, useSessionEnd } from "./useSessionEnd";
 import { takeWantedPage } from "./wantedPage";
 
 async function chooseScreen() {
+  tellAboutStart(); // Before asking: the browser may already have another person's session.
   const status = await checkSession();
   if (status !== "signed-in") return status;
   const wanted = takeWantedPage(); // Always, so an old one can't surprise anyone later.
@@ -44,7 +46,11 @@ export function SessionGate({ children }: { children: ReactNode }) {
     const confirmed = await signOut();
     asking.current = false;
     if (confirmed) reload("/sign-in");
-    else setLeaving("failed");
+    else {
+      tellOtherTabs("maybe");
+      tellOtherTabs("soon"); // The API may still be working on it.
+      setLeaving("failed");
+    }
   };
 
   const end = useCallback((ending: Ending) => {
