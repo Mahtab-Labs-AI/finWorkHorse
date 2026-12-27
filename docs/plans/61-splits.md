@@ -283,6 +283,8 @@ Each PR has its own issue and branch, starts after the one before it is merged, 
 - [x] `data-model.md`: the column. **Also the small fix:** move "Realized P&L changed by new lot rules" below the general audit log rules.
 - [x] A note on #50 and #51: save the column, and merge this first.
 
+*Added while building:* two pairs of rows for one ticker on the same day, such as cash and margin shares apart, go to review. Neither pair has all the shares before the split, and adding them up would be a guess.
+
 **PR 2: splits in the engine.** Nothing calls it with a split yet
 
 - [ ] P01 to P07 and their golden test, which must fail on all seven.

@@ -154,6 +154,12 @@ def test_splits_of_one_fund_company_are_never_mixed_up() -> None:
     assert reasons(gold, oil, old_oil) == ["split"] * 3  # One row is missing, so none is trusted
 
 
+def test_a_ticker_with_two_splits_on_one_day_needs_review() -> None:
+    """Such as cash and margin shares apart: neither row has all the shares before the split."""
+    margin = [changed(NEW, quantity="1"), changed(OLD, quantity="-10")]
+    assert reasons(NEW, OLD, *margin) == ["split"] * 4
+
+
 def test_a_split_keeps_the_new_shares_label() -> None:
     new = changed(NEW, action="Stock Split")
     old = changed(OLD, action="Stock Split Adj", description="ALDER FORWARD SPLIT", quantity="-1")

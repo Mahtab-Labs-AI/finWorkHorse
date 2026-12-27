@@ -176,9 +176,9 @@ def test_tax_withheld_is_a_row_of_its_own(conn: Connection, a: Holder) -> None:
 NAN = Decimal("NaN")
 
 
-def split(before: Decimal | None, change: Decimal | None, **changes: object) -> dict[str, object]:
+def split(before: Decimal, change: Decimal | None) -> dict[str, object]:
     no_money = {"price": None, "amount": Decimal(0), "fees": Decimal(0)}
-    return {"type": "split", "qty_before": before, "qty": change, **no_money, **changes}
+    return {"type": "split", "qty_before": before, "qty": change, **no_money}
 
 
 @pytest.mark.parametrize(

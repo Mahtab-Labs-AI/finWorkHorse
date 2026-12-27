@@ -311,12 +311,13 @@ def _split_day(line: Line) -> str | None:
 
 
 def _splits(rows: list[Line]) -> list[ImportedTransaction]:
-    """The splits of one day, or none of them if any row is left over: then no pair is certain."""
+    """The splits of one day, or none of them if no pair is certain: a row is left over, or two
+    pairs have the same ticker, so that neither has all the shares before the split."""
     if _split_day(rows[0]) is None or len(rows) % 2:
         return []
     pairs = [_split(new, old) for new, old in zip(rows[::2], rows[1::2], strict=True)]
     found = [pair for pair in pairs if pair]
-    return found if len(found) == len(pairs) else []
+    return found if len({pair.symbol for pair in found}) == len(pairs) else []
 
 
 def _same_name(new: str, old: str) -> bool:
