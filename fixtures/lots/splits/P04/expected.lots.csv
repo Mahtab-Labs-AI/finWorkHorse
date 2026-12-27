@@ -1,0 +1,4 @@
+open_txn_id,open_date,qty_open,qty_remaining,cost_total,cost_remaining,basis_status,status
+t1,2025-01-02,0.33333333,0.00000000,10.000000,0.000000,known,closed
+t2,2025-01-03,0.33333333,0.16666666,20.000000,10.000000,known,open
+t3,2025-01-06,0.33333334,0.33333334,30.000000,30.000000,known,open

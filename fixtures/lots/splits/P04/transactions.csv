@@ -1,0 +1,6 @@
+txn_id,trade_date,executed_at,seq,type,security_id,asset_type,underlying_id,qty,amount,accrued_interest,qty_before
+t1,2025-01-02,,1,buy,AAA,stock,,1.00000000,-10.000000,,
+t2,2025-01-03,,1,buy,AAA,stock,,1.00000000,-20.000000,,
+t3,2025-01-06,,1,buy,AAA,stock,,1.00000000,-30.000000,,
+t4,2025-02-03,,1,split,AAA,stock,,-2.00000000,0.000000,,3.00000000
+t5,2025-03-03,,1,sell,AAA,stock,,-0.50000000,45.000000,,

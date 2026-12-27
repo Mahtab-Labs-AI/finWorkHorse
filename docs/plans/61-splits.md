@@ -287,11 +287,13 @@ Each PR has its own issue and branch, starts after the one before it is merged, 
 
 **PR 2: splits in the engine.** Nothing calls it with a split yet
 
-- [ ] P01 to P07 and their golden test, which must fail on all seven.
-- [ ] Failing unit tests: a lot that rounds to zero is flagged, quantities of zero or below or with 9 decimals are refused, and the largest stored quantities keep every digit.
-- [ ] Two failing property tests. After any split, the lots add up to the broker's quantity and cost is unchanged. And a history with a 2:1 split gives the same proceeds, cost and P&L as one whose earlier quantities were doubled from the start.
-- [ ] `allocate_qty`, `Split` and `match_fifo`, until they pass. F01 to F16 don't change.
-- [ ] ADR-0010 sections 5 and 6, and the lot engine paragraph in `analytics-methodology.md`.
+- [x] P01 to P07 and their golden test, which must fail on all seven.
+- [x] Failing unit tests: a lot that rounds to zero is flagged, quantities of zero or below or with 9 decimals are refused, and the largest stored quantities keep every digit.
+- [x] Two failing property tests. After any split, the lots add up to the broker's quantity and cost is unchanged. And a history with a 2:1 split gives the same proceeds, cost and P&L as one whose earlier quantities were doubled from the start.
+- [x] `allocate_qty`, `Split` and `match_fifo`, until they pass. F01 to F16 don't change.
+- [x] ADR-0010 sections 5 and 6, and the lot engine paragraph in `analytics-methodology.md`.
+
+*Changed while building:* the engine uses `scale_qty(qty, after, before)` for one lot instead of `allocate_qty`, because the shares already sold need the same scaling.
 
 **PR 3: use it for stored transactions** (`CALC_VERSION` 2)
 

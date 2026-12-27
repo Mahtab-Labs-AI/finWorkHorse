@@ -94,7 +94,7 @@ It splits into four parts, which always add up to it: the change in unrealized P
 
 Example with fees: a stock goes from 1,000 to 1,010, pays a dividend of 20 and has a fee of 5 linked to it, and the account pays a fee of 25. The stock gains 25 and cash loses 25, so the account gains 0: unrealized 10 + income 20 − costs 30.
 
-**Lot engine.** Sells match open lots by the account's method. Realized P&L per closed lot = proceeds − adjusted cost basis. A short lot holds its opening proceeds, and its cost comes when it is closed; an option that delivers shares on assignment or exercise has no P&L of its own, because its premium moves into the shares ([ADR-0014](adr/0014-short-lots-and-written-options.md)). Holding period > 1 year = long term. Splits rescale qty and per-share cost, total cost unchanged. Wash-sale adjustment is a v2 item.
+**Lot engine.** Sells match open lots by the account's method. Realized P&L per closed lot = proceeds − adjusted cost basis. A short lot holds its opening proceeds, and its cost comes when it is closed; an option that delivers shares on assignment or exercise has no P&L of its own, because its premium moves into the shares ([ADR-0014](adr/0014-short-lots-and-written-options.md)). Holding period > 1 year = long term. A split changes the shares and the cost per share of each open lot; the total cost and the holding period stay the same. If our shares aren't the broker's shares before the split, it is flagged and the security shows no lots ([ADR-0010](adr/0010-decimal-float-boundary.md) section 6). Wash-sale adjustment is a v2 item.
 
 **Risk statistics** (on daily TWR series r, annualised with 252 days; risk-free rate from 3-month T-bill, user-overridable):
 

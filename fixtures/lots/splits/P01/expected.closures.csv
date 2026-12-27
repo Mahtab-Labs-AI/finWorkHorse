@@ -1,0 +1,2 @@
+open_txn_id,close_txn_id,close_date,qty,proceeds,cost,premium_carried,realized_pnl,term
+t1,t3,2026-01-05,50.00000000,400.000000,250.250000,0.000000,149.750000,long

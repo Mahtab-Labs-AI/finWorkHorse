@@ -2,15 +2,16 @@
 
 import random
 from collections import defaultdict
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
-from hypothesis import example, given
+from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
-from analytics.lots import LotFlag, Trade, match_fifo
+from analytics.lots import LotBook, LotFlag, Split, Trade, match_fifo
 from analytics.money import Money, Qty, quantize_money
 
 ZERO = Decimal(0)
@@ -27,6 +28,12 @@ def trade(number: int, kind: str, size: str, amount: str, **other: Any) -> Trade
         "net_amount": Money(Decimal(amount)),
     }
     return Trade(**(values | other))
+
+
+def split(number: int, before: str, after: str, **other: Any) -> Split:
+    values: dict[str, Any] = {"security_id": "TEST", "trade_date": date(2025, 1, 2), "seq": number}
+    sizes = Qty(Decimal(before)), Qty(Decimal(after))
+    return Split(f"t{number}", qty_before=sizes[0], qty_after=sizes[1], **(values | other))
 
 
 def test_a_sell_with_no_lot_is_only_flagged() -> None:
@@ -111,6 +118,78 @@ def test_trades_that_cannot_be_told_apart_are_refused(same: dict[str, Any]) -> N
         match_fifo([trade(1, "buy", "1", "1"), trade(2, "buy", "1", "1", **same)])
 
 
+@pytest.mark.parametrize(
+    ("sizes", "after"),
+    [
+        (["1", "0.00000001"], "0.1"),  # The last lot gets the remainder, which is nothing
+        (["0.00000001", "1"], "0.1"),
+        (["0.00000001"] * 5, "0.00000003"),  # Four round up, so the last would get -0.00000001
+    ],
+)
+def test_a_split_that_leaves_a_lot_without_shares_is_flagged(sizes: list[str], after: str) -> None:
+    buys = [trade(n, "buy", size, "1") for n, size in enumerate(sizes, 1)]
+    whole = str(sum(map(Decimal, sizes)))
+    book = match_fifo([*buys, split(9, whole, after, trade_date=date(2025, 1, 3))])
+
+    assert book == LotBook([], [], [LotFlag("t9", None, None, "needs_review")])
+
+
+@pytest.mark.parametrize("before", ["1.00000001", "0.99999999"])  # A purchase or a sale is missing
+def test_a_difference_in_the_last_decimal_is_flagged(before: str) -> None:
+    later = {"trade_date": date(2025, 1, 3)}
+    book = match_fifo([trade(1, "buy", "1", "1"), split(2, before, "2", **later)])
+
+    assert book == LotBook([], [], [LotFlag("t2", None, None, "needs_review")])
+
+
+def test_only_the_first_split_that_does_not_fit_is_flagged() -> None:
+    """The oversell before it and the split after it have no flag: nothing is known by then."""
+    days = [{"trade_date": date(2025, 1, day)} for day in (3, 4)]
+    splits = [split(2, "5", "10", **days[0]), split(3, "10", "20", **days[1])]
+
+    assert [flag.txn_id for flag in match_fifo([trade(1, "sell", "5", "5"), *splits]).flags] == [
+        "t2"
+    ]
+
+
+def test_the_cost_cap_also_works_after_splits() -> None:
+    """The 0.00000004 sold rounds to nothing in the first split, so the lot looks unsold. 0.99999999
+    of its cost is 999.99999, but only 999.99996 is left."""
+    days = [{"trade_date": date(2025, 1, day)} for day in (3, 4, 5)]
+    book = match_fifo(
+        [
+            trade(1, "buy", "1.00000004", "1000"),
+            trade(2, "sell", "0.00000004", "1"),
+            split(3, "1", "0.1", **days[0]),
+            split(4, "0.1", "1", **days[1]),
+            trade(5, "sell", "0.99999999", "1000", **days[2]),
+        ]
+    )
+
+    costs = [Decimal("0.000040"), Decimal("999.999960")]
+    assert [closure.cost for closure in book.closures] == costs
+    assert book.lots[0].qty_remaining == Decimal("0.00000001")
+    assert book.lots[0].cost_remaining == 0
+
+
+def test_a_split_of_the_largest_quantities_keeps_every_digit() -> None:
+    sizes = ["333333333333.33333333", "666666666666.66666666"]
+    buys = [trade(n, "buy", size, "1") for n, size in enumerate(sizes, 1)]
+    after = "99999999999.99999999"
+    whole = "999999999999.99999999"
+    book = match_fifo([*buys, split(3, whole, after, trade_date=date(2025, 1, 3))])
+
+    shares = [Decimal("33333333333.33333333"), Decimal("66666666666.66666666")]
+    assert [lot.qty_remaining for lot in book.lots] == shares
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "NaN", "Infinity", "0.000000001"])
+def test_a_split_with_a_bad_quantity_is_refused(bad: str) -> None:
+    for sizes in ((bad, "1"), ("1", bad)):
+        with pytest.raises(ValueError):
+            split(1, *sizes)
+
+
 # In the smallest stored units: small numbers make rounding, full closes and oversells common.
 SIZES = st.integers(1, 30) | st.integers(1, 10**12)
 AMOUNTS = st.integers(0, 30) | st.integers(0, 10**12)
@@ -184,6 +263,7 @@ def test_quantity_and_cost_are_conserved(trades: list[Trade], shuffle: random.Ra
         booked = sum((c.proceeds for c in of_sell[sell.txn_id]), ZERO)
         assert booked == quantize_money(sell.net_amount * matched / sell.qty)
         if flag := flags.get(sell.txn_id):
+            assert flag.qty_unmatched is not None and flag.proceeds_unmatched is not None
             assert flag.qty_unmatched > 0
             matched, booked = matched + flag.qty_unmatched, booked + flag.proceeds_unmatched
         assert (matched, booked) == (sell.qty, sell.net_amount)
@@ -203,5 +283,69 @@ def test_a_sell_over_many_lots_never_gives_one_negative_proceeds(
     book = match_fifo([*buys, sell])
 
     assert all(closure.proceeds >= 0 for closure in book.closures)
-    flagged = sum((flag.proceeds_unmatched for flag in book.flags), ZERO)
+    flagged = sum((flag.proceeds_unmatched or ZERO for flag in book.flags), ZERO)
     assert sum((c.proceeds for c in book.closures), flagged) == sell.net_amount
+
+
+@st.composite
+def split_histories(draw: st.DrawFn) -> tuple[list[Trade | Split], int]:
+    """Trades and splits that fit, and the shares held at the end, in the smallest stored units."""
+    events, held = list[Trade | Split](), 0
+    for seq, kind in enumerate(draw(st.lists(st.sampled_from(["buy", "sell", "split"]))), 1):
+        size, day = draw(SIZES), date(2024, 1, 1) + timedelta(days=30 * seq)
+        qty = str(Decimal(size).scaleb(-8))
+        if kind == "split" and held:
+            events.append(split(seq, str(Decimal(held).scaleb(-8)), qty, trade_date=day))
+            held = size
+        elif kind != "split":
+            amount = str(Decimal(draw(AMOUNTS)).scaleb(-6))
+            events.append(trade(seq, kind, qty, amount, trade_date=day))
+            held = held + size if kind == "buy" else max(held - size, 0)
+    return events, held
+
+
+@given(split_histories())
+def test_a_split_changes_quantities_and_nothing_else(
+    history: tuple[list[Trade | Split], int],
+) -> None:
+    events, held = history
+    book = match_fifo(events)
+    if any(flag.flag == "needs_review" for flag in book.flags):  # A lot had no shares left
+        assert (book.lots, book.closures, len(book.flags)) == ([], [], 1)
+        return
+    assert sum((lot.qty_remaining for lot in book.lots), ZERO) == Decimal(held).scaleb(-8)
+    buys = {event.txn_id: event for event in events if getattr(event, "side", "") == "buy"}
+    assert {lot.open_txn_id for lot in book.lots} == set(buys)
+    for lot in book.lots:
+        bought = buys[lot.open_txn_id]
+        assert isinstance(bought, Trade)
+        assert (lot.open_date, lot.cost_total) == (bought.trade_date, bought.net_amount)
+        costs = [c.cost for c in book.closures if c.open_txn_id == lot.open_txn_id]
+        assert all(cost >= 0 for cost in [*costs, lot.cost_remaining])
+        assert sum(costs, lot.cost_remaining) == lot.cost_total
+        assert 0 <= lot.qty_remaining <= lot.qty_open
+        assert lot.qty_remaining or not lot.cost_remaining
+
+
+@given(histories(), st.integers(0, 25))
+def test_a_split_gives_what_twice_the_shares_would_have_given(trades: list[Trade], at: int) -> None:
+    trades = [replace(each, security_id="TEST", seq=2 * each.seq) for each in trades]
+    before, after = trades[:at], trades[at:]
+    then = match_fifo(before).lots
+    held = sum((lot.qty_remaining for lot in then), ZERO)
+    assume(held and (not after or before[-1].trade_date < after[0].trade_date))
+    day = {"trade_date": before[-1].trade_date + timedelta(days=1), "seq": 1}
+    book = match_fifo([*before, split(99, str(held), str(2 * held), **day), *after])
+    expected = match_fifo([*(replace(x, qty=Qty(2 * x.qty)) for x in before), *after])
+
+    # What was closed or flagged before the split keeps its old quantity
+    early = {each.txn_id for each in before}
+    gone = {lot.open_txn_id for lot in then if not lot.qty_remaining}
+
+    def doubled(item: Any, field: str, was_before: bool) -> Any:
+        return replace(item, **{field: getattr(item, field) * 2}) if was_before else item
+
+    lots = [doubled(x, "qty_open", x.open_txn_id in gone) for x in book.lots]
+    closures = [doubled(x, "qty", x.close_txn_id in early) for x in book.closures]
+    flags = [doubled(x, "qty_unmatched", x.txn_id in early) for x in book.flags]
+    assert LotBook(lots, closures, flags) == expected
