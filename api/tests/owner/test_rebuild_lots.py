@@ -64,7 +64,8 @@ def lots_deleted(conn: Connection) -> int:
 @pytest.fixture
 def broken(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
     """Make the next rebuild fail in the database, after it has deleted the old rows."""
-    return lambda: monkeypatch.setattr(rebuild, "CALC_VERSION", 0)
+    refused = rebuild.SAVE_LOT.replace(":calc_version)", "0)")
+    return lambda: monkeypatch.setattr(rebuild, "SAVE_LOT", refused)
 
 
 @pytest.mark.parametrize("case", fifo.CASES)

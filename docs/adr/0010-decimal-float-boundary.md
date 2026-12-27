@@ -96,7 +96,7 @@ Lots, closures and valuations are derived data and are rebuilt when the rules ch
 
 - `lots`, `lot_closures`, `lot_flags`, `valuation_daily` and any persisted ratio carry `calc_version`. The code constant `CALC_VERSION` is bumped by any change to rounding, allocation, ordering or lot rules, and by any golden-file change that changes semantics.
 - A version bump enqueues one rebuild job per account (ARQ job id per account, so jobs coalesce). The job is idempotent: it writes new rows and swaps them in one transaction. A lot that still exists is updated in place, because other tables point at it (*changed in #185*).
-- Realized P&L differences per closure between versions are written to `audit_log`, and the user sees a "recalculated" flag with the date.
+- Realized P&L differences per closure between versions are written to `audit_log`, and the user sees a "recalculated" flag with the date. Any difference in the stored value counts. It is logged before an import or undo changes the transactions, and older code never replaces rows of a newer version (*added in #202*, [data-model.md](../data-model.md#audit-log)).
 - Re-imports and back-dated edits mark the account dirty from the earliest affected trade date; the rebuild runs from that date forward. While dirty, the UI shows "recomputing". A failed rebuild marks the values stale, never leaves them looking current.
 
 ### 9. Performance
