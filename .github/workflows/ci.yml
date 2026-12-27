@@ -90,18 +90,24 @@ jobs:
           echo "$status"
           test "$status" = 401
       # Static index.html has only an empty <div id="root">, so this passes only if React renders.
-      - name: Web page renders in a browser
+      # .env.example names no sign-in provider, so nobody can be signed in here.
+      - name: Signed out, the web page shows the sign-in page
         run: |
+          cat >"$RUNNER_TEMP/page-shows" <<'SCRIPT'
           dom="$(google-chrome --headless=new --no-sandbox --disable-gpu --virtual-time-budget=15000 \
             --dump-dom http://127.0.0.1:5173/)"
-          if ! grep -q '<h1[^>]*>finWorkHorse</h1>' <<<"$dom" || ! grep -q 'Nothing to show yet' <<<"$dom"; then
-            echo "::error::The web placeholder did not render. Page DOM:"
+          if ! grep -q '<h1[^>]*>finWorkHorse</h1>' <<<"$dom" || ! grep -qF "$1" <<<"$dom"; then
+            echo "::error::The web page doesn't show: $1. Page DOM:"
             echo "$dom" | head -c 4000
             exit 1
           fi
+          SCRIPT
+          bash "$RUNNER_TEMP/page-shows" "Sign-in isn't set up"
       - run: make mock
       - name: Mock server answers through the web port
         run: curl -fsS http://127.0.0.1:5173/api/v1/lots | jq -e '.data_sources == ["demo"] and (.items | length > 0)'
+      - name: The demo opens the app
+        run: bash "$RUNNER_TEMP/page-shows" "Nothing to show yet"
       - if: failure()
         run: docker compose logs --no-color
       - if: always()
