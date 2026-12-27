@@ -303,6 +303,8 @@ Each PR has its own issue and branch, starts after the one before it is merged, 
 - [x] `stored.py`, `rebuild.py`, `version.py`. The Schwab check passes `None`, and H08 must not change.
 - [x] `data-model.md`: `qty_open` after a split, and `needs_review`. Notes on #50, #55, #58, #62 and #194.
 
+*Added while building:* a split row with an amount is flagged `needs_review`, because the engine would lose the money. Schwab's splits never have one.
+
 **PR 4: compare splits in the Schwab check**
 
 - [ ] H15 and the new H08, failing first, then `ours.py` and `docs/schwab-check.md`.

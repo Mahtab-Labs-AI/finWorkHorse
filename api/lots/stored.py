@@ -118,7 +118,7 @@ def _unusable(row: StoredTransaction) -> list[FlagRow]:
             return []
         return [FlagRow(row.txn_id, row.security_id, "unsupported_asset", row.type)]
     if row.type == "split" and row.asset_type in SHARES:
-        if row.qty is None or row.qty_before is None:
+        if row.qty is None or row.qty_before is None or row.amount:  # Money has no place in a split
             return [FlagRow(row.txn_id, row.security_id, "needs_review", row.type)]
         if row.qty_before > 0:  # Below zero is a short position, which has no lots until #62
             return []

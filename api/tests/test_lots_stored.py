@@ -109,11 +109,19 @@ def sale(qty: int, **other: Any) -> StoredTransaction:
     [
         (split(before=None), "needs_review"),
         (split(change=None), "needs_review"),
+        (split(amount=Decimal(5)), "needs_review"),  # Its money would be in no lot or closure
         (split(before=-10, change=-10), "unsupported_type"),  # A short position
         (split(asset_type="option"), "unsupported_type"),
         (split(before=None, asset_type="option"), "unsupported_type"),
     ],
-    ids=["no quantity before", "no quantity", "short", "option", "option, no quantity before"],
+    ids=[
+        "no quantity before",
+        "no quantity",
+        "money",
+        "short",
+        "option",
+        "option, no quantity before",
+    ],
 )
 def test_a_split_that_cannot_be_used_withholds_its_security(
     unusable: StoredTransaction, reason: str
