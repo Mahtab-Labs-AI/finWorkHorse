@@ -1,7 +1,7 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { ErrorState, LoadingState } from "../components/states";
+import { EmptyState, ErrorState, LoadingState } from "../components/states";
 import { Standalone } from "../layout/Standalone";
 import { checkSession, signOut } from "./api";
 import { LeavingPage } from "./LeavingPage";
@@ -10,6 +10,7 @@ import { signInFailure } from "./signInFailure";
 import { SignInPage } from "./SignInPage";
 import { SignOutContext } from "./signOutContext";
 import { useLoad } from "./useLoad";
+import { type Ending, useSessionEnd } from "./useSessionEnd";
 import { takeWantedPage } from "./wantedPage";
 
 async function chooseScreen() {
@@ -25,10 +26,15 @@ async function chooseScreen() {
   return status;
 }
 
+/** Without an address, and so without the click event that a button passes. */
+const restart = () => {
+  reload();
+};
+
 /** Shows the app only once the API says that someone is signed in, so no page loads before that. */
 export function SessionGate({ children }: { children: ReactNode }) {
   const [screen, retry] = useLoad(chooseScreen);
-  const [leaving, setLeaving] = useState<"asked" | "failed" | "restarting">();
+  const [leaving, setLeaving] = useState<"asked" | "failed" | Ending>();
   const asking = useRef(false);
 
   const leave = async () => {
@@ -41,6 +47,15 @@ export function SessionGate({ children }: { children: ReactNode }) {
     else setLeaving("failed");
   };
 
+  const end = useCallback((ending: Ending) => {
+    // At once, before the browser paints the old figures.
+    flushSync(() => {
+      setLeaving(ending);
+    });
+    if (ending === "ended") reload();
+  }, []);
+  useSessionEnd(screen === "signed-in" && !leaving, end);
+
   // The pressed button is gone, so keep keyboard and screen-reader users on the page.
   useEffect(() => {
     if (leaving) document.getElementById("page")?.focus();
@@ -49,18 +64,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
   // Back can show a page that the browser kept in memory, from before a sign-out.
   useEffect(() => {
     const onShow = (event: PageTransitionEvent) => {
-      if (!event.persisted) return;
-      // At once, before the browser paints the old figures.
-      flushSync(() => {
-        setLeaving("restarting");
-      });
-      reload();
+      if (event.persisted) end("ended");
     };
     window.addEventListener("pageshow", onShow);
     return () => {
       window.removeEventListener("pageshow", onShow);
     };
-  }, []);
+  }, [end]);
 
   if (leaving === "asked" || leaving === "failed") {
     return <LeavingPage failed={leaving === "failed"} onRetry={() => void leave()} />;
@@ -72,10 +82,29 @@ export function SessionGate({ children }: { children: ReactNode }) {
       return <SignInPage />;
     case "still-signed-in":
       return <SignInPage stillSignedIn />;
+    case "paused":
+      return (
+        <Standalone title="Welcome back">
+          <EmptyState
+            title="Your portfolio is hidden, because your session may have ended"
+            action={
+              <button
+                type="button"
+                onClick={restart}
+                className="cursor-pointer rounded bg-accent px-3 py-1.5 text-label text-accent-ink"
+              >
+                Continue
+              </button>
+            }
+          >
+            Continue opens it again, or asks you to sign in.
+          </EmptyState>
+        </Standalone>
+      );
     case "unreachable":
       return (
         <Standalone title="Something went wrong">
-          <ErrorState title="finWorkHorse can't be reached" onRetry={retry}>
+          <ErrorState title="finWorkHorse can't be reached" onRetry={leaving ? restart : retry}>
             Check your connection, or wait a minute, then try again.
           </ErrorState>
         </Standalone>

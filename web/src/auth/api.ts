@@ -1,4 +1,5 @@
-import { api, setCsrfToken } from "../api/client";
+import { api, isCsrfToken, setCsrfToken } from "../api/client";
+import { now, startClock } from "./sessionClock";
 
 export type SessionStatus = "signed-in" | "signed-out" | "unreachable";
 
@@ -8,17 +9,36 @@ const TIMEOUT_MS = 10_000;
 const inTime = <T,>(answer: Promise<T>) =>
   Promise.race([answer, new Promise<never>((_, reject) => setTimeout(reject, TIMEOUT_MS))]);
 
-/** Asks who this browser is signed in as, and keeps its CSRF token. An outage is never "signed out". */
-export async function checkSession(): Promise<SessionStatus> {
+/** An outage is never "signed out". Asking starts the session's hour again in the API. */
+async function askSession() {
+  const sent = now();
   try {
     const { data, response } = await inTime(api.GET("/api/v1/auth/session"));
     if (response.status === 401) return "signed-out";
     if (typeof data?.csrf_token !== "string") return "unreachable";
-    setCsrfToken(data.csrf_token);
-    return "signed-in";
+    if (!Number.isFinite(data.idle_seconds) || !Number.isFinite(data.seconds_left)) return "unreachable";
+    return { ...data, sent };
   } catch {
     return "unreachable"; // No connection, no answer, or a web page in place of JSON.
   }
+}
+
+/** Asks who this browser is signed in as, and keeps its CSRF token and its time limits. */
+export async function checkSession(): Promise<SessionStatus> {
+  const found = await askSession();
+  if (typeof found === "string") return found;
+  setCsrfToken(found.csrf_token);
+  startClock(found.sent, found.idle_seconds, found.seconds_left);
+  return "signed-in";
+}
+
+/** Whether the session that this page started with is still there. Tabs share the cookie, not the page. */
+export async function compareSession(): Promise<"same" | "ended" | "unreachable"> {
+  const found = await askSession();
+  if (found === "unreachable") return found;
+  if (found === "signed-out" || !isCsrfToken(found.csrf_token)) return "ended";
+  startClock(found.sent, found.idle_seconds, found.seconds_left);
+  return "same";
 }
 
 /** Ends the session. False when the API didn't confirm it: the person may still be signed in. */
