@@ -4,16 +4,25 @@ The only place that converts signs (ADR-0014 section 1). A stored buy has a nega
 stored sale a negative quantity; the engine takes a side and positive quantities. The lots are all
 long until #62 and #190, and a long lot has the same signs in both.
 
-Golden files: fixtures/lots/stored/ and fixtures/lots/splits/.
+Golden files: fixtures/lots/stored/, fixtures/lots/splits/ and fixtures/lots/renames/.
 """
 
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from analytics.lots import Lot, Split, Term, Trade, match_fifo
+from analytics.lots import (
+    Lot,
+    Split,
+    Term,
+    TickerChange,
+    Trade,
+    current_name,
+    fits,
+    match_fifo,
+)
 from analytics.money import Money, Qty, quantize_money
 from api.schemas.activity import TransactionType
 
@@ -60,7 +69,13 @@ class FlagRow:
 
     txn_id: str
     security_id: str | None
-    reason: Literal["insufficient_lots", "unsupported_type", "unsupported_asset", "needs_review"]
+    reason: Literal[
+        "insufficient_lots",
+        "unsupported_type",
+        "unsupported_asset",
+        "needs_review",
+        "ticker_change",
+    ]
     row_type: TransactionType
     qty_unmatched: Qty | None = None
     proceeds_unmatched: Money | None = None
@@ -73,17 +88,23 @@ class LotRows:
     flags: list[FlagRow]
 
 
-def build_lots(transactions: Iterable[StoredTransaction]) -> LotRows:
+def build_lots(
+    transactions: Iterable[StoredTransaction], changes: Sequence[TickerChange] = ()
+) -> LotRows:
     """Build the lots of one account from all its transactions, in any order.
 
     A security with a row that can't be used gets flags only: its lots could look right and be
     wrong. A flag without a security warns about the account and withholds nothing.
+
+    `changes` are the ticker changes that the user confirmed, in any order. The lots, closures and
+    flags of a changed security are under its last ticker.
     """
     transactions = list(transactions)
     if len({(row.trade_date, row.seq) for row in transactions}) < len(transactions):
         raise ValueError("two transactions of the account have the same date and seq")
-    rows = {row.txn_id: row for row in transactions}
+    rows = {row.txn_id: _renamed(row, changes) for row in transactions}
     flags = [flag for row in rows.values() for flag in _unusable(row)]
+    flags += _too_early(transactions, changes)
     withheld = {flag.security_id for flag in flags}
     trades = _in_order(row for row in rows.values() if row.type in ("buy", "sell"))
     # The engine puts splits first on their date. They have no say in the order of the trades.
@@ -111,6 +132,34 @@ def build_lots(transactions: Iterable[StoredTransaction]) -> LotRows:
     return LotRows(book.lots, closures, flags)
 
 
+def _renamed(row: StoredTransaction, changes: Sequence[TickerChange]) -> StoredTransaction:
+    def name(security_id: str | None) -> str | None:
+        return security_id and current_name(changes, security_id, row.trade_date)
+
+    return replace(row, security_id=name(row.security_id), underlying_id=name(row.underlying_id))
+
+
+def _too_early(
+    transactions: Iterable[StoredTransaction], changes: Sequence[TickerChange]
+) -> Iterable[FlagRow]:
+    """Flag the rows under a ticker that later became the new name of other shares."""
+    for side in ("old_security_id", "new_security_id"):
+        if len({(getattr(each, side), each.first_day) for each in changes}) < len(changes):
+            raise ValueError("two ticker changes name the same security on the same day")
+    for row in transactions:
+        if row.security_id is None or _is_cash(row):
+            continue
+        if not fits(changes, row.security_id, row.trade_date):
+            name = current_name(changes, row.security_id, row.trade_date)
+            yield FlagRow(row.txn_id, name, "ticker_change", row.type)
+
+
+def _is_cash(row: StoredTransaction) -> bool:
+    """Whether the row moves no shares and changes no cost."""
+    kind = row.type in CASH or (row.type in TRANSFERS and row.security_id is None)
+    return kind and not row.qty
+
+
 def _unusable(row: StoredTransaction) -> list[FlagRow]:
     """The flags of a row that the engine can't take and that could change a position."""
     if row.type in ("buy", "sell"):
@@ -122,8 +171,7 @@ def _unusable(row: StoredTransaction) -> list[FlagRow]:
             return [FlagRow(row.txn_id, row.security_id, "needs_review", row.type)]
         if row.qty_before > 0:  # Below zero is a short position, which has no lots until #62
             return []
-    moves_no_shares = row.type in CASH or (row.type in TRANSFERS and row.security_id is None)
-    if moves_no_shares and not row.qty:
+    if _is_cash(row):
         return []
     securities = [row.security_id]
     if row.type in DELIVERIES and row.underlying_id:

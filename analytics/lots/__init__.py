@@ -12,6 +12,7 @@ from analytics.lots.fifo import (
     Trade,
     match_fifo,
 )
+from analytics.lots.names import TickerChange, current_name, fits
 from analytics.lots.version import CALC_VERSION
 
 __all__ = [
@@ -25,7 +26,10 @@ __all__ = [
     "Side",
     "Split",
     "Term",
+    "TickerChange",
     "Trade",
+    "current_name",
+    "fits",
     "match_fifo",
     "pnl_changes",
 ]
