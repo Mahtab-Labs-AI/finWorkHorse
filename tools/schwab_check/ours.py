@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from itertools import pairwise
 
+from analytics.lots import TickerChange, current_name
 from api.importers.reader import ImportFileError, NeedsReviewError
 from api.importers.rows import ImportedTransaction, ParsedFile, ReviewRow
 from api.importers.schwab import COLUMNS, JOURNAL, TRADES, _ticker
@@ -30,6 +31,7 @@ REASONS = {
     "unknown_action": "unknown action",
 }
 UNFIT = "split of a different number of shares: older history is probably missing"
+MISFIT = "ticker change that doesn't fit: check its first day"
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +59,8 @@ class LeftOut:
 
 @dataclass(frozen=True, slots=True)
 class OurSide:
-    transactions: dict[str, Filed[ImportedTransaction]]  # By the txn_id that the lots use
+    # By the txn_id that the lots use, and each with the ticker that it counts as today
+    transactions: dict[str, Filed[ImportedTransaction]]
     lots: LotRows  # Without the securities that are left out
     left_out: list[LeftOut]
     unplaced: list[Filed[ReviewRow]]  # They may move shares of a ticker that they don't show
@@ -93,31 +96,43 @@ def _numbered(
         yield replace(row, item=replace(row.item, seq=count[row.item.trade_date]))
 
 
-def build_ours(history: History, average_cost: bytes = b"") -> OurSide:
+def build_ours(history: History, average_cost: bytes = b"", ticker_changes: bytes = b"") -> OurSide:
     rows = {str(number): row for number, row in enumerate(history.transactions, 1)}
+    changes = _ticker_changes(ticker_changes)
     left_out = [LeftOut(symbol, "average cost", None) for symbol in _average_cost(average_cost)]
     unplaced = []
     symbols = {row.item.symbol for row in history.transactions if row.item.symbol}
     symbols |= {name for row in history.review if (name := _name(row.item))}
+    for change in changes:  # Perhaps no other row names one of them
+        symbols |= {change.old_security_id, change.new_security_id}
     for row in history.review:
         left_out += _left_out(row, symbols)
         if _is_unplaced(row.item):
             unplaced.append(row)
+    # The lots don't see these rows, so they can't tell which side of a change is affected
+    left_out = [
+        replace(each, symbol=name) for each in left_out for name in _linked(each.symbol, changes)
+    ]
     stored = [_stored(txn_id, row.item) for txn_id, row in rows.items()]
     names = {each.symbol for each in left_out}
-    for flag in build_lots(stored).flags:
+    for flag in build_lots(stored, changes).flags:
         if flag.reason != "insufficient_lots" and flag.security_id:
             unfit = flag.reason == "needs_review"  # Only a split: Schwab's always has its shares
             if unfit and flag.security_id in names:
                 continue  # The shares may be in the row that already leaves it out
             cause = rows[flag.txn_id]
             reason = UNFIT if unfit else flag.row_type.replace("_", " ")
+            if flag.reason == "ticker_change":
+                reason = MISFIT
             label = cause.item.broker_label
             left_out.append(
                 LeftOut(flag.security_id, reason, label, cause.file, cause.item.lines[0])
             )
     names = {each.symbol for each in left_out}
-    lots = build_lots(each for each in stored if each.security_id not in names)
+    rows = {txn_id: replace(row, item=_renamed(row.item, changes)) for txn_id, row in rows.items()}
+    lots = build_lots(
+        _stored(txn_id, row.item) for txn_id, row in rows.items() if row.item.symbol not in names
+    )
     first: dict[tuple[str, str, str | None], LeftOut] = {}
     for each in left_out:
         first.setdefault((each.symbol, each.reason, each.action), each)
@@ -141,6 +156,36 @@ def _average_cost(data: bytes) -> list[str]:
     if len(found) < len(names):
         raise ImportFileError(UNUSABLE)
     return found
+
+
+def _ticker_changes(data: bytes) -> list[TickerChange]:
+    """The changes that the user confirmed: old ticker, new ticker and first day on each line."""
+    changes = []
+    try:
+        for line in data.decode("utf-8-sig").splitlines():
+            if line.strip():
+                *names, day = line.split()
+                old, new = (_ticker(each.replace(".", "/")) for each in names)
+                if not re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
+                    raise ValueError
+                changes.append(TickerChange(old, new, date.fromisoformat(day)))
+        build_lots([], changes)  # Refuses changes that contradict each other
+    except (ValueError, NeedsReviewError):
+        raise ImportFileError(UNUSABLE) from None
+    return changes
+
+
+def _linked(symbol: str, changes: Sequence[TickerChange]) -> list[str]:
+    """The ticker and all that a chain of changes joins to it."""
+    pairs = [{each.old_security_id, each.new_security_id} for each in changes]
+    found = {symbol}
+    while more := {name for pair in pairs if pair & found for name in pair - found}:
+        found |= more
+    return sorted(found)
+
+
+def _renamed(item: ImportedTransaction, changes: Sequence[TickerChange]) -> ImportedTransaction:
+    return replace(item, symbol=item.symbol and current_name(changes, item.symbol, item.trade_date))
 
 
 def _is_unplaced(row: ReviewRow) -> bool:

@@ -1,4 +1,4 @@
-"""Our holdings compared with Schwab's, H01-H15 (#207, #61).
+"""Our holdings compared with Schwab's, H01-H19 (#207, #61, #264).
 
 Conventions: fixtures/lots/schwab/README.md.
 """
@@ -18,7 +18,7 @@ from tools.schwab_check.folder import read_folder
 from tools.schwab_check.ours import build_ours, join_files
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "lots" / "schwab"
-CASES = [f"H{n:02d}" for n in range(1, 16)]
+CASES = [f"H{n:02d}" for n in range(1, 20)]
 
 
 @pytest.fixture(params=CASES)
@@ -54,7 +54,7 @@ def test_every_line_gets_its_count_and_kind(case: tuple[Path, list[dict[str, str
     folder, rows = case
     exports = read_folder(str(folder))
     history = join_files([read_transactions(data) for data in exports.transactions])
-    side = build_ours(history, exports.average_cost)
+    side = build_ours(history, exports.average_cost, exports.ticker_changes)
     found = compare_holdings(side, read_positions(exports.positions))
     assert sorted(found, key=lambda each: each.symbol) == list(map(as_expected, rows))
 
@@ -71,4 +71,6 @@ def test_the_counts_are_the_expected_ones(
         ours[row["count"]] += int(row["our_lines"])
     for name in ("matched", "explained", "not compared", "unexplained"):
         assert f"{name.capitalize():<14}{schwab[name]:>8}{ours[name]:>9}\n" in out
-    assert code == (1 if schwab["unexplained"] or ours["unexplained"] else 0)
+    unexplained = schwab["unexplained"] or ours["unexplained"]
+    nothing = {*schwab, *ours} == {"not compared"}
+    assert code == (4 if nothing else 1 if unexplained else 0)

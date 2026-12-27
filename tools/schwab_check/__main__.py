@@ -134,7 +134,7 @@ def compare(name: str, *, details: bool) -> int:
         realized = _named("realized.csv", partial(read_realized, exports.realized))
     positions = _named("positions.csv", partial(read_positions, exports.positions))
     history = _check_together(transactions, realized, positions)
-    side = build_ours(history, exports.average_cost)
+    side = build_ours(history, exports.average_cost, exports.ticker_changes)
     found = compare_holdings(side, positions)
     rows = sum(len(read_table(data)[1]) for data in exports.transactions)
     read = sum(len(row.item.lines) for row in history.transactions) + len(history.review)

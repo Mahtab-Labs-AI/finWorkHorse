@@ -1,0 +1,5 @@
+symbol,schwab_lines,our_lines,count,kind,our_quantity,schwab_quantity,our_cost,schwab_cost,facts
+ELMX,,1,not compared,left out: reinvested dividend,,,,,
+FIRX,,1,not compared,left out: corporate action,,,,,
+OAKX,4,1,not compared,left out: reinvested dividend,,11,,110.00,
+YEWX,5,1,not compared,left out: corporate action,,10,,100.00,

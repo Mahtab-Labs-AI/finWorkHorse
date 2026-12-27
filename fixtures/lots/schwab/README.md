@@ -28,3 +28,7 @@ Each case has the files that a private folder would hold, in Schwab's layout, an
 | H13 | H01 with a positions file without its title line |
 | H14 | A spin-off names only the new company. The parent stays in with its old cost, so it is unexplained |
 | H15 | Splits. `ELMX`: 15 shares for 160.00 become 30, and the 4 sold cost 100 x 4 / 20 = 20.00, so 26 are left for 140.00. `GUMX`: Schwab split 20 shares and we have 10, so older history is probably missing. `FIRX`: cash in lieu without a quantity can't be booked, so it waits in review |
+| H16 | Confirmed ticker changes. `OAKX`: 10 bought as `ELMX` for 100.00 and 5 for 60.00. The 4 sold cost 40.00, so 11 are left for 120.00. `YEWX`: 30 `FIRX` for 300.00 become 3 on the first day of the new ticker |
+| H17 | H16's changes, but a row in review names each old ticker. The lots may lack shares, so both tickers of each change are left out |
+| H18 | The first day is after the first purchase of `OAKX`. The figures would be equal, but the change doesn't fit |
+| H19 | No row names `OAKX` yet, the usual case for someone who only held the shares |

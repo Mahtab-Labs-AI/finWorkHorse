@@ -2,7 +2,7 @@
 
 **Goal:** after a ticker change, the shares keep their lots, purchase dates and cost under the new ticker, once the user has confirmed the change. The app never links two tickers by itself.
 
-**Status:** approved by the maintainer on 2026-12-27, with all six suggested answers and the changes below, which are worked into the text. One point is open, for PR 5: see rule 5. Written against `main` at 6bc7e8e. Every company, date and number is made up.
+**Status:** approved by the maintainer on 2026-12-27, with all six suggested answers and the changes below, which are worked into the text. One point is open, for PR 3: where the user's word about single rows is stored (section 2). Written against `main` at 6bc7e8e. Every company, date and number is made up.
 
 **Changes with the approval:**
 
@@ -25,7 +25,7 @@
 - **A migration is needed,** which the issue doesn't mention (question 2).
 - **Schwab's reorganization rows stay in review.** They follow spin-offs, and both are done in v1 (#268, question 3).
 - **Price history and the final value of a delisted stock can't be built yet.** There are no prices before #64 and no valuation before #69 (question 4).
-- **Six PRs, about 1,661 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
+- **Six PRs, about 1,895 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
 
 ## What we have today
 
@@ -70,13 +70,11 @@ A change has three parts: old security, new security, and the **first day under 
    - The shares at that time are followed day by day under the ticker they had then. An oversold ticker has none, not fewer than none, and a ticker without lots still counts its known shares.
    - Usually the day is too early, and a later one fits: T09.
    - If older rows of the other company are missing, BBB is withheld without need, until they are imported. That is too careful, but not wrong.
-   - **Open, to decide before PR 5: the rule is too careful in some cases that no import can clear.** PR 5 refuses a change that causes a new flag, so such a user could never confirm a correct change. BBB is withheld without need if
-     1. the first shares of the other company arrive by a transfer, a reinvested dividend or an assigned put;
-     2. a return of capital is paid after all shares of the other company were sold;
-     3. a short position in the other company is split;
-     4. the account never held AAA before the first day, but another account did.
+   - **Decided on 2026-12-27** ([comment](https://github.com/Mahtab-Labs-AI/finWorkHorse/issues/58#issuecomment-8125436188)), because the rule was too careful in cases that no import can clear, and PR 5 refuses a change that causes a new flag:
+     1. **A row that only brings shares in counts as a purchase:** a transfer in, a reinvested dividend, an assigned put or an exercised call. It stays with AAA, doesn't withhold BBB, and confirming returns it as left behind. T14 and T15.
+     2. **For three other cases the user decides:** a return of capital after all shares of the other company were sold, a split of a short position, and an account that never held AAA before the first day. PR 5 shows the rows, and the user may confirm that they are about another company. Without that, BBB stays withheld. T16.
 
-     **Suggested:** a row that only brings shares in counts as a purchase: it stays with AAA, and confirming returns it as left behind. For the others, PR 5 shows the rows, and the user may confirm that they are about another company.
+     PR 4 changes `build_lots` for both, before `CALC_VERSION` becomes 3. Until then the first version applies, and it is only too careful.
    - **Known limit:** a sale of more shares than AAA has flags only AAA, as in T07. That includes the sale of an assigned call, and a transfer out after a sale on the same day.
 
 **How exact must the day be?** For lots, any day after the last row under the old ticker and up to the first under the new one gives the same result. The screen can show that range. The exact day matters for prices.
@@ -93,6 +91,13 @@ A change has three parts: old security, new security, and the **first day under 
 | `first_day` | The first day under the new ticker |
 
 Unique: (user, old, first day) and (user, new, first day). The app may add, read and delete rows, but not edit them: a wrong day is undone and confirmed again.
+
+**Open, to decide before PR 3: where is it stored that a row is about another company?** (Rule 5, case 2)
+
+- **A (suggested): a second table, `ticker_change_rows`,** with user, change, account and transaction. It holds only the rows that the user has seen and confirmed. A later import can't slip through: a new row that doesn't fit withholds BBB again. Undoing the change or the import deletes its rows here too. It has the same row-level security, and rows are added and deleted, never edited.
+- **B: a yes or no column in `ticker_changes`.** Simpler, but it would also cover every later row that nobody has looked at, and that would be a guess.
+
+Either way it belongs in the migration of PR 3.
 
 | Event | What happens |
 | --- | --- |
@@ -314,6 +319,14 @@ AAA → BBB on 2025-06-02. Buy 100 AAA for 1,000.00 (t1, 2025-01-02) and 50 for 
 
 *Added in the code review of PR 1a.* AAA → BBB on 2025-06-02, then BBB → CCC on 2025-08-01. Buy 10 BBB for 100.00 (t1, 2024-05-01), buy 10 AAA for 50.00 (t2, 2025-01-02), sell 5 CCC for 40.00 (t3, 2025-09-02). Result: `ticker_change` on t1, no lots for CCC. The first version checked only the last ticker, and mixed the shares of both companies.
 
+### T14 to T16: rows that are about another company
+
+*Added with the decision about rule 5, for PR 4.* In all three, AAA → BBB on 2025-06-02, and 10 AAA were bought for 100.00 on 2025-01-02.
+
+- **T14:** 20 AAA are transferred in on 2025-08-01. BBB keeps its 10 shares for 100.00. AAA has no lots, with `unsupported_type`, as for every transfer today. It fails today: BBB is withheld.
+- **T15:** a put on AAA is assigned on 2025-08-01, with a purchase of 100 AAA that day. The result for BBB is that of T14. For a call, BBB is withheld as before.
+- **T16:** 20 AAA are bought on 2025-08-01 and sold on 2025-08-08, and a return of capital under AAA is paid on 2025-09-01. BBB is withheld. With the user's word that the row is about another company, BBB keeps its 10 shares.
+
 ### T10: a new ticker without transactions
 
 AAA → BBB on 2025-06-02. Buy 100 AAA for 1,001.00 (t1, 2025-01-02), and nothing after it. Result: 100 BBB for 1,001.000000, bought on 2025-01-02, no flags.
@@ -385,18 +398,24 @@ def undo_change(conn: Connection, user_id: UUID, change_id: UUID) -> None
 
 **PR 2 (#264): the Schwab check. The first help for a Schwab user,** because the app can't save an import yet (#50, #51).
 
-- [ ] H16 to H19, failing first.
-- [ ] Failing tests: an unreadable line, the same line twice and an unknown date form are refused with the general sentence; the output is the same text with and without the file, apart from the counts.
-- [ ] `folder.py`, `ours.py` and `docs/schwab-check.md`, steps 2, 5 and 6.
+- [x] H16 to H19, failing first.
+- [x] Failing tests: an unreadable line, the same line twice and an unknown date form are refused with the general sentence; the output is the same text with and without the file, apart from the counts.
+- [x] `folder.py`, `ours.py` and `docs/schwab-check.md`, steps 2, 4, 5 and 6.
+
+The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvested dividends and assigned options wait in review and never reach `build_lots`, so both tickers of the change are "not compared". A return of capital does reach it, and gives the same: too careful, never a wrong match.
 
 **PR 3 (#265): the migration** (`schema-change`)
 
 - [ ] Failing tests: another user can't see, add or delete a change; no editing; both unique rules; the same security twice is refused; the new flag reason.
+- [ ] The place for the user's word about single rows (section 2, open).
 - [ ] The migration, the guard test's lists, `data-model.md`, and ADR-0015 for choice D.
 
 **PR 4 (#269): the rebuild reads the changes**
 
-- [ ] Failing tests on the database: T01 to T13 saved exactly, flags included, with the changes saved first; a change of one user leaves another user's lots alone; nothing is logged for an account without a change.
+- [ ] T14, T15 and T16 with their golden test, failing first. Then `build_lots`: rows that bring shares in count as purchases, and it takes the rows that the user confirmed. It needs to know whether an option is a put or a call, which `securities` has. ADR-0010 section 6.
+- [ ] A test that fails if, on a day with two changes, the shares move one after the other instead of all leaving first. An option assigned on the new ticker before the first day gets `ticker_change` too.
+
+- [ ] Failing tests on the database: T01 to T16 saved exactly, flags included, with the changes saved first; a change of one user leaves another user's lots alone; nothing is logged for an account without a change.
 - [ ] `rebuild.py`, `CALC_VERSION` 3. The tests of #202 that use version 3 as "newer" move up by one.
 - [ ] Notes on #54, #55, #56, #57, #64, #69, #71 and #194.
 
@@ -407,6 +426,7 @@ def undo_change(conn: Connection, user_id: UUID, change_id: UUID) -> None
   - T06, T07, T08, T09, T11 and T13 are refused, name the row and leave nothing behind.
   - Refused: an option, a bond or an index on either side.
   - A purchase under the old ticker after the first day is accepted and returned as left behind.
+  - T14 and T15 are confirmed, and return the rows that stay behind. T16 is refused and shows the row, and is confirmed once the user says that it is about another company.
   - A flag that was there before doesn't refuse the change, but a larger oversell does.
 - [ ] Failing tests of the rest: undo gives back the same lots with the same ids; two accounts; an import at the same moment waits; the audit entries.
 - [ ] `ticker_changes.py`.
@@ -415,13 +435,13 @@ def undo_change(conn: Connection, user_id: UUID, change_id: UUID) -> None
 | --- | --- | --- | --- | --- | --- |
 | 1a. Rule and lots | 116 | 188 | 145 | 1 | 450 |
 | 1b. Rule 5 | 47 | 144 | 38 | 2 | 231 |
-| 2. Schwab check | 60 | 80 | 60 | 40 | 240 |
-| 3. Migration | 50 | 130 | 0 | 75 | 255 |
-| 4. Rebuild | 30 | 120 | 0 | 20 | 170 |
+| 2. Schwab check | 60 | 130 | 65 | 34 | 289 |
+| 3. Migration | 75 | 160 | 0 | 85 | 320 |
+| 4. Rebuild | 60 | 160 | 45 | 25 | 290 |
 | 5. Confirm and undo | 130 | 175 | 0 | 10 | 315 |
-| **Together** | 433 | 837 | 243 | 148 | **1,661** |
+| **Together** | 488 | 957 | 293 | 157 | **1,895** |
 
-Without this file. PR 1a and 1b are measured, the others are estimates.
+Without this file. PR 1a, 1b and 2 are measured, the others are estimates. PR 3 and 4 grew with the decision about rule 5.
 
 **The lane:** #58 is labelled data, but PR 1a, 1b, 4 and 5 change the money core. Nobody else works there now.
 
