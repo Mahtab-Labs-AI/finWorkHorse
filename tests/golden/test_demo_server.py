@@ -202,3 +202,9 @@ def test_health_answers_for_the_container_check() -> None:
 def test_the_readme_lists_the_account_ids() -> None:
     readme = (DEMO / "README.md").read_text()
     assert all(account in readme for account in ACCOUNTS.values())
+
+
+def test_every_answer_has_the_mark_that_the_web_app_looks_for() -> None:
+    """The real API names the session in each answer too, and the web app will require it (#277)."""
+    for url in ("/auth/session", "/lots", "/lots?limit=x", "/unknown"):
+        assert client.get(f"/api/v1{url}").headers.get_list("X-Session-Mark") == ["demo"]

@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 # __Host- makes browsers refuse the cookie unless it is Secure, for Path=/ and from this exact host.
 COOKIE = "__Host-fwh_session"
 CSRF_HEADER = "X-CSRF-Token"
+MARK_HEADER = "X-Session-Mark"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 IDLE_SECONDS = 3600
 MAX_SECONDS = 12 * 3600
@@ -68,6 +69,24 @@ def _redis_errors() -> Iterator[None]:
 def _key(cookie: str, kind: str = "session") -> str:
     # Hashed, so a copy of Redis holds nothing that a browser could send.
     return f"{kind}:{sha256(cookie.encode(errors='surrogatepass')).hexdigest()}"
+
+
+def session_cookie(request: Request) -> str | None:
+    """The one that the sign-in check reads, also when a browser sends several."""
+    return request.cookies.get(COOKIE)
+
+
+def session_mark(request: Request) -> str | None:
+    """Names the session in each answer, so a page can refuse one for another session (#277).
+
+    It isn't secret: it opens nothing and can't be turned back into the cookie. Calculated and not
+    stored, so it needs no Redis and older sessions have one too.
+    """
+    cookie = session_cookie(request)
+    if not cookie:
+        return None
+    key = cookie.encode(errors="surrogatepass")
+    return hmac.new(key, b"finWorkHorse session mark", sha256).hexdigest()
 
 
 class SessionStore:
@@ -184,7 +203,7 @@ def session_to_end(request: Request) -> Session:
 
 
 def _checked(request: Request, read: Callable[[SessionStore, str], Session | None]) -> Session:
-    cookie = request.cookies.get(COOKIE)
+    cookie = session_cookie(request)
     # No store means that no provider is configured, so nobody can be signed in.
     store: SessionStore | None = getattr(request.app.state, "sessions", None)
     session = read(store, cookie) if store and cookie else None
