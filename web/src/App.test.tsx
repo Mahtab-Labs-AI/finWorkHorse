@@ -2,9 +2,11 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import App from "./App";
+import { fakeApi, SESSION, signedIn } from "./test/fakeApi";
 
 describe("App", () => {
   it("shows the product name, the global bar and the Overview page", async () => {
+    fakeApi({ [SESSION]: signedIn });
     render(<App />);
     expect(await screen.findByRole("heading", { level: 2, name: "Overview" })).toBeInTheDocument();
     // CI's compose-smoke job looks for this heading and this sentence.
