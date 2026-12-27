@@ -57,6 +57,8 @@ class ImportedTransaction:
     price: Decimal | None
     amount: Decimal
     fees: Decimal
+    # The broker's quantity before a split, signed like the position. None for any other row
+    qty_before: Decimal | None = None
     # New columns that the user keeps: (label, text). Shown, never used in a calculation
     extra: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 

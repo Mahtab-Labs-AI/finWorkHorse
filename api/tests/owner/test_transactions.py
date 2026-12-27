@@ -21,6 +21,7 @@ pytestmark = pytest.mark.owner
 
 TABLES = ["import_batches", "transactions"]
 TRADE_CHECK, SIGN_CHECK = "transactions_trade_fields_ck", "transactions_trade_signs_ck"
+BEFORE_CHECK = "transactions_qty_before_ck"
 
 
 @pytest.mark.parametrize("table", TABLES)
@@ -85,13 +86,13 @@ def test_numbers_are_exact_and_defaults_apply(conn: Connection, a: Holder) -> No
     del row["fees"]
     txn_id = insert(conn, "transactions", row)
     sql = text("""SELECT qty, price, amount, fees, currency, accrued_interest, executed_at,
-                         broker_label
+                         broker_label, qty_before
                   FROM transactions WHERE id = :id""")
     saved = conn.execute(sql, {"id": txn_id}).one()
     assert [str(value) for value in saved[:5]] == [
         *("0.12345678", "25.50000000", "-3.148148", "0.000000", "USD")
     ]
-    assert (tuple(saved[5:]), txn_id.version) == ((None, None, None), 7)
+    assert (tuple(saved[5:]), txn_id.version) == ((None, None, None, None), 7)
     status = conn.execute(text("SELECT status FROM import_batches")).scalar_one()
     assert status == "preview"
 
@@ -173,6 +174,44 @@ def test_tax_withheld_is_a_row_of_its_own(conn: Connection, a: Holder) -> None:
 
 
 NAN = Decimal("NaN")
+
+
+def split(before: Decimal, change: Decimal | None) -> dict[str, object]:
+    no_money = {"price": None, "amount": Decimal(0), "fees": Decimal(0)}
+    return {"type": "split", "qty_before": before, "qty": change, **no_money}
+
+
+@pytest.mark.parametrize(
+    ("before", "change"),
+    [("150", "150"), ("60", "-54"), ("0.33333333", "0.16666667"), ("-100", "-100"), ("-60", "54")],
+)
+def test_a_split_keeps_the_quantity_before_it(
+    conn: Connection, a: Holder, before: str, change: str
+) -> None:
+    txn_id = insert(conn, "transactions", a.buy(seq=2, **split(Decimal(before), Decimal(change))))
+    sql = text("SELECT qty_before FROM transactions WHERE id = :id")
+    saved = conn.execute(sql, {"id": txn_id}).scalar_one()
+    assert str(saved) == f"{Decimal(before):.8f}"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"qty_before": Decimal(10)},  # A buy
+        {"type": "other", "qty_before": Decimal(10)},
+        split(Decimal(0), Decimal(10)),
+        split(Decimal(10), None),
+        split(Decimal(10), Decimal(-10)),  # Nothing left
+        split(Decimal(10), Decimal(-11)),  # From long to short
+        split(Decimal(-10), Decimal(11)),
+        split(NAN, Decimal(10)),
+    ],
+)
+def test_a_quantity_before_that_makes_no_sense_is_refused(
+    conn: Connection, a: Holder, changes: dict[str, object]
+) -> None:
+    with pytest.raises(DBAPIError, match=f'"{BEFORE_CHECK}"'):
+        insert(conn, "transactions", a.buy(seq=2, **changes))
 
 
 @pytest.mark.parametrize(

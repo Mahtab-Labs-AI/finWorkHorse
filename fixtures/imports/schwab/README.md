@@ -7,6 +7,8 @@ row, amount or company comes from a real account. A golden file changes only wit
 - `transactions.csv` is what must be read, in order. `lines` are the lines it came from; a split
   uses two. Numbers are written as Schwab gives them, with the stored signs. `broker_label` is the
   Action as Schwab wrote it; a split has the action of the new shares' line.
+- `qty_before.csv` (S08 only) has the shares before each split: the old shares' row, without its minus
+  sign. No other row has a value.
 - `review.csv` lists every other line, with the reason it needs a person.
 
 | Case | Covers |
