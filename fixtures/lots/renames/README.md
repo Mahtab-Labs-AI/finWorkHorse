@@ -18,5 +18,8 @@ The files have the format of [splits](../splits/README.md), with two differences
 | T06 | `BBB` was traded before the first day, so it was another company, or the day is wrong. `BBB` has no lots. `CCC` isn't affected |
 | T07 | A sale under the old ticker on the first day stays there. No shares are left under it, so all 4 are missing |
 | T08 | Two tickers can't become one: that is a merger. `t1` came to `CCC` first, and is flagged |
+| T09 | A split under the old ticker on the first day may be about the shares that have just moved. `BBB` has no lots, instead of 138 shares where the broker has 3. With 2025-06-03 as the first day, the result is that of T05 |
 | T10 | Nothing was traded under the new ticker yet |
+| T11 | T09 with the split a day later. `AAA` has no shares, not 150, so the split may still be about those that moved |
+| T12 | Another company uses `AAA` now, and its split finds its own 20 shares. `BBB` isn't affected |
 | T13 | T06 with a second change. `t1` was another company's `BBB`, which must not be forgotten when `BBB` becomes `CCC` |

@@ -85,6 +85,7 @@ Checked on Nov 28, 2026 against an anonymized Schwab transactions export (76 row
 - A split comes before every other row of its trade date, because it takes effect before the market opens (*added in #181*).
 - **A split must fit.** The open lots of its security must add up to the broker's quantity before the split, to 8 decimals. If they don't, or if a lot would be left without shares, the split is flagged `needs_review` and the security gets no lots, closures or other flags: missing purchases can also have made FIFO close the wrong lots before. No ratio is ever worked out from our own quantity, because missing history can make a wrong ratio look normal (*added in #247*).
 - **After a ticker change** that the user confirmed, a row dated before the first day under the new ticker counts as the new ticker. Later rows of the old ticker don't, because another company can take it over. The lots keep their opening date and cost. If the new ticker was traded before that day, or two tickers would become one, the change doesn't fit: such a row is flagged `ticker_change`, and the ticker that it counts as today gets no lots. This is checked for every ticker of a chain (*added in #263*).
+- **A split or another corporate action under the old ticker,** from that first day on, may still be about the shares that moved. It belongs to another company only if the shares under the old ticker at that time fit: exactly the broker's number before a split, or for another action any shares, and at least as many as it takes away. If they don't, the action is flagged `ticker_change` and the new ticker gets no lots. If the old ticker was given up more than once, this goes for each new ticker. It holds for every row that isn't a buy, a sale (short ones included) or plain cash, and for the stock of an assigned or exercised option (*added in #263*).
 - **Cash in lieu** is a sale of the fraction, on the date of the cash. It closes the oldest lot and has that lot's holding period (*added in #247*).
 - A sell matches only lots opened before it in that order, never a buy later the same day.
 - **Oversell:** close the quantity available, book only its share of the proceeds (section 5), record the unmatched quantity and its share of the net proceeds in `lot_flags` (`insufficient_lots`; *changed in #195*, from `data_health_issues`, which has no columns for them), and continue the rebuild; never create a negative stock lot and never stop the whole account.
@@ -194,7 +195,7 @@ Out of scope for #59: other lot methods, splits (FR-06), options lots (FR-22), t
 
 ## Open items from the Schwab export
 
-The same Schwab export contains row types that the FIFO cases F01–F16 do not cover. Each needs a rule and a synthetic golden case before gate M1:
+The same Schwab export contains row types that the FIFO cases F01–F16 do not cover. Each needs a rule and a synthetic golden case before gate M1, except "Mandatory Reorg Exc" and "Reorganized Issue". The rows seen so far follow a spin-off, so both are done together with spin-offs in v1 (#268). Until then they stay in review, and the Schwab check says "not compared" (*changed in #263*):
 
 | Row type | Effect on lots and returns | Where it belongs |
 | --- | --- | --- |

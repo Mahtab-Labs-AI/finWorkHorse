@@ -7,6 +7,7 @@ long until #62 and #190, and a long lot has the same signs in both.
 Golden files: fixtures/lots/stored/, fixtures/lots/splits/ and fixtures/lots/renames/.
 """
 
+from collections import defaultdict, deque
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
@@ -30,6 +31,9 @@ SHARES = {"stock", "etf", "fund"}
 CASH = {"dividend", "interest", "fee", "deposit", "withdrawal"}
 TRANSFERS = {"transfer_in", "transfer_out"}
 DELIVERIES = {"option_assignment", "option_exercise"}
+SHORT = {"sell_to_open", "buy_to_close"}
+TRADES = {"buy", "sell", "buy_to_open", "sell_to_close", *SHORT}
+ZERO = Decimal(0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +108,9 @@ def build_lots(
         raise ValueError("two transactions of the account have the same date and seq")
     rows = {row.txn_id: _renamed(row, changes) for row in transactions}
     flags = [flag for row in rows.values() for flag in _unusable(row)]
-    flags += _too_early(transactions, changes)
+    flags += dict.fromkeys(
+        [*_too_early(transactions, changes), *_left_behind(transactions, changes)]
+    )
     withheld = {flag.security_id for flag in flags}
     trades = _in_order(row for row in rows.values() if row.type in ("buy", "sell"))
     # The engine puts splits first on their date. They have no say in the order of the trades.
@@ -152,6 +158,46 @@ def _too_early(
         if not fits(changes, row.security_id, row.trade_date):
             name = current_name(changes, row.security_id, row.trade_date)
             yield FlagRow(row.txn_id, name, "ticker_change", row.type)
+
+
+def _left_behind(
+    transactions: Sequence[StoredTransaction], changes: Sequence[TickerChange]
+) -> Iterable[FlagRow]:
+    """Flag a split or another action under an old ticker if it may be about the shares that moved.
+
+    It is about another company only if the shares under that ticker at the time fit: exactly the
+    broker's number before a split. Another action needs any at all, and as many as it takes away.
+    """
+    # An action takes effect before the market opens, so it comes before the trades of its day.
+    trades = _in_order(row for row in transactions if row.type in ("buy", "sell"))
+    # They get no lots, and must not change the order of those that do
+    trades += _in_order(row for row in transactions if row.type in TRADES - {"buy", "sell"})
+    actions = [row for row in transactions if row.type not in TRADES]
+    actions.sort(key=lambda row: (row.type != "split", row.seq))
+    held: defaultdict[str | None, Decimal] = defaultdict(Decimal)  # By the ticker of the time
+    past: list[TickerChange] = []
+    days = deque(sorted({change.first_day for change in changes}))
+    for row in sorted([*actions, *trades], key=lambda row: row.trade_date):
+        while days and days[0] <= row.trade_date:
+            day = days.popleft()
+            today = [change for change in changes if change.first_day == day]
+            past += today
+            # All leave before any arrive: on one day, B can become C and A become B
+            for change, qty in [(each, held.pop(each.old_security_id, ZERO)) for each in today]:
+                held[change.new_security_id] += qty
+        # An assignment has the quantity of the option, and its stock is what must fit
+        ticker = (row.type in DELIVERIES and row.underlying_id) or row.security_id
+        before = held[ticker]
+        after = before if row.type in DELIVERIES | SHORT else before + (row.qty or ZERO)
+        held[ticker] = max(after, ZERO)
+        fitting = before == row.qty_before if row.type == "split" else before > 0 and after >= 0
+        if fitting or row.type in TRADES or _is_cash(row) or ticker is None:
+            continue
+        own = current_name(changes, ticker, row.trade_date)
+        for change in past:
+            name = current_name(changes, change.new_security_id, change.first_day)
+            if change.old_security_id == ticker and name != own:  # A ticker can come back
+                yield FlagRow(row.txn_id, name, "ticker_change", row.type)
 
 
 def _is_cash(row: StoredTransaction) -> bool:
