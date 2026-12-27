@@ -26,7 +26,7 @@ If a row is confirmed while its transaction or change is being deleted, the fore
 
 ## Consequences
 
-- **Whoever adds or deletes a change locks each affected account first** (`lock_account`) and rebuilds it in the same transaction. Then a rebuild at the same moment either waits and reads the change, or is finished before it and is replaced.
+- **Whoever adds or deletes a change first locks all of the user's accounts** (`lock_account`), in id order, and rebuilds the affected ones in the same transaction. Then a rebuild at the same moment either waits and reads the change, or is finished before it and is replaced. Locking only the accounts that look affected isn't enough: an import that is still running can add the first row of the old ticker to another one.
 - **Lots saved by version 2 of the rules stay valid.** Without a change, version 3 gives the same results. They are rebuilt when their account is next locked, for example by an import. Code of version 2 refuses to replace rows of version 3.
 - Other users never see a change, and each user confirms their own.
 - Every other reader of transactions, such as valuation and returns, must apply the same rule.

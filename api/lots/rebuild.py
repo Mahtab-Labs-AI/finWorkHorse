@@ -3,9 +3,9 @@
 Both functions work in the caller's transaction and never commit, so a change to the transactions
 and the rebuild after it succeed or fail together. Whoever changes an account's transactions or lot
 method calls lock_account first: changing them before the lock could deadlock with a rebuild, and
-the audit log would mix that change with what new lot rules changed (#202). The same goes for the
-user's ticker changes, for each account that they affect: a rebuild that has already read them
-would save lots without the new one.
+the audit log would mix that change with what new lot rules changed (#202). Whoever changes
+the user's ticker changes first locks all of the user's accounts, in id order: an import that is
+still running can hide that an account is affected, and it has already read the changes.
 """
 
 from collections.abc import Sequence
