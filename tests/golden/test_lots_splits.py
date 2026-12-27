@@ -1,4 +1,4 @@
-"""What a split does to open lots, P01-P07 (#247). See fixtures/lots/splits/README.md."""
+"""What a split does to open lots, P01-P07 (#247, #248). See fixtures/lots/splits/README.md."""
 
 from datetime import date
 from decimal import Decimal
@@ -13,7 +13,6 @@ from tests.golden import test_lots_stored as stored
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "lots" / "splits"
 CASES = [f"P{n:02d}" for n in range(1, 8)]
-TRANSACTION_COLUMNS = stored.TRANSACTION_COLUMNS + ",qty_before"
 NOT_FROM_THE_ENGINE = {"close_date", "premium_carried", "security_id", "row_type"}
 
 
@@ -33,7 +32,7 @@ def as_text(value: object) -> str:
 
 @pytest.mark.parametrize("case", CASES)
 def test_splits_golden(case: str) -> None:
-    rows = fifo.read_csv(FIXTURES / case / "transactions.csv", TRANSACTION_COLUMNS)
+    rows = fifo.read_csv(FIXTURES / case / "transactions.csv", stored.SPLIT_COLUMNS)
     book = match_fifo(map(to_event, rows))
     for name, columns in stored.EXPECTED_COLUMNS.items():
         shared = [each for each in columns.split(",") if each not in NOT_FROM_THE_ENGINE]
@@ -45,3 +44,8 @@ def test_splits_golden(case: str) -> None:
         assert stored.in_order(actual) == stored.in_order(
             [{each: row[each] for each in shared} for row in expected]
         ), f"{case}: {name} differ"
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_stored_splits_golden(case: str) -> None:
+    stored.test_stored_golden(case, FIXTURES)

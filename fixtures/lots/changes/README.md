@@ -34,8 +34,16 @@ matched takes the remainder, 33.333334: `t3` under the old rules, `t1` under the
 
 Today the split withholds `AAA`, so the account has a flag and no lots or closures. Without it, `t3`
 gains 60 − 40 = 20 and `t4` 60 − 60 = 0. The zero is logged too: a closure that wasn't there appears.
+Splits are supported since #248, but this one has no quantity, so it still withholds `AAA`.
 
 ## C04: `free_is_unknown` makes a P&L unknown
 
 `AAA` was received for 0.00, so today its sale gains 50 − 0 = 50. Under the new rules its basis is
 unknown, and so is its P&L. `BBB` gains 70 − 50 = 20 under both.
+
+## C05: `withhold_splits` takes back what the support for splits gave
+
+The transactions are P01 of [splits](../splits/README.md), with its column `qty_before`. Version 1 of the
+real rules withheld every security with a split, and this rule does the same by removing `qty_before`.
+The closure of 400 − 250.25 = 149.75 goes away. Run backwards, it is what an account saved by version 1
+logs at its next rebuild (#248).

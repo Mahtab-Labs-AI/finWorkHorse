@@ -193,6 +193,7 @@ def _stored(txn_id: str, item: ImportedTransaction) -> StoredTransaction:
         asset_type="stock" if item.symbol else None,
         underlying_id=None,
         qty=item.qty,
+        qty_before=None,  # So a split leaves its ticker out: the check doesn't compare splits yet
         amount=item.amount,
         accrued_interest=None,
     )

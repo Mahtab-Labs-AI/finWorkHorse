@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import Connection, Engine, Row, text
 from sqlalchemy.exc import DBAPIError
 
+from analytics.lots import CALC_VERSION
 from api.db.session import set_current_user
 from api.lots import rebuild
 from api.lots.rebuild import lock_account, rebuild_lots
@@ -21,6 +22,12 @@ from tests.golden import test_lots_fifo as fifo
 pytestmark = pytest.mark.owner
 
 TABLES = ("lots", "lot_closures", "lot_flags")
+RESULTS = {
+    "lots": "SELECT * FROM lots WHERE account_id = :id",
+    "closures": """SELECT c.*, l.open_txn_id FROM lot_closures c JOIN lots l ON l.id = lot_id
+                   WHERE c.account_id = :id""",
+    "flags": "SELECT *, reason AS flag FROM lot_flags WHERE account_id = :id",
+}
 SOLD = {"type": "sell", "trade_date": date(2026, 2, 2)}
 
 
@@ -98,15 +105,9 @@ def test_golden_cases_are_saved_exactly(
 
     rebuild_lots(conn, account_id)
 
-    rows = {
-        "lots": "SELECT * FROM lots WHERE account_id = :id",
-        "closures": """SELECT c.*, l.open_txn_id FROM lot_closures c JOIN lots l ON l.id = lot_id
-                       WHERE c.account_id = :id""",
-        "flags": "SELECT *, reason AS flag FROM lot_flags WHERE account_id = :id",
-    }
-    for name, sql in rows.items():
+    for name, sql in RESULTS.items():
         found = conn.execute(text(sql), {"id": account_id}).mappings().all()
-        assert {row["calc_version"] for row in found} <= {1}
+        assert {row["calc_version"] for row in found} <= {CALC_VERSION}
         actual = [
             {
                 column: names[row[column]] if "txn_id" in column else as_text(row[column])
@@ -162,7 +163,7 @@ def test_a_lot_that_still_exists_is_never_deleted(conn: Connection, a: Holder) -
     assert (before.qty_remaining, changed.qty_remaining) == (10, 6)
 
 
-def test_an_unsupported_row_is_flagged_and_its_lots_are_deleted(
+def test_a_split_without_the_quantity_before_it_is_flagged_and_its_lots_are_deleted(
     conn: Connection, a: Holder
 ) -> None:
     sell(conn, a)
@@ -177,7 +178,7 @@ def test_an_unsupported_row_is_flagged_and_its_lots_are_deleted(
     assert (rows["lots"], rows["lot_closures"]) == ([], [])
     [flag] = rows["lot_flags"]
     assert (flag.txn_id, flag.security_id) == (txn_id, a.security_id)
-    assert (flag.reason, flag.row_type) == ("unsupported_type", "split")
+    assert (flag.reason, flag.row_type) == ("needs_review", "split")
     assert (flag.qty_unmatched, flag.proceeds_unmatched) == (None, None)  # Unknown, so not zero
 
 

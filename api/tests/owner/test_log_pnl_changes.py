@@ -5,12 +5,14 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import pytest
 from sqlalchemy import Connection, Engine, text
 
+from analytics.lots import CALC_VERSION
 from analytics.money import Qty
 from api.audit import Entry, record
 from api.db.session import set_current_user
@@ -18,10 +20,11 @@ from api.lots import rebuild
 from api.lots.rebuild import NewerRulesError, lock_account, rebuild_lots
 from api.lots.stored import LotRows, StoredTransaction, build_lots
 from api.tests.owner.holders import Holder, create_account, insert
-from api.tests.owner.test_rebuild_lots import add, saved, sell
+from api.tests.owner.test_rebuild_lots import RESULTS, add, saved, sell
 from tests.golden import test_lots_changes as golden
+from tests.golden import test_lots_splits as splits
 from tests.golden import test_lots_stored as stored
-from tests.golden.changed_rules import CASES, Rule, last_first
+from tests.golden.changed_rules import CASES, Rule, last_first, withhold_splits
 
 pytestmark = pytest.mark.owner
 
@@ -39,18 +42,33 @@ def use_rules(monkeypatch: pytest.MonkeyPatch) -> UseRules:
     return use
 
 
-def load(conn: Connection, owner_engine: Engine, holder: Holder, case: str) -> tuple[UUID, Ids]:
-    """A new account with the case's transactions and the lots of today's rules, and the ids of its
-    transactions and securities by name."""
+@pytest.fixture(autouse=True)
+def start_at_version_1(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rebuild, "CALC_VERSION", 1)
+
+
+def load(
+    conn: Connection,
+    owner_engine: Engine,
+    holder: Holder,
+    case: str,
+    folder: Path = golden.FIXTURES,
+) -> tuple[UUID, Ids]:
+    """A new account with the case's transactions and the lots of the rules in use, and the ids of
+    its transactions and securities by name."""
     account_id = create_account(conn, holder.user_id)
     ids: Ids = {}
-    for row in stored.read_transactions(case, golden.FIXTURES):
+    for row in stored.read_transactions(case, folder):
         assert row.security_id is not None
         if row.security_id not in ids:
             with owner_engine.begin() as owner:
-                stock = {"name": "T", "asset_type": "stock", "multiplier": 1}
+                stock: dict[str, object] = {
+                    "name": "T",
+                    "asset_type": row.asset_type,
+                    "multiplier": 1,
+                }
                 ids[row.security_id] = insert(owner, "securities", stock)
-        columns = ("trade_date", "seq", "type", "qty", "amount")
+        columns = ("trade_date", "seq", "type", "qty", "qty_before", "amount", "accrued_interest")
         values = {name: value for name, value in asdict(row).items() if name in columns}
         keys = {"account_id": account_id, "security_id": ids[row.security_id]}
         unset = {"import_batch_id": None, "price": None, "fees": Decimal(0)}
@@ -61,6 +79,13 @@ def load(conn: Connection, owner_engine: Engine, holder: Holder, case: str) -> t
 
 def expected(case: str, ids: Ids, old: int = 1, new: int = 2) -> Log:
     """The entries of a golden case. Going back to the old rules swaps the two amounts."""
+    rows = golden.read_log(case)
+    if old > 1:
+        rows = [row | {"before": row["after"], "after": row["before"]} for row in rows]
+    return entries(rows, ids, old, new)
+
+
+def entries(rows: list[dict[str, str]], ids: Ids, old: int, new: int) -> Log:
 
     def side(row: dict[str, str], amount: str, other: str, versions: tuple[int, int]) -> object:
         if amount == "none":
@@ -76,12 +101,12 @@ def expected(case: str, ids: Ids, old: int = 1, new: int = 2) -> Log:
         }
         return values | ({"other_calc_version": versions[1]} if other == "none" else {})
 
-    entries = []
-    for row in golden.read_log(case):
-        was, now = (row["before"], row["after"]) if old == 1 else (row["after"], row["before"])
+    log = []
+    for row in rows:
+        was, now = row["before"], row["after"]
         before, after = side(row, was, now, (old, new)), side(row, now, was, (new, old))
-        entries.append({"before": before, "after": after})
-    return in_order(entries)
+        log.append({"before": before, "after": after})
+    return in_order(log)
 
 
 def logged(conn: Connection, account_id: UUID) -> Log:
@@ -114,6 +139,43 @@ def test_golden_changes_are_logged_there_and_back(
     rebuild_lots(conn, account_id)
     back = expected(case, ids, old=2, new=3)
     assert logged(conn, account_id) == in_order(there + back)
+
+
+@pytest.mark.parametrize("case", [*splits.CASES, "L03"])
+def test_the_real_rules_apply_the_splits_of_version_1_and_log_each_closure_once(
+    conn: Connection, owner_engine: Engine, a: Holder, case: str, use_rules: UseRules
+) -> None:
+    """Every closure of these cases needs a split. L03's still has no quantity before it, as if
+    saved before the column existed."""
+    folder = stored.FIXTURES if case == "L03" else splits.FIXTURES
+    use_rules(1, withhold_splits)
+    account_id, ids = load(conn, owner_engine, a, case, folder)
+    assert saved(conn, account_id)["lot_closures"] == []
+    use_rules(CALC_VERSION, build_lots)
+    lock_account(conn, account_id)
+
+    names = {id: name for name, id in ids.items()}
+    golden_rows = stored.read_expected(case, folder)
+    for name, sql in RESULTS.items():
+        found = conn.execute(text(sql), {"id": account_id}).mappings().all()
+        assert {row["calc_version"] for row in found} <= {2}
+        columns = stored.EXPECTED_COLUMNS[name].split(",")
+        actual = [
+            {each: splits.as_text(names.get(x[each], x[each])) for each in columns} for x in found
+        ]
+        assert stored.in_order(actual) == stored.in_order(golden_rows[name]), name
+
+    security = {row.txn_id: row.security_id or "" for row in stored.read_transactions(case, folder)}
+    appeared = [
+        row
+        | {"security_id": security[row["open_txn_id"]]}
+        | {"before": "none", "after": row["realized_pnl"]}
+        for row in golden_rows["closures"]
+    ]
+    log = entries(appeared, ids, old=1, new=2)
+    assert logged(conn, account_id) == log
+    rebuild_lots(conn, account_id)
+    assert logged(conn, account_id) == log
 
 
 def test_an_import_logs_only_what_the_rules_changed(

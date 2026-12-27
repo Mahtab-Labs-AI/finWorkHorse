@@ -20,6 +20,7 @@ TRANSACTION_COLUMNS = (
     "txn_id,trade_date,executed_at,seq,type,security_id,asset_type,underlying_id,qty,amount,"
     "accrued_interest"
 )
+SPLIT_COLUMNS = TRANSACTION_COLUMNS + ",qty_before"
 EXPECTED_COLUMNS = {
     "lots": fifo.EXPECTED_COLUMNS["lots"],
     "closures": "open_txn_id,close_txn_id,close_date,qty,proceeds,cost,premium_carried,"
@@ -29,6 +30,8 @@ EXPECTED_COLUMNS = {
 
 
 def read_transactions(case: str, folder: Path = FIXTURES) -> list[StoredTransaction]:
+    path = folder / case / "transactions.csv"
+    has_before = path.read_text().startswith(SPLIT_COLUMNS + "\n")
     return [
         StoredTransaction(
             txn_id=row["txn_id"],
@@ -40,16 +43,17 @@ def read_transactions(case: str, folder: Path = FIXTURES) -> list[StoredTransact
             asset_type=row["asset_type"] or None,
             underlying_id=row["underlying_id"] or None,
             qty=Decimal(row["qty"]) if row["qty"] else None,
+            qty_before=Decimal(before) if (before := row.get("qty_before")) else None,
             amount=Decimal(row["amount"]),
             accrued_interest=Decimal(due) if (due := row["accrued_interest"]) else None,
         )
-        for row in fifo.read_csv(folder / case / "transactions.csv", TRANSACTION_COLUMNS)
+        for row in fifo.read_csv(path, SPLIT_COLUMNS if has_before else TRANSACTION_COLUMNS)
     ]
 
 
-def read_expected(case: str) -> dict[str, list[fifo.Row]]:
+def read_expected(case: str, folder: Path = FIXTURES) -> dict[str, list[fifo.Row]]:
     return {
-        name: fifo.read_csv(FIXTURES / case / f"expected.{name}.csv", columns)
+        name: fifo.read_csv(folder / case / f"expected.{name}.csv", columns)
         for name, columns in EXPECTED_COLUMNS.items()
     }
 
@@ -59,9 +63,9 @@ def in_order(rows: list[fifo.Row]) -> list[fifo.Row]:
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_stored_golden(case: str) -> None:
-    results = build_lots(read_transactions(case))
-    for name, rows in read_expected(case).items():
+def test_stored_golden(case: str, folder: Path = FIXTURES) -> None:
+    results = build_lots(read_transactions(case, folder))
+    for name, rows in read_expected(case, folder).items():
         actual = [
             {
                 column: "" if (value := getattr(item, column)) is None else fifo.as_text(value)

@@ -24,6 +24,7 @@ def row(kind: str, **other: Any) -> StoredTransaction:
         "asset_type": "stock",
         "underlying_id": None,
         "qty": Decimal(10),
+        "qty_before": None,
         "amount": Decimal(-100),
         "accrued_interest": None,
     }
@@ -48,7 +49,8 @@ def test_every_type_is_handled(changes: dict[str, Any], unflagged: set[str]) -> 
         flags = build_lots([row(kind, **changes)]).flags
         assert [flag.row_type for flag in flags] == ([] if kind in unflagged else [kind]), kind
         assert all(flag.security_id == changes.get("security_id", "TEST") for flag in flags)
-        assert all(flag.reason == "unsupported_type" for flag in flags)
+        reason = "needs_review" if kind == "split" and "security_id" not in changes else None
+        assert all(flag.reason == (reason or "unsupported_type") for flag in flags)
 
 
 @pytest.mark.parametrize("kind", ["option", "bond", "cash", "crypto", "index"])
@@ -85,3 +87,88 @@ def test_rows_whose_order_is_unknown_are_refused() -> None:
     """`seq` is unique per account and date, so a tie means rows of two accounts, or one twice."""
     with pytest.raises(ValueError, match="same date and seq"):
         build_lots([row("buy"), row("deposit", txn_id="other", security_id=None, qty=None)])
+
+
+def at(hour: int) -> datetime:
+    return datetime(2025, 1, 3, hour, tzinfo=UTC)
+
+
+def split(before: int | None = 10, change: int | None = 10, **other: Any) -> StoredTransaction:
+    sizes = {"qty_before": before, "qty": change}
+    values = {name: size and Decimal(size) for name, size in sizes.items()}
+    return row("split", **({"trade_date": date(2025, 1, 3), "amount": Decimal(0)} | values | other))
+
+
+def sale(qty: int, **other: Any) -> StoredTransaction:
+    values = {"trade_date": date(2025, 1, 3), "qty": Decimal(-qty), "amount": Decimal(100)}
+    return row("sell", **(values | other))
+
+
+@pytest.mark.parametrize(
+    ("unusable", "reason"),
+    [
+        (split(before=None), "needs_review"),
+        (split(change=None), "needs_review"),
+        (split(before=-10, change=-10), "unsupported_type"),  # A short position
+        (split(asset_type="option"), "unsupported_type"),
+        (split(before=None, asset_type="option"), "unsupported_type"),
+    ],
+    ids=["no quantity before", "no quantity", "short", "option", "option, no quantity before"],
+)
+def test_a_split_that_cannot_be_used_withholds_its_security(
+    unusable: StoredTransaction, reason: str
+) -> None:
+    other = row("buy", txn_id="other", seq=2, security_id="OTHER")
+    results = build_lots([row("buy"), unusable, sale(5, seq=2), other])
+    assert [lot.open_txn_id for lot in results.lots] == ["other"]
+    assert results.closures == []
+    [flag] = results.flags
+    assert (flag.txn_id, flag.security_id, flag.reason) == ("split-1", "TEST", reason)
+    assert (flag.qty_unmatched, flag.proceeds_unmatched) == (None, None)
+
+
+def test_a_split_without_a_security_only_warns() -> None:
+    results = build_lots([row("buy"), split(**NO_SECURITY)])
+    assert [lot.qty_remaining for lot in results.lots] == [10]
+    assert [(f.security_id, f.reason) for f in results.flags] == [(None, "unsupported_type")]
+
+
+def test_a_withheld_security_has_no_flag_for_a_split_that_does_not_fit() -> None:
+    """The transferred shares are missing from the lots, so of course the split doesn't fit."""
+    transfer = row("transfer_in", seq=2)
+    assert [flag.row_type for flag in build_lots([row("buy"), transfer, split(20, 20)]).flags] == [
+        "transfer_in"
+    ]
+
+
+@pytest.mark.parametrize("split_at", [None, at(20)])
+def test_a_split_comes_before_the_trades_of_its_date_and_leaves_their_order(
+    split_at: datetime | None,
+) -> None:
+    """By time, the sale of 25 comes before the purchase, and 5 of its shares aren't held."""
+    trades = [
+        row("buy"),
+        row("buy", txn_id="late", trade_date=date(2025, 1, 3), executed_at=at(18)),
+        sale(25, seq=2, executed_at=at(15)),
+    ]
+    results = build_lots([*trades, split(seq=3, executed_at=split_at)])
+    assert [(x.open_txn_id, x.qty) for x in results.closures] == [("buy-1", Decimal(20))]
+    assert [(x.reason, x.qty_unmatched) for x in results.flags] == [
+        ("insufficient_lots", Decimal(5))
+    ]
+
+
+def test_a_split_with_a_time_does_not_order_trades_without_one() -> None:
+    """One trade has no time, so `seq` orders both, and the purchase comes first."""
+    bought = row("buy", trade_date=date(2025, 1, 3), executed_at=at(18))
+    elsewhere = split(seq=3, executed_at=at(10), security_id="OTHER")
+    results = build_lots([sale(10, seq=2), bought, elsewhere])
+    assert [closure.qty for closure in results.closures] == [10]
+
+
+def test_two_splits_of_one_date_are_applied_by_seq() -> None:
+    """Rows arrive in any order: the database gives none."""
+    second = split(20, 40, txn_id="second", seq=2)
+    results = build_lots([second, split(), row("buy")])
+    assert results.flags == []
+    assert [lot.qty_remaining for lot in results.lots] == [60]

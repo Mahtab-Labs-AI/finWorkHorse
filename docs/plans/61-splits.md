@@ -297,11 +297,11 @@ Each PR has its own issue and branch, starts after the one before it is merged, 
 
 **PR 3: use it for stored transactions** (`CALC_VERSION` 2)
 
-- [ ] C05, the new L03, and P01 to P07 through `build_lots`: failing first.
-- [ ] Failing unit tests of what stays flagged: no `qty_before`, no quantity, a negative one, an option, no security.
-- [ ] Failing database tests: P01 to P07 saved exactly, and C05 in `audit_log`, there and back. The tests of #202 start from version 1 explicitly, because the real version is now 2.
-- [ ] `stored.py`, `rebuild.py`, `version.py`. The Schwab check passes `None`, and H08 must not change.
-- [ ] `data-model.md`: `qty_open` after a split, and `needs_review`. Notes on #50, #55, #58, #62 and #194.
+- [x] C05, the new L03, and P01 to P07 through `build_lots`: failing first.
+- [x] Failing unit tests of what stays flagged: no `qty_before`, no quantity, a negative one, an option, no security.
+- [x] Failing database tests: P01 to P07 saved exactly, and C05 in `audit_log`, there and back. The tests of #202 start from version 1 explicitly, because the real version is now 2.
+- [x] `stored.py`, `rebuild.py`, `version.py`. The Schwab check passes `None`, and H08 must not change.
+- [x] `data-model.md`: `qty_open` after a split, and `needs_review`. Notes on #50, #55, #58, #62 and #194.
 
 **PR 4: compare splits in the Schwab check**
 
