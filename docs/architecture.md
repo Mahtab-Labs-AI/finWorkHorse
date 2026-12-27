@@ -247,6 +247,19 @@ Banks rename, move, add and remove columns, and change the words for kinds of ro
   - A new fee column that the user ignores or keeps as text, when Amount is before fees. The trade matches to the cent and the fee is lost. Example: a sell of 5 × $20.00 with Amount $100.00 and an ignored "Reg Fee" of $0.01.
 - **Column names can hold personal details,** so errors and logs name our field, never the file's column. They never show a word either.
 
+### Logs
+
+**The first rule is never to log a secret.** As a second layer, `api/log_redaction.py` replaces secrets with `[redacted]` in the finished text of every log line, tracebacks and uvicorn's own lines included. It starts before the settings are read.
+
+- **By exact value:** every environment variable whose name ends in `SECRET`, `PASSWORD`, `TOKEN`, `KEY` or `KEYS`, and the password in every `*_URL`. Also percent-encoded, escaped in JSON or a Python string, or split over several lines.
+- **By shape or name:** `Bearer` and `Basic` credentials, ID tokens, AI keys, passwords in URLs, our cookies and CSRF header, email addresses, and values named like a secret in a query string, a form, JSON or a Python object, such as `code`, `state` or `access_token`. `code`, `state` and `nonce` are also ordinary words, so `code=400` with nothing around it stays.
+- **PostgreSQL's `DETAIL:` and `CONTEXT:`,** which can quote a saved value.
+- **Weak passwords.** One with fewer than 8 characters, or only lower-case letters and fewer than 16, isn't hidden by its value: `postgres` would blank out ordinary words. It is still hidden in a URL.
+- **Long lines.** A visitor chooses the address in the access line, and it is written on the event loop, so a slow pattern would hold everyone up. Every pattern takes linear time, and a new one needs a case in `test_a_long_line_is_quick`. As a safety net, a line over 10,000 characters is cut to about its first 9,000, with a note. Who sent a request and how it ended stay.
+- **When a line can't be shown,** such as a log call with wrong arguments, the log names only the place and the kind of error. A line that can't be written, for example to a full disk, is lost without a message.
+
+**Not covered:** a secret with no known value, shape or name; a token of a known shape that is split over two lines; the part of an email address before a `/`; `print` and Python warnings, which don't use the log; a log handler added after the start, such as SQLAlchemy's `echo=True`; and the logs of other programs, such as PostgreSQL or a proxy.
+
 ### Sign-in sessions
 
 The API keeps each session in Redis, and the browser holds only a random ID in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie ([ADR-0007](adr/0007-sign-in-and-identity-provider.md)). The email allowlist applies to every provider.
@@ -254,7 +267,7 @@ The API keeps each session in Redis, and the browser holds only a random ID in a
 - **Signing in.** `/auth/{provider}/sign-in` keeps a one-time `state`, nonce and PKCE verifier in Redis for 10 minutes, under a cookie of its own, and redirects to the provider. The callback refuses an answer that this browser didn't ask for before it sends anything to the provider. Then it exchanges the code, checks the ID token and the allowlist, and only then calls `auth_resolve_user`. The new session replaces the browser's old one in one Redis transaction.
 - **After signing in** the browser always goes to the start page, so there is no return address that could lead to another site.
 - **A failed sign-in** goes to `/sign-in?error=` with `try_again`, `cancelled`, `not_allowed`, `mfa_required` or `unavailable`, and never with the provider's text. A session that was there stays, unless the new one had already started when its answer was lost. The page itself is #35.
-- **Logs** hold no code, `state`, token, email or subject. The API cuts the query string from uvicorn's access log for `/api/v1/auth/`; a proxy in front of it must do the same.
+- **Logs** hold no code, `state`, token, email or subject. The API cuts the query string from uvicorn's access log for `/api/v1/auth/`; a proxy in front of it must do the same. The redaction below is a second layer.
 
 - **Expiry.** A session ends after 1 hour without a request, and always after 12 hours. Signing out ends it at once. It also ends when the API restarts with other providers, another allowlist, another `AUTH_REQUIRE_MFA` or another client secret.
 - **CSRF.** Any request other than GET, HEAD or OPTIONS needs the token from `GET /auth/session` in the `X-CSRF-Token` header, or it gets a 403.

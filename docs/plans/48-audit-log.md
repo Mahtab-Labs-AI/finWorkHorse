@@ -19,8 +19,8 @@ Also asked for PR 1: tests that `entity_id` never shows another user's entry, th
 
 | PR | What | Migration | Estimated lines | Starts |
 | --- | --- | --- | --- | --- |
-| 1 | `audit_log` table and the function that writes to it (#236) | **0014**, label `schema-change` | 340 | Now |
-| 2 | Log redaction | No | 250 | After #213, when the maintainer says so |
+| 1 | `audit_log` table and the function that writes to it (#236) | **0014**, label `schema-change` | 340 | Merged in #237 |
+| 2 | Log redaction (#239) | No | 250 | Now |
 | 3 | Encryption helper, `.env.example` | No | 300 | After #213, when the maintainer says so |
 | 4 | Log each sign-in | No | 90 | After PR 1 and #213, when the maintainer says so |
 
@@ -137,6 +137,12 @@ def record(conn: Connection, user_id: UUID, *entries: Entry) -> None
 **Downgrade:** drops the table, which removes its index, policy and rights. `make migrations-check` proves that the catalog is then the same as before 0014. The log rows are lost, so on a real database take a backup first.
 
 ## PR 2: log redaction
+
+**Status:** started on 2026-12-26 as issue #239. Three things differ from the plan below:
+
+- **No new handler on the root logger.** Python's fallback handler, which already prints our warnings, is wrapped instead. So levels and looks stay the same, and no line can appear twice.
+- **Lines over 10,000 characters are cut,** as a safety net against a slow pattern.
+- **Weak passwords,** such as `postgres`, are hidden only in URLs and query strings, not by their value. Otherwise ordinary words would disappear from harmless lines. This replaces the limit of 8 characters alone.
 
 **Today:** the app has no logging setup of its own. Uvicorn prints its lines through two handlers, and our warnings go through Python's fallback.
 

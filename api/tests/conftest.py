@@ -15,6 +15,15 @@ from api.main import app
 USER_ID = UUID("0193f3a0-0000-7000-8000-00000000000a")
 
 
+@pytest.fixture(autouse=True)
+def _unredacted_logs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Redaction would also hide a leak from the tests that look for one in what we log.
+
+    Its own tests start a real server.
+    """
+    monkeypatch.setattr("api.main.install_redaction", lambda: None)
+
+
 @pytest.fixture
 def redis() -> FakeRedis:
     return FakeRedis()
