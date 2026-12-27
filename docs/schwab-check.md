@@ -21,7 +21,7 @@ Don't open and save the files in a spreadsheet first. That can change dates and 
 
 Schwab limits how many rows one export has. A file with exactly 1,500 or 10,000 rows may be cut off, so the program refuses it.
 
-- **Divide by date.** Export shorter ranges. Each one starts the day after the one before it ended.
+- **Split by date.** Export shorter ranges. Each one starts the day after the one before it ended.
 - **Overlaps are refused.** No day may be in two files.
 - **Check for gaps yourself.** Write the ranges down and check that no day is missing. The file doesn't state its range, so the program can't see a gap.
 - **A range without any activity** gives an empty file, which is refused. Make it part of the next range.
@@ -89,7 +89,7 @@ The column "What" says what a row is:
 
 | Kind | What it means, and what to do |
 | --- | --- |
-| split of a different number of shares: older history is probably missing | Before the split, Schwab had more or fewer shares than your files lead to. Export the older transactions too, and run the program again. If the split came with a new ticker, no file is missing: the older shares are still under the old one (see step 6) |
+| split of a different number of shares: older history is probably missing | Before the split, Schwab had more or fewer shares than your files lead to. Export the older transactions too, and run the program again. If you have them all, look for a gap between two files. If the split came with a new ticker, no file is missing: the older shares are still under the old one (see step 6) |
 | split | Schwab's rows for the split aren't one clear pair, for example two splits of one ticker on the same day. Nothing you can do yet |
 
 If something else also leaves the ticker out, such as a reinvested dividend, only that is shown, because it can be why the shares differ. **Cash in lieu** still leaves its ticker out, as a "corporate action": Schwab gives the dollars, but not the fraction of a share.
@@ -103,7 +103,7 @@ If something else also leaves the ticker out, such as a reinvested dividend, onl
 | only at Schwab | Shares from before the first file, shares moved in, a missing file, or **the new ticker after a change** |
 | only on our side | Shares moved out, a missing sale, or **the old ticker after a change**. With the fact "sold more than the files bought", the purchase is missing |
 | quantity | A missing file, shares moved in or out, or shares from before the first file |
-| cost | A wash sale, lots that you picked by hand, average cost, or a spin-off that moved part of the cost |
+| cost | A wash sale, lots that you picked by hand, average cost, a spin-off that moved part of the cost, or **a split whose cash in lieu isn't in the file yet or doesn't name the ticker**. Our shares then still have the cost of the fraction that Schwab paid out |
 
 **A line that is only on one side often has a partner.** After a ticker change or a merger, the old ticker is "only on our side" and the new one is "only at Schwab". The program never links them, not even if the figures are equal, because that would be a guess. To check it yourself:
 
