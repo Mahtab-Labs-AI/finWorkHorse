@@ -3,7 +3,9 @@ import { vi } from "vitest";
 export const SESSION = "/api/v1/auth/session";
 export const PROVIDERS = "/api/v1/auth/providers";
 export const SIGN_OUT = "/api/v1/auth/sign-out";
-export const SESSION_INFO = { provider: "google", amr: [], mfa_reported: false, csrf_token: "csrf-1" };
+export const SESSION_INFO = {
+  provider: "google", amr: [], mfa_reported: false, csrf_token: "csrf-1", idle_seconds: 3600, seconds_left: 43200,
+};
 
 export type Answer = () => Response | Promise<Response>;
 

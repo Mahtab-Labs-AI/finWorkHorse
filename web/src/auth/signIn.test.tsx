@@ -15,8 +15,9 @@ function expectNothingOfTheApp() {
 describe("before anyone is known to be signed in", () => {
   it("shows no menu and no page until the API has answered", async () => {
     let answer: (response: Response) => void = () => undefined;
-    fakeApi({ [SESSION]: () => new Promise((resolve) => (answer = resolve)) });
+    const asked = fakeApi({ [SESSION]: () => new Promise((resolve) => (answer = resolve)) });
     await openApp("/risk");
+    await vi.waitFor(() => expect(asked).toEqual([SESSION]));
     expect(screen.getByRole("status")).toHaveTextContent("Loading…");
     expect(document.title).toBe("Loading · finWorkHorse");
     expectNothingOfTheApp();

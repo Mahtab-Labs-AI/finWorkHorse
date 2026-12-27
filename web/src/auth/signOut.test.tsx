@@ -54,12 +54,13 @@ describe("Sign out", () => {
 
   it("hides the app before the answer, then starts again at the sign-in page", async () => {
     let answer: (response: Response) => void = () => undefined;
-    await signOutOf("/risk", { [SIGN_OUT]: () => new Promise((resolve) => (answer = resolve)) });
+    const asked = await signOutOf("/risk", { [SIGN_OUT]: () => new Promise((resolve) => (answer = resolve)) });
     expect(screen.getByRole("status")).toHaveTextContent("Signing out…");
     expect(screen.getByRole("main")).toHaveFocus();
     expectNoFigures();
     expect(reload).not.toHaveBeenCalled();
 
+    await vi.waitFor(() => expect(asked).toContain(SIGN_OUT));
     answer(await done());
     await waitFor(() => {
       expect(reload).toHaveBeenCalledExactlyOnceWith("/sign-in");

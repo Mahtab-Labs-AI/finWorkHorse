@@ -18,6 +18,8 @@ export function setCsrfToken(token: string) {
   csrfToken = token;
 }
 
+export const isCsrfToken = (token: string) => token === csrfToken;
+
 /** The API refuses a request that changes data without the session's token. */
 const sendCsrfToken: Middleware = {
   onRequest({ request }) {
