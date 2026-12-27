@@ -1,4 +1,5 @@
 import { api, isCsrfToken, setCsrfToken } from "../api/client";
+import { markSignOut, tellOtherTabs } from "./otherTabs";
 import { now, startClock } from "./sessionClock";
 
 export type SessionStatus = "signed-in" | "signed-out" | "unreachable";
@@ -41,20 +42,36 @@ export async function compareSession(): Promise<"same" | "ended" | "unreachable"
   return "same";
 }
 
+const isSignedOut = (status: number) => status === 204 || status === 401; // 401: it had already ended.
+
+/** Tells the other tabs by itself, because the answer may come after we stopped waiting, or never. */
+async function postSignOut() {
+  const onClose = () => {
+    tellOtherTabs("soon");
+  };
+  window.addEventListener("pagehide", onClose);
+  markSignOut();
+  try {
+    // keepalive: the browser finishes it even if the person closes the tab at once.
+    const { response } = await api.POST("/api/v1/auth/sign-out", { keepalive: true });
+    if (isSignedOut(response.status)) tellOtherTabs("changed");
+    return response.status;
+  } finally {
+    window.removeEventListener("pagehide", onClose);
+  }
+}
+
 /** Ends the session. False when the API didn't confirm it: the person may still be signed in. */
 export async function signOut(): Promise<boolean> {
   try {
-    // keepalive: the browser finishes it even if the person closes the tab at once.
-    const post = async () =>
-      (await inTime(api.POST("/api/v1/auth/sign-out", { keepalive: true }))).response.status;
-    let status = await post();
+    let status = await inTime(postSignOut());
     if (status === 403) {
       // Another tab signed in since, so the token is out of date. Once only, never in a loop.
       // A 401 here confirms nothing: the API has the session, but refuses it since its settings changed.
       if ((await checkSession()) !== "signed-in") return false;
-      status = await post();
+      status = await inTime(postSignOut());
     }
-    return status === 204 || status === 401; // 401: it had already ended.
+    return isSignedOut(status);
   } catch {
     return false;
   }

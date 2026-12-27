@@ -5,6 +5,9 @@ import { afterEach, beforeEach, vi } from "vitest";
 // jsdom has no layout, and the router scrolls after navigation.
 window.scrollTo = vi.fn();
 
+// Node has one that also reaches apps from earlier tests. sessionEnd.test.tsx brings its own.
+Reflect.deleteProperty(globalThis, "BroadcastChannel");
+
 // Set here, before any test imports the API client, which keeps the fetch it finds first.
 globalThis.fetch = vi.fn();
 

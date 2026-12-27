@@ -13,6 +13,8 @@
 >
 > **Added to PR 3** (approved 2026-12-27): signing out also deletes a session that the API refuses only because the sign-in settings changed.
 >
+> **Changed while building PR 5:** it became two PRs because of its size, #271 and the one that closes #253. Every start of the app, except one that it causes itself, tells the other tabs, not only a sign-in, because a sign-in can also end in a new tab. So does an unconfirmed sign-out. The others stay if the session is still there.
+>
 > **Issues:** #249 (PR 1), #250 (PR 2), #251 (PR 3), #252 (PR 4), #253 (PR 5). PR 6 closes #35.
 
 ## In short

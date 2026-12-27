@@ -17,6 +17,9 @@ export function startClock(sent: Moment, idleSeconds: number, secondsLeft: numbe
   sessionUsed(sent);
 }
 
+/** Whether the API was asked less than this long after a moment, so that its answer may be too old. */
+export const askedTooSoon = (after: Moment, seconds: number) => checked.steady <= after.steady + seconds * 1000;
+
 /** A request that succeeded, by when it was sent. Answers can arrive in another order. */
 export function sessionUsed(sent: Moment) {
   if (sent.steady > used.steady) used = sent;
