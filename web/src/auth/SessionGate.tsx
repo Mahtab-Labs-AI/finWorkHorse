@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 
 import { EmptyState, ErrorState, LoadingState } from "../components/states";
 import { Standalone } from "../layout/Standalone";
-import { checkSession, signOut } from "./api";
+import { checkSession, compareSession, signOut } from "./api";
 import { LeavingPage } from "./LeavingPage";
 import { tellAboutStart, tellOtherTabs } from "./otherTabs";
 import { reload } from "./reload";
@@ -59,6 +59,12 @@ export function SessionGate({ children }: { children: ReactNode }) {
       setLeaving(ending);
     });
     if (ending === "ended") reload();
+    if (ending !== "another") return;
+    // Only the API can cause a restart. A cache that gives old answers would cause one after another.
+    void compareSession().then((answer) => {
+      if (answer === "ended") reload();
+      else setLeaving("unreachable");
+    });
   }, []);
   useSessionEnd(screen === "signed-in" && !leaving, end);
 

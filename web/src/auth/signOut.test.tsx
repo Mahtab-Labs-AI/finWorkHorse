@@ -185,14 +185,15 @@ describe("Sign out", () => {
     ];
     await signOutOf("/risk", {
       [SESSION]: inTurn(session("secret-1"), session("secret-2")),
-      [SIGN_OUT]: inTurn(refused, outage, done),
+      [SIGN_OUT]: inTurn(refused, outage, refused, done),
     });
     await screen.findByRole("alert");
     press("Try again");
     await waitFor(() => {
       expect(reload).toHaveBeenCalled();
     });
-    expect(tokensSent()).toEqual(["secret-1", "secret-2", "secret-2"]);
+    // The other session's token is never kept, so each try fetches it again.
+    expect(tokensSent()).toEqual(["secret-1", "secret-2", "secret-1", "secret-2"]);
     const written = JSON.stringify([spies.map((spy) => spy.mock.calls), reload.mock.calls]);
     expect(written).not.toContain("secret-");
     expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie])).not.toContain("secret-");

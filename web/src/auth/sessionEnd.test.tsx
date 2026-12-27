@@ -3,7 +3,7 @@ import { useContext } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  type Answer, fakeApi, SESSION, SESSION_INFO, SIGN_OUT, signedOut, silence,
+  type Answer, fakeApi, MARK, SESSION, SESSION_INFO, SIGN_OUT, signedOut, silence,
 } from "../test/fakeApi";
 
 const reload = vi.hoisted(() => vi.fn());
@@ -14,8 +14,8 @@ const FIGURE = "123,456.78";
 const ok: Answer = () => Response.json({});
 const fails = (status: number): Answer => () => new Response("", { status });
 // Other numbers than the real ones: the clock must use what the API says.
-const session = (csrf_token = "secret-1"): Answer => () =>
-  Response.json({ ...SESSION_INFO, csrf_token, idle_seconds: 100, seconds_left: 1000 });
+const session = (mark = "mark-1"): Answer => () =>
+  Response.json({ ...SESSION_INFO, csrf_token: `token of ${mark}`, idle_seconds: 100, seconds_left: 1000 }, { headers: { [MARK]: mark } });
 
 /** The browser's channel between tabs. As there, a channel doesn't hear its own messages. */
 class Channel extends EventTarget {
@@ -183,7 +183,7 @@ describe("asking again who is signed in", () => {
   const others: [string, Answer, "stays" | "ends"][] = [
     ["the same session", session(), "stays"],
     ["nobody", signedOut, "ends"],
-    ["another session", session("secret-2"), "ends"],
+    ["another session", session("mark-2"), "ends"],
   ];
 
   it.each([...others, ["no answer", fails(503), "stays"] as const])(
@@ -221,6 +221,19 @@ describe("asking again who is signed in", () => {
     answer(await session()()); // which was true before the event
     await settle();
     expect(asked.filter((path) => path === SESSION)).toHaveLength(2);
+    expect(isShown()).toBe(false);
+  });
+
+  it("asks once more after a message in the same moment as a check, because browsers round the time", async () => {
+    const { answering } = await open();
+    vi.spyOn(performance, "now").mockReturnValue(performance.now());
+    const answer = hold(answering, SESSION);
+    showTab();
+    await settle();
+    answering[SESSION] = signedOut;
+    fromAnotherTab("maybe");
+    answer(await session()());
+    await settle();
     expect(isShown()).toBe(false);
   });
 
@@ -264,7 +277,7 @@ describe("asking again who is signed in", () => {
     fromAnotherTab("maybe");
     await settle();
     expect(isShown()).toBe(true);
-    answering[SESSION] = session("secret-2");
+    answering[SESSION] = session("mark-2");
     await api.GET("/api/v1/lots");
     await settle();
     expect(asked).toEqual([SESSION, LOTS, SESSION]);
@@ -277,7 +290,7 @@ describe("asking again who is signed in", () => {
     fromAnotherTab("maybe");
     await settle();
     await api.GET("/api/v1/lots"); // perhaps already another person's
-    answering[SESSION] = session("secret-2");
+    answering[SESSION] = session("mark-2");
     answer(await fails(503)());
     await settle();
     expect(asked).toEqual([SESSION, LOTS, SESSION]);
@@ -452,5 +465,148 @@ describe("telling the other tabs", () => {
     showTab();
     await settle();
     expect(isShown()).toBe(false);
+  });
+});
+
+describe("an answer that isn't for this tab's session", () => {
+  const SECRET = "987,654.32";
+  /** Another person's answer, with their text wherever an answer can carry some. */
+  const theirs = (status: number, mark = "mark-2"): Answer => () =>
+    new Response(JSON.stringify({ detail: SECRET }), {
+      status, statusText: SECRET, headers: { [MARK]: mark, "X-Other": SECRET },
+    });
+  /** Everything that a page gets. */
+  const all = ({ data, error, response }: { data?: unknown; error?: unknown; response: Response }) =>
+    JSON.stringify([data, error, response.status, response.statusText, response.url, [...response.headers]]);
+  const STATUSES = [200, 401, 403, 404, 422, 500, 503];
+
+  it.each(STATUSES)("never reaches the page, which is hidden before it can go on: %i", async (status) => {
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const said = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name));
+    const { asked, answering, api } = await open({ [LOTS]: theirs(status) });
+    answering[SESSION] = session("mark-2");
+    let shown: boolean | undefined;
+    const answer = await api.GET("/api/v1/lots").finally(() => (shown = isShown()));
+    expect(shown).toBe(false);
+    expect(answer.data).toBeUndefined();
+    expect(all(answer)).toBe(
+      '[null,{"detail":"This answer was for another session"},502,"","",[["content-type","application/json"]]]',
+    );
+    await settle();
+    expect(asked).toEqual([LOTS, SESSION]);
+    expect(reload).toHaveBeenCalledExactlyOnceWith();
+    expect(document.documentElement.outerHTML).not.toContain(SECRET);
+    said.forEach((spy) => { expect(spy).not.toHaveBeenCalled(); });
+  });
+
+  it.each([
+    ["nobody is signed in", signedOut, 1, /Loading…/],
+    ["the session is the same", session(), 0, /can't be reached/],
+    ["there is no answer", fails(503), 0, /can't be reached/],
+  ] as const)("restarts only if the API confirms it: %s", async (_, check, restarts, shows) => {
+    const { asked, answering, api } = await open({ [LOTS]: theirs(200) });
+    answering[SESSION] = check;
+    await Promise.all([1, 2, 3].map(() => api.GET("/api/v1/lots")));
+    await settle();
+    expect(asked).toEqual([LOTS, LOTS, LOTS, SESSION]);
+    expect(reload).toHaveBeenCalledTimes(restarts);
+    expect(isShown()).toBe(false);
+    expect(screen.getByRole("main")).toHaveTextContent(shows);
+  });
+
+  it.each(STATUSES)("never reaches the page without a mark either, and the tab asks: %i", async (status) => {
+    const { asked, answering, api } = await open({ [LOTS]: theirs(status, "none") });
+    const answers = await Promise.all([1, 2, 3].map(() => api.GET("/api/v1/lots")));
+    answers.forEach((answer) => {
+      expect(answer.error).toEqual({ detail: "This answer didn't come from the API" });
+      expect(all(answer)).not.toContain(SECRET);
+    });
+    await settle();
+    expect(asked).toEqual([LOTS, LOTS, LOTS, SESSION]);
+    expect(isShown()).toBe(true);
+    answering[SESSION] = session("mark-2");
+    await api.GET("/api/v1/lots");
+    await settle();
+    expect(isShown()).toBe(false);
+    expect(reload).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it("stays in an outage, and makes up for the check afterwards", async () => {
+    const { asked, answering, api } = await open();
+    const outage: Answer = () => new Response("", { status: 502, headers: { [MARK]: "none" } });
+    Object.assign(answering, { [LOTS]: outage, [SESSION]: outage });
+    const { error } = await api.GET("/api/v1/lots");
+    expect(error).toBeDefined();
+    await settle();
+    expect(isShown()).toBe(true);
+    Object.assign(answering, { [LOTS]: ok, [SESSION]: session() });
+    await api.GET("/api/v1/lots");
+    await settle();
+    expect(asked).toEqual([LOTS, SESSION, LOTS, SESSION]);
+    expect(isShown()).toBe(true);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("hides if a 401 comes during the check that an outage caused, and that gets no answer", async () => {
+    const { asked, answering, api } = await open({ [LOTS]: theirs(502, "none") });
+    const [refused, check] = [hold(answering, "/api/v1/transactions"), hold(answering, SESSION)];
+    const slow = api.GET("/api/v1/transactions");
+    await api.GET("/api/v1/lots");
+    refused(await signedOut());
+    await slow;
+    check(await fails(503)());
+    await settle();
+    expect(asked).toEqual(["/api/v1/transactions", LOTS, SESSION]);
+    expect(isShown()).toBe(false);
+  });
+
+  it("hides after a 401 without a mark if there is no answer", async () => {
+    const { answering, api } = await open({ [LOTS]: theirs(401, "none") });
+    answering[SESSION] = fails(503);
+    await api.GET("/api/v1/lots");
+    await settle();
+    expect(isShown()).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("is told by the session that the request was for, not by when the answer comes", async () => {
+    const { asked, answering, api } = await open();
+    const answer = hold(answering, LOTS);
+    const slow = api.GET("/api/v1/lots");
+    await settle();
+    answering[SESSION] = session("mark-2"); // now another person signs in
+    answer(Response.json({ ours: true }));
+    expect((await slow).data).toEqual({ ours: true });
+    expect(asked).toEqual([LOTS]);
+  });
+
+  it("is still refused after a sign-out that found another session", async () => {
+    const { answering, api } = await open({ [SIGN_OUT]: fails(403), [LOTS]: theirs(200) });
+    answering[SESSION] = session("mark-2");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await settle();
+    expect((await api.GET("/api/v1/lots")).data).toBeUndefined();
+    // Nor can this page change the other person's data: the API refuses its old token.
+    await (api as unknown as { POST: (path: string) => Promise<unknown> }).POST(LOTS);
+    const sent = vi.mocked(fetch).mock.calls.map(([request]) => (request as Request).headers.get("X-CSRF-Token"));
+    expect(sent.filter(Boolean)).toEqual(["token of mark-1", "token of mark-2", "token of mark-1"]);
+  });
+
+  it("is still refused, and this page's token kept, when the page asks again and finds another session", async () => {
+    const { answering, api } = await open({ [LOTS]: theirs(200) });
+    answering[SESSION] = session("mark-2");
+    const { checkSession } = await import("./api");
+    await checkSession();
+    expect((await api.GET("/api/v1/lots")).data).toBeUndefined();
+    await (api as unknown as { POST: (path: string) => Promise<unknown> }).POST(LOTS);
+    const [change] = vi.mocked(fetch).mock.lastCall ?? [];
+    expect((change as Request).headers.get("X-CSRF-Token")).toBe("token of mark-1");
+  });
+
+  it("doesn't open the app, and doesn't restart it, when the session has no mark", async () => {
+    await open({ [SESSION]: session("none") }, "/", /can't be reached/);
+    await settle();
+    expect(isShown()).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
   });
 });
