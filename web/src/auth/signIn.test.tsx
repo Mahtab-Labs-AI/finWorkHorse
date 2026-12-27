@@ -129,17 +129,50 @@ describe("the sign-in page", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it.each(["try_again", "", "made-up <b>text</b>", "a&error=b"])(
-    "says that a sign-in failed, without the address's text: ?error=%s",
-    async (code) => {
-      fakeApi({ [SESSION]: signedOut, [PROVIDERS]: providers("google") });
-      await openApp(`/sign-in?error=${code}`);
-      const alert = await screen.findByRole("alert");
-      expect(alert).toHaveTextContent(/^Sign-in didn't workTry again\.$/);
-      expect(document.body).not.toHaveTextContent(/made-up|try_again/);
-      expect(await screen.findByRole("link", { name: "Sign in with Google" })).toBeInTheDocument();
-    },
-  );
+  it.each([
+    ["try_again", "Sign-in didn't finish", "It may have taken more than 10 minutes, or been opened twice. Try again."],
+    ["cancelled", "Sign-in was cancelled", "Nothing has changed. You can sign in when you're ready."],
+    [
+      "not_allowed",
+      "This account can't sign in here",
+      "finWorkHorse is invite-only. Use the account that was invited, and check that its email address is verified. " +
+        "Otherwise ask the person who runs this app.",
+    ],
+    [
+      "mfa_required",
+      "A second sign-in step is needed",
+      "This app only accepts a sign-in with a second step. Turn it on in the account you sign in with, then try again.",
+    ],
+    [
+      "unavailable",
+      "Sign-in isn't available right now",
+      "The sign-in provider or this app didn't answer as expected. Wait a minute, then try again.",
+    ],
+  ])("explains a failed sign-in: %s", async (code, title, text) => {
+    fakeApi({ [SESSION]: signedOut, [PROVIDERS]: providers("google") });
+    await openApp(`/sign-in?error=${code}`);
+    expect((await screen.findByRole("alert")).textContent).toBe(title + text);
+    expect(await screen.findByRole("link", { name: "Sign in with Google" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["unknown", "made-up", "made-up"],
+    ["empty", "", "error="],
+    ["repeated", "cancelled&error=cancelled", "cancelled"],
+    ["another spelling", "Cancelled", "Cancelled"],
+    ["script-like", "<script>made-up</script>", "made-up"],
+    ["encoded", "%3Cimg src=x onerror=made-up%3E", "made-up"],
+    ["very long", "made-up".repeat(5000), "made-up"],
+    ["of every object", "constructor", "constructor"],
+    ["of every object", "__proto__", "__proto__"],
+    ["of every object", "toString", "toString"],
+  ])("gives the general message for a code that is %s, and never shows it", async (_, code, text) => {
+    fakeApi({ [SESSION]: signedOut, [PROVIDERS]: providers("google") });
+    await openApp(`/sign-in?error=${code}`);
+    expect((await screen.findByRole("alert")).textContent).toBe("Sign-in didn't workTry again.");
+    await screen.findByRole("link", { name: "Sign in with Google" });
+    expect(document.documentElement.outerHTML).not.toContain(text);
+  });
 
   it("opens Overview for someone who is already signed in", async () => {
     fakeApi({ [SESSION]: signedIn });
@@ -151,8 +184,8 @@ describe("the sign-in page", () => {
   it("offers the way back when a sign-in failed but the old session is still there", async () => {
     const asked = fakeApi({ [SESSION]: signedIn });
     await openApp("/sign-in?error=cancelled");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in didn't work");
-    expect(screen.getByRole("alert")).toHaveTextContent("You're still signed in.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in was cancelled");
+    expect(screen.getByText("You're still signed in.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to Overview" })).toHaveAttribute("href", "/");
     expectNothingOfTheApp();
     expect(asked).toEqual([SESSION]);
