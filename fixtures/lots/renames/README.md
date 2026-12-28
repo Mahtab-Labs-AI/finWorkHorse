@@ -28,3 +28,5 @@ The files have the format of [splits](../splits/README.md), with these differenc
 | T14 | Shares transferred in under `AAA` later are like a purchase, so `BBB` isn't affected. `AAA` has no lots, as after every transfer |
 | T15 | T14 with an assigned put, which brings 100 `AAA` in as a purchase of its own |
 | T16 | A payment under `AAA` after all its shares were sold could be about those that moved. The user confirmed that it isn't, so `BBB` keeps its lots. Without that it has none |
+| T17 | T15 with the put sold before the change and its shares booked under `BBB`. Their cost of 900.00 lacks the premium of 150.00, so `BBB` has no lots |
+| T18 | The same with an assigned call. The new company's 100 `AAA` could have been sold, but the sale is under `BBB`, and its gain lacks the premium |

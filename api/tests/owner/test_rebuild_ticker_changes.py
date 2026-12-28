@@ -4,6 +4,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from uuid import UUID
 
@@ -27,14 +28,10 @@ pytestmark = pytest.mark.owner
 __all__ = ["new_id"]  # A fixture
 
 UNCHANGED = [
-    (module.FIXTURES, case)
-    for module, cases in (
-        (stored, stored.CASES),
-        (splits, splits.CASES),
-        (changed, changed_rules.CASES),
-        (renames, renames.CASES),
-    )
-    for case in cases
+    *((stored.FIXTURES, case) for case in stored.CASES),
+    *((splits.FIXTURES, case) for case in splits.CASES),
+    *((changed.FIXTURES, case) for case in changed_rules.CASES),
+    *((renames.FIXTURES, case) for case in renames.CASES),
 ]
 
 
@@ -118,15 +115,14 @@ def test_the_lots_always_end_up_with_the_changes_that_are_saved(
     """A rebuild and a change to the user's ticker changes at the same moment. Whichever locks the
     account first, the other one waits for it and reads what it saved."""
 
+    only_rebuild = partial(rebuild_lots, account_id=a.account_id)
+
     def change(conn: Connection) -> None:
         lock_account(conn, a.account_id)
         if undo:
             conn.execute(text("DELETE FROM ticker_changes"))
         else:
             confirm(conn, a, new_id)
-        rebuild_lots(conn, a.account_id)
-
-    def only_rebuild(conn: Connection) -> None:
         rebuild_lots(conn, a.account_id)
 
     def second(step: Callable[[Connection], object]) -> None:
@@ -137,7 +133,8 @@ def test_the_lots_always_end_up_with_the_changes_that_are_saved(
     if undo:
         second(lambda conn: confirm(conn, a, new_id))
     second(only_rebuild)
-    steps = [only_rebuild, change] if rebuild_first else [change, only_rebuild]
+    steps: list[Callable[[Connection], None]] = [only_rebuild, change]
+    steps = steps if rebuild_first else steps[::-1]
     with ThreadPoolExecutor(1) as pool:
         with app_engine.begin() as conn:
             set_current_user(conn, a.user_id)

@@ -1,4 +1,4 @@
-"""Ticker changes beyond the golden files T01-T16 (tests/golden/test_lots_renames.py)."""
+"""Ticker changes beyond the golden files T01-T18 (tests/golden/test_lots_renames.py)."""
 
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -188,7 +188,8 @@ def test_an_assignment_can_name_the_stock_itself() -> None:
 @pytest.mark.parametrize("new_company", [True, False])
 def test_an_assigned_option_on_the_old_ticker_needs_shares_there(new_company: bool) -> None:
     put = on(LATER, "option_assignment", "PUT", asset_type="option", underlying_id="A")
-    found = flags([BOUGHT, *[NEW_COMPANY][:new_company], put], TO_B)
+    booked = on(LATER, "buy", "A", txn_id="booked", seq=2)
+    found = flags([BOUGHT, *[NEW_COMPANY][:new_company], put, booked], TO_B)
     expected = [("PUT", "unsupported_type"), ("A", "unsupported_type")]
     assert found == expected + ([] if new_company else [("B", "ticker_change")])
 
@@ -234,13 +235,37 @@ def test_a_reinvested_dividend_needs_shares_that_paid_it(new_company: bool) -> N
     assert found == [("A", "unsupported_type"), ("B", "ticker_change")][: 1 if new_company else 2]
 
 
-@pytest.mark.parametrize("kind", ["option_assignment", "option_exercise"])
-@pytest.mark.parametrize("right", ["C", "P", None])
-def test_an_option_that_brings_shares_in_is_a_purchase(kind: str, right: str | None) -> None:
-    """An assigned put or an exercised call. The others take shares away, and there are none."""
+BRINGS, TAKES = {("buy", True), ("buy", False)}, {("sell", True)}
+
+
+@pytest.mark.parametrize("held", [True, False])
+@pytest.mark.parametrize(
+    ("kind", "right", "fitting"),
+    [
+        ("option_assignment", "P", BRINGS),
+        ("option_exercise", "C", BRINGS),
+        ("option_assignment", "C", TAKES),
+        ("option_exercise", "P", TAKES),
+        ("option_assignment", None, {("buy", True), ("sell", True)}),
+    ],
+)
+def test_an_option_belongs_to_the_ticker_that_its_shares_are_booked_under(
+    kind: str, right: str | None, fitting: set[tuple[str, bool]], held: bool
+) -> None:
+    """Whether another company's shares are held under the old ticker says nothing about whose
+    option it was. They are only needed if shares are taken away."""
     option = on(LATER, kind, "OPTION", **PUT, option_right=right)
-    brings = (kind, right) in {("option_assignment", "P"), ("option_exercise", "C")}
-    assert (("B", "ticker_change") in flags([BOUGHT, option], TO_B)) != brings
+
+    def withheld(*shares: StoredTransaction) -> bool:
+        rows = [BOUGHT, *[NEW_COMPANY][:held], option, *shares]
+        return ("B", "ticker_change") in flags(rows, TO_B)
+
+    assert withheld()
+    for side in ("buy", "sell"):
+        booked = on(LATER, side, "A", txn_id="booked", seq=2)
+        assert withheld(booked) != ((side, held) in fitting)
+        assert withheld(replace(booked, security_id="B"))
+        assert withheld(replace(booked, trade_date=LATER + timedelta(days=1)))
 
 
 def test_the_users_word_counts_only_for_its_own_change_and_row() -> None:
