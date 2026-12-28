@@ -216,15 +216,22 @@ def test_a_withheld_old_ticker_still_counts_its_shares(before: int, withheld: bo
 PUT = {"asset_type": "option", "underlying_id": "A"}
 
 
-@pytest.mark.parametrize("kind", ["transfer_in", "dividend_reinvestment"])
 @pytest.mark.parametrize(("qty", "withheld"), [(20, False), (0, True), (-20, True), (None, True)])
-def test_shares_that_only_arrive_are_a_purchase(kind: str, qty: int | None, withheld: bool) -> None:
+def test_shares_that_are_transferred_in_are_a_purchase(qty: int | None, withheld: bool) -> None:
     """The new company starts with them, so its next split fits too."""
-    came = on(date(2025, 8, 1), kind, "A", qty=None if qty is None else Decimal(qty))
+    came = on(date(2025, 8, 1), "transfer_in", "A", qty=None if qty is None else Decimal(qty))
     after = split(20, 5, security_id="A", trade_date=LATER)
     found = build_lots([BOUGHT, came, after], [TO_B]).flags
     flagged = [flag.txn_id for flag in found if flag.reason == "ticker_change"]
     assert flagged == ([came.txn_id, after.txn_id] if withheld else [])
+
+
+@pytest.mark.parametrize("new_company", [True, False])
+def test_a_reinvested_dividend_needs_shares_that_paid_it(new_company: bool) -> None:
+    """Without any under the old ticker, those that moved may have paid it, and got the new ones."""
+    reinvested = on(LATER, "dividend_reinvestment", "A", qty=Decimal("0.5"))
+    found = flags([BOUGHT, *[NEW_COMPANY][:new_company], reinvested], TO_B)
+    assert found == [("A", "unsupported_type"), ("B", "ticker_change")][: 1 if new_company else 2]
 
 
 @pytest.mark.parametrize("kind", ["option_assignment", "option_exercise"])

@@ -170,8 +170,8 @@ def _left_behind(
 
     It is about another company only if the shares under that ticker at the time fit: exactly the
     broker's number before a split. Another action needs any at all, and as many as it takes away.
-    One that only brings shares in needs none, like a purchase. The user can also confirm that a
-    row is about another company, for one change at a time.
+    One that can bring in a company's first shares needs none, like a purchase. The user can also
+    confirm that a row is about another company, for one change at a time.
     """
     # An action takes effect before the market opens, so it comes before the trades of its day.
     trades = _in_order(row for row in transactions if row.type in ("buy", "sell"))
@@ -208,10 +208,11 @@ def _left_behind(
 
 
 def _brings_shares(row: StoredTransaction) -> bool:
-    """Whether the row only adds shares. Those of an option arrive as a buy of their own."""
+    """Whether the row only adds shares, and can be the first of a company. Those of an option
+    arrive as a buy of their own. A reinvested dividend is never the first: shares paid it."""
     if row.type in DELIVERIES:
         return (row.type, row.option_right) in BUYING
-    return row.type in ("transfer_in", "dividend_reinvestment") and (row.qty or ZERO) > 0
+    return row.type == "transfer_in" and (row.qty or ZERO) > 0
 
 
 def _is_cash(row: StoredTransaction) -> bool:

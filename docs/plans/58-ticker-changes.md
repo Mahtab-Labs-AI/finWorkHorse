@@ -25,7 +25,7 @@
 - **A migration is needed,** which the issue doesn't mention (question 2).
 - **Schwab's reorganization rows stay in review.** They follow spin-offs, and both are done in v1 (#268, question 3).
 - **Price history and the final value of a delisted stock can't be built yet.** There are no prices before #64 and no valuation before #69 (question 4).
-- **Six PRs, about 2,114 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
+- **Six PRs, about 2,122 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
 
 ## What we have today
 
@@ -71,7 +71,8 @@ A change has three parts: old security, new security, and the **first day under 
    - Usually the day is too early, and a later one fits: T09.
    - If older rows of the other company are missing, BBB is withheld without need, until they are imported. That is too careful, but not wrong.
    - **Decided on 2026-12-27** ([comment](https://github.com/Mahtab-Labs-AI/finWorkHorse/issues/58#issuecomment-8125436188)), because the rule was too careful in cases that no import can clear, and PR 5 refuses a change that causes a new flag:
-     1. **A row that only brings shares in counts as a purchase:** a transfer in, a reinvested dividend, an assigned put or an exercised call. It stays with AAA, doesn't withhold BBB, and confirming returns it as left behind. T14 and T15.
+     1. **A row that only brings shares in counts as a purchase:** a transfer in, an assigned put or an exercised call. It stays with AAA, doesn't withhold BBB, and confirming returns it as left behind. T14 and T15.
+        - *Changed on 2026-12-27, after the code review of PR 4:* a reinvested dividend counts as a purchase only if AAA has shares at that time. Without any, the shares that moved to BBB may have paid it, and BBB would silently miss the new ones. So BBB is withheld until the user confirms the row, as in case 2.
      2. **For three other cases the user decides:** a return of capital after all shares of the other company were sold, a split of a short position, and an account that never held AAA before the first day. PR 5 shows the rows, and the user may confirm that they are about another company. Without that, BBB stays withheld. T16.
 
      PR 4 changes `build_lots` for both, before `CALC_VERSION` becomes 3. Until then the first version applies, and it is only too careful.
@@ -435,9 +436,9 @@ The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvest
 | 1b. Rule 5 | 47 | 144 | 38 | 2 | 231 |
 | 2. Schwab check | 60 | 130 | 65 | 34 | 289 |
 | 3. Migration | 102 | 308 | 0 | 37 | 447 |
-| 4. Rebuild | 43 | 294 | 40 | 5 | 382 |
+| 4. Rebuild | 44 | 301 | 40 | 5 | 390 |
 | 5. Confirm and undo | 130 | 175 | 0 | 10 | 315 |
-| **Together** | 498 | 1239 | 288 | 89 | **2,114** |
+| **Together** | 499 | 1246 | 288 | 89 | **2,122** |
 
 Without this file. All but PR 5 are measured. PR 3 and 4 grew with the decision about rule 5.
 
