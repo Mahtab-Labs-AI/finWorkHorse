@@ -1,15 +1,18 @@
 import { useEffect } from "react";
 
-import { api } from "../api/client";
+import { api, refusalOf } from "../api/client";
 import { compareSession } from "./api";
 import { heard, onOtherTab, type TabMessage } from "./otherTabs";
 import { askedTooSoon, type Moment, now, sessionUsed, timeIsOver } from "./sessionClock";
 
-export type Ending = "ended" | "paused" | "unreachable";
+/** "another": an answer was for another session. The figures go at once, before the API is asked. */
+export type Ending = "ended" | "paused" | "unreachable" | "another";
 /** After "refused" the session has probably ended, so the figures are hidden if there is no answer. */
 type Reason = "shown" | "refused";
 
-const onAnswer = new Set<(sent: Moment, refused: boolean) => void>();
+type Kind = "data" | "refused" | "another" | "unmarked";
+
+const onAnswer = new Set<(sent: Moment, kind: Kind) => void>();
 const sentAt = new Map<string, Moment>();
 
 // Every request for data goes through this client. Those for the session itself are left out.
@@ -24,7 +27,8 @@ api.use({
     const change = !["GET", "HEAD", "OPTIONS"].includes(request.method);
     const refused = response.status === 401 || (response.status === 403 && change);
     if (response.ok) sessionUsed(sent);
-    if (response.ok || refused) onAnswer.forEach((tell) => { tell(sent, refused); });
+    const kind = refused ? "refused" : (refusalOf(response) ?? (response.ok ? "data" : undefined));
+    if (kind) onAnswer.forEach((tell) => { tell(sent, kind); });
   },
   onError({ id }) {
     sentAt.delete(id);
@@ -41,6 +45,7 @@ export function useSessionEnd(shown: boolean, onEnd: (ending: Ending) => void) {
     let over = false;
     let asked: Moment | undefined;
     let next: Reason | undefined;
+    let why: Reason = "shown"; // of the check that is running
     let owed = false; // A check got no answer. It is made up for at the next answer with data.
     let dataMeanwhile = false;
 
@@ -51,16 +56,17 @@ export function useSessionEnd(shown: boolean, onEnd: (ending: Ending) => void) {
     const look = () => {
       if (!over && timeIsOver()) end("paused");
     };
-    const ask = async (reason: Reason, since = now()) => {
+    const ask = async (reason: Reason, since?: Moment) => {
       look();
       if (over) return;
       if (asked) {
         // Requests sent before the question share it. For anything newer, its answer may be too old.
-        if (reason === "shown") next ??= reason;
-        else if (since.steady > asked.steady) next = reason;
+        if (!since || since.steady > asked.steady) next = reason === "shown" ? (next ?? reason) : reason;
+        else if (reason === "refused") why = reason;
         return;
       }
       asked = now();
+      why = reason;
       next = undefined;
       dataMeanwhile = false;
       const answer = await compareSession();
@@ -69,17 +75,22 @@ export function useSessionEnd(shown: boolean, onEnd: (ending: Ending) => void) {
       owed = answer === "unreachable";
       if (owed && dataMeanwhile) next ??= "shown";
       if (answer === "ended") end("ended");
-      else if (answer === "unreachable" && reason === "refused") end("unreachable");
+      else if (answer === "unreachable" && (why as Reason) === "refused") end("unreachable");
       else if (next) void ask(next);
     };
 
     const onShow = () => {
       if (document.visibilityState === "visible") void ask("shown");
     };
-    const hearAnswer = (sent: Moment, refused: boolean) => {
-      dataMeanwhile = true;
-      if (refused) void ask("refused", sent);
-      else if (owed) void ask("shown");
+    const hearAnswer = (sent: Moment, kind: Kind) => {
+      if (over) return;
+      if (kind === "another") end("another");
+      else if (kind === "unmarked") void ask("shown", sent);
+      else {
+        dataMeanwhile = true;
+        if (kind === "refused") void ask("refused", sent);
+        else if (owed) void ask("shown");
+      }
     };
     const hearTab = (message: TabMessage) => {
       if (over) return;

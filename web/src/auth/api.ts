@@ -1,4 +1,4 @@
-import { api, isCsrfToken, setCsrfToken } from "../api/client";
+import { api, isPageMark, MARK_HEADER, setCsrfToken, setPageMark } from "../api/client";
 import { markSignOut, tellOtherTabs } from "./otherTabs";
 import { now, startClock } from "./sessionClock";
 
@@ -22,7 +22,9 @@ async function askSession() {
     if (response.status === 401) return "signed-out";
     if (typeof data?.csrf_token !== "string") return "unreachable";
     if (!Number.isFinite(data.idle_seconds) || !Number.isFinite(data.seconds_left)) return "unreachable";
-    return { ...data, sent };
+    const mark = response.headers.get(MARK_HEADER);
+    if (!mark) return "unreachable"; // An older API: the page could trust none of its answers.
+    return { ...data, mark, sent };
   } catch {
     return "unreachable"; // No connection, no answer, or a web page in place of JSON.
   }
@@ -32,7 +34,9 @@ async function askSession() {
 export async function checkSession(): Promise<SessionStatus> {
   const found = await askSession();
   if (typeof found === "string") return found;
-  setCsrfToken(found.csrf_token);
+  setPageMark(found.mark);
+  // With another session's token, this page could change that person's data.
+  if (isPageMark(found.mark)) setCsrfToken(found.csrf_token);
   withoutSecondStep = found.mfa_reported ? undefined : found.provider;
   startClock(found.sent, found.idle_seconds, found.seconds_left);
   return "signed-in";
@@ -42,7 +46,7 @@ export async function checkSession(): Promise<SessionStatus> {
 export async function compareSession(): Promise<"same" | "ended" | "unreachable"> {
   const found = await askSession();
   if (found === "unreachable") return found;
-  if (found === "signed-out" || !isCsrfToken(found.csrf_token)) return "ended";
+  if (found === "signed-out" || !isPageMark(found.mark)) return "ended";
   startClock(found.sent, found.idle_seconds, found.seconds_left);
   return "same";
 }
@@ -50,7 +54,7 @@ export async function compareSession(): Promise<"same" | "ended" | "unreachable"
 const isSignedOut = (status: number) => status === 204 || status === 401; // 401: it had already ended.
 
 /** Tells the other tabs by itself, because the answer may come after we stopped waiting, or never. */
-async function postSignOut() {
+async function postSignOut(token?: string) {
   const onClose = () => {
     tellOtherTabs("soon");
   };
@@ -58,7 +62,10 @@ async function postSignOut() {
   markSignOut();
   try {
     // keepalive: the browser finishes it even if the person closes the tab at once.
-    const { response } = await api.POST("/api/v1/auth/sign-out", { keepalive: true });
+    const { response } = await api.POST("/api/v1/auth/sign-out", {
+      keepalive: true,
+      headers: token ? { "X-CSRF-Token": token } : {},
+    });
     if (isSignedOut(response.status)) tellOtherTabs("changed");
     return response.status;
   } finally {
@@ -73,8 +80,9 @@ export async function signOut(): Promise<boolean> {
     if (status === 403) {
       // Another tab signed in since, so the token is out of date. Once only, never in a loop.
       // A 401 here confirms nothing: the API has the session, but refuses it since its settings changed.
-      if ((await checkSession()) !== "signed-in") return false;
-      status = await inTime(postSignOut());
+      const found = await askSession();
+      if (typeof found === "string") return false;
+      status = await inTime(postSignOut(found.csrf_token));
     }
     return isSignedOut(status);
   } catch {

@@ -1,12 +1,15 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { createApiClient, setCsrfToken } from "./client";
+import { createApiClient, setCsrfToken, setPageMark } from "./client";
+
+setPageMark("mark-1");
+const headers = { "X-Session-Mark": "mark-1" };
 
 function clientReturning(status: number, body: unknown) {
   const sent: string[] = [];
   const client = createApiClient({
     fetch: (request) => {
       sent.push(request.url);
-      return Promise.resolve(Response.json(body, { status }));
+      return Promise.resolve(Response.json(body, { status, headers }));
     },
   });
   return { client, sent };
@@ -49,12 +52,12 @@ describe("API client", () => {
   });
 
   // The Vite proxy answers like this when the API is down. An empty error would pass `if (error)`.
-  it.each<[string, HeadersInit]>([
+  it.each<[string, Record<string, string>]>([
     ["no Content-Length", {}],
     ["Content-Length: 0", { "Content-Length": "0" }],
-  ])("returns a failure with an empty body as an error (%s)", async (_, headers) => {
+  ])("returns a failure with an empty body as an error (%s)", async (_, length) => {
     const client = createApiClient({
-      fetch: () => Promise.resolve(new Response("", { status: 502, headers })),
+      fetch: () => Promise.resolve(new Response("", { status: 502, headers: { ...headers, ...length } })),
     });
     const { data, error, response } = await client.GET("/api/v1/performance/summary");
     expect(data).toBeUndefined();

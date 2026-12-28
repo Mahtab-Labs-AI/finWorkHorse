@@ -11,9 +11,11 @@ const SESSION = {
   provider: "demo", amr: ["mfa"], mfa_reported: true, csrf_token: "demo", idle_seconds: 3600, seconds_left: 43200,
 };
 
+const headers = { "X-Session-Mark": "demo" };
+
 // There is no API here, so the tests say that someone is signed in.
 test.beforeEach(async ({ page }) => {
-  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: SESSION }));
+  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ headers, json: SESSION }));
 });
 
 for (const { name, path, heading } of PAGES) {
@@ -27,7 +29,7 @@ for (const { name, path, heading } of PAGES) {
 
 test("banner", async ({ page }) => {
   const session = { ...SESSION, provider: "google", mfa_reported: false };
-  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: session }));
+  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ headers, json: session }));
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Hide for 30 days" })).toBeVisible();
   await repaint(page);
@@ -35,7 +37,7 @@ test("banner", async ({ page }) => {
 });
 
 test("paused", async ({ page }) => {
-  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: { ...SESSION, idle_seconds: 0 } }));
+  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ headers, json: { ...SESSION, idle_seconds: 0 } }));
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Continue" })).toBeVisible();
   await repaint(page);
