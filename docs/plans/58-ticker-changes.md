@@ -74,7 +74,7 @@ A change has three parts: old security, new security, and the **first day under 
      1. **A row that only brings shares in counts as a purchase:** a transfer in, and with the condition below an assigned put or an exercised call. It stays with AAA, doesn't withhold BBB, and confirming returns it as left behind. T14 and T15.
         - *Changed on 2026-12-27, after the code review of PR 4:* a reinvested dividend counts as a purchase only if AAA has shares at that time. Without any, the shares that moved to BBB may have paid it, and BBB would silently miss the new ones. So BBB is withheld until the user confirms the row, as in case 2.
         - *Changed on 2026-12-27, after the third code review of PR 4:* an assigned or exercised option belongs to AAA only if its shares were bought (assigned put, exercised call) or sold (assigned call, exercised put) under AAA on the same day. AAA shares held there don't replace that, and a sale needs them too. Otherwise the shares may be booked under BBB without the option's premium, so BBB is withheld until the user confirms the row. T17 and T18.
-        - **Known limits:** an unrelated trade of AAA on the same day can still hide the case. Shares booked a day later withhold BBB without need.
+        - **Known limits:** an unrelated trade of AAA on the same day can still hide the case, and so can that of a second option, because one trade counts for all of them. Shares booked a day later withhold BBB without need.
      2. **For three other cases the user decides:** a return of capital after all shares of the other company were sold, a split of a short position, and an account that never held AAA before the first day. PR 5 shows the rows, and the user may confirm that they are about another company. Without that, BBB stays withheld. T16.
 
      PR 4 changes `build_lots` for both, before `CALC_VERSION` becomes 3. Until then the first version applies, and it is only too careful.
@@ -432,6 +432,10 @@ The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvest
   - A purchase under the old ticker after the first day is accepted and returned as left behind.
   - T14 and T15 are confirmed, and return the rows that stay behind. T16 to T18 are refused and show the row. T16 is confirmed once the user says that it is about another company.
   - A flag that was there before doesn't refuse the change, but a larger oversell does.
+- [ ] **To decide first, found in the code review of PR 4.** With the first two, a ticker can have lots with a wrong cost, and with the third too many shares, without a flag of its own:
+  - An option is assigned before the first day, and its shares are booked under the old ticker on or after it. The old ticker gets a lot without the premium.
+  - Two options are assigned on one day, and only one has its shares under the old ticker (known limit in section 2).
+  - An assigned call takes more shares than the new company has (known limit in section 2).
 - [ ] *Found in the code review of PR 4:* an account that is created and imported into while a change is being saved must not miss it. That needs a lock per user, which the rebuild takes too.
 - [ ] *Found in the code review of PR 4:* if an old ticker was given up twice and both changes lead to the same ticker (A → B → A → C), the user's word about a row is saved for both. With one of them only, C stays withheld.
 - [ ] Failing tests of the rest: undo gives back the same lots with the same ids; two accounts; an import at the same moment waits; the audit entries.
