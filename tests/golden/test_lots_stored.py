@@ -21,6 +21,7 @@ TRANSACTION_COLUMNS = (
     "accrued_interest"
 )
 SPLIT_COLUMNS = TRANSACTION_COLUMNS + ",qty_before"
+OPTION_COLUMNS = TRANSACTION_COLUMNS + ",option_right"
 EXPECTED_COLUMNS = {
     "lots": fifo.EXPECTED_COLUMNS["lots"],
     "closures": "open_txn_id,close_txn_id,close_date,qty,proceeds,cost,premium_carried,"
@@ -31,7 +32,8 @@ EXPECTED_COLUMNS = {
 
 def read_transactions(case: str, folder: Path = FIXTURES) -> list[StoredTransaction]:
     path = folder / case / "transactions.csv"
-    has_before = path.read_text().startswith(SPLIT_COLUMNS + "\n")
+    header = path.read_text().partition("\n")[0]
+    columns = header if header in (SPLIT_COLUMNS, OPTION_COLUMNS) else TRANSACTION_COLUMNS
     return [
         StoredTransaction(
             txn_id=row["txn_id"],
@@ -46,8 +48,9 @@ def read_transactions(case: str, folder: Path = FIXTURES) -> list[StoredTransact
             qty_before=Decimal(before) if (before := row.get("qty_before")) else None,
             amount=Decimal(row["amount"]),
             accrued_interest=Decimal(due) if (due := row["accrued_interest"]) else None,
+            option_right=row.get("option_right") or None,
         )
-        for row in fifo.read_csv(path, SPLIT_COLUMNS if has_before else TRANSACTION_COLUMNS)
+        for row in fifo.read_csv(path, columns)
     ]
 
 

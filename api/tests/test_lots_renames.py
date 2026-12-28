@@ -1,4 +1,4 @@
-"""Ticker changes beyond the golden files T01-T12 (tests/golden/test_lots_renames.py)."""
+"""Ticker changes beyond the golden files T01-T18 (tests/golden/test_lots_renames.py)."""
 
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -188,7 +188,8 @@ def test_an_assignment_can_name_the_stock_itself() -> None:
 @pytest.mark.parametrize("new_company", [True, False])
 def test_an_assigned_option_on_the_old_ticker_needs_shares_there(new_company: bool) -> None:
     put = on(LATER, "option_assignment", "PUT", asset_type="option", underlying_id="A")
-    found = flags([BOUGHT, *[NEW_COMPANY][:new_company], put], TO_B)
+    booked = on(LATER, "buy", "A", txn_id="booked", seq=2)
+    found = flags([BOUGHT, *[NEW_COMPANY][:new_company], put, booked], TO_B)
     expected = [("PUT", "unsupported_type"), ("A", "unsupported_type")]
     assert found == expected + ([] if new_company else [("B", "ticker_change")])
 
@@ -211,6 +212,103 @@ def test_a_withheld_old_ticker_still_counts_its_shares(before: int, withheld: bo
     results = build_lots(rows, [TO_B])
     assert [lot.security_id for lot in results.lots] == ([] if withheld else ["B"])
     assert (("B", "ticker_change") in flags(rows, TO_B)) == withheld
+
+
+PUT = {"asset_type": "option", "underlying_id": "A"}
+
+
+@pytest.mark.parametrize(("qty", "withheld"), [(20, False), (0, True), (-20, True), (None, True)])
+def test_shares_that_are_transferred_in_are_a_purchase(qty: int | None, withheld: bool) -> None:
+    """The new company starts with them, so its next split fits too."""
+    came = on(date(2025, 8, 1), "transfer_in", "A", qty=None if qty is None else Decimal(qty))
+    after = split(20, 5, security_id="A", trade_date=LATER)
+    found = build_lots([BOUGHT, came, after], [TO_B]).flags
+    flagged = [flag.txn_id for flag in found if flag.reason == "ticker_change"]
+    assert flagged == ([came.txn_id, after.txn_id] if withheld else [])
+
+
+@pytest.mark.parametrize("new_company", [True, False])
+def test_a_reinvested_dividend_needs_shares_that_paid_it(new_company: bool) -> None:
+    """Without any under the old ticker, those that moved may have paid it, and got the new ones."""
+    reinvested = on(LATER, "dividend_reinvestment", "A", qty=Decimal("0.5"))
+    found = flags([BOUGHT, *[NEW_COMPANY][:new_company], reinvested], TO_B)
+    assert found == [("A", "unsupported_type"), ("B", "ticker_change")][: 1 if new_company else 2]
+
+
+BRINGS, TAKES = {("buy", True), ("buy", False)}, {("sell", True)}
+
+
+@pytest.mark.parametrize("held", [True, False])
+@pytest.mark.parametrize(
+    ("kind", "right", "fitting"),
+    [
+        ("option_assignment", "P", BRINGS),
+        ("option_exercise", "C", BRINGS),
+        ("option_assignment", "C", TAKES),
+        ("option_exercise", "P", TAKES),
+        ("option_assignment", None, {("buy", True), ("sell", True)}),
+    ],
+)
+def test_an_option_belongs_to_the_ticker_that_its_shares_are_booked_under(
+    kind: str, right: str | None, fitting: set[tuple[str, bool]], held: bool
+) -> None:
+    """Whether another company's shares are held under the old ticker says nothing about whose
+    option it was. They are only needed if shares are taken away."""
+    option = on(LATER, kind, "OPTION", **PUT, option_right=right)
+
+    def withheld(*shares: StoredTransaction) -> bool:
+        rows = [BOUGHT, *[NEW_COMPANY][:held], option, *shares]
+        return ("B", "ticker_change") in flags(rows, TO_B)
+
+    assert withheld()
+    for side in ("buy", "sell"):
+        booked = on(LATER, side, "A", txn_id="booked", seq=2)
+        assert withheld(booked) != ((side, held) in fitting)
+        assert withheld(replace(booked, security_id="B"))
+        assert withheld(replace(booked, trade_date=LATER + timedelta(days=1)))
+
+
+def test_the_users_word_counts_only_for_its_own_change_and_row() -> None:
+    again = TickerChange("A", "D", date(2025, 8, 1))
+    late, later = (
+        on(date(2025, month, 1), "return_of_capital", "A", txn_id=f"paid-{month}", qty=None)
+        for month in (9, 10)
+    )
+    confirmed = replace(TO_B, other_company=frozenset({late.txn_id}))
+    assert flags([BOUGHT, late], confirmed, again)[1:] == [("D", "ticker_change")]
+    assert flags([BOUGHT, late, later], confirmed)[2:] == [("B", "ticker_change")]
+
+
+def test_the_users_word_changes_nothing_if_the_row_does_not_need_it() -> None:
+    """Neither for a trade, a row that fits or one before the first day, nor for an unknown row."""
+    early = on(date(2025, 5, 2), "buy", "B", txn_id="early")
+    fitting = split(20, 5, security_id="A", trade_date=LATER)
+    rows = [BOUGHT, NEW_COMPANY, fitting]
+    every = replace(TO_B, other_company=frozenset({*(x.txn_id for x in rows), "early", "gone"}))
+    assert build_lots(rows, [every]) == build_lots(rows, [TO_B])
+    assert build_lots([*rows, early], [every]) == build_lots([*rows, early], [TO_B])
+    assert flags([*rows, early], every) == [("B", "ticker_change")]
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_on_a_day_with_two_changes_all_shares_leave_before_any_arrive(order: int) -> None:
+    """A becomes B on the day that B becomes C. The split finds the 10 of A, not all 30 or none."""
+    rows = [
+        BOUGHT,
+        row("buy", txn_id="other", seq=2, security_id="B", qty=Decimal(20)),
+        split(10, 5, security_id="B", trade_date=LATER),
+    ]
+    results = build_lots(rows, [TO_B, TickerChange("B", "C", DAY)][::order])
+    assert [(lot.security_id, int(lot.qty_remaining)) for lot in results.lots] == [
+        ("B", 15),
+        ("C", 20),
+    ]
+    assert results.flags == []
+
+
+def test_an_option_assigned_on_the_new_ticker_before_the_first_day_does_not_fit() -> None:
+    option = on(date(2025, 5, 1), "option_assignment", "OPTION", **PUT | {"underlying_id": "B"})
+    assert flags([BOUGHT, option], TO_B)[2:] == [("B", "ticker_change")]
 
 
 def test_a_ticker_that_comes_back_is_one_security() -> None:

@@ -25,7 +25,7 @@
 - **A migration is needed,** which the issue doesn't mention (question 2).
 - **Schwab's reorganization rows stay in review.** They follow spin-offs, and both are done in v1 (#268, question 3).
 - **Price history and the final value of a delisted stock can't be built yet.** There are no prices before #64 and no valuation before #69 (question 4).
-- **Six PRs, about 2,022 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
+- **Six PRs, about 2,182 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
 
 ## What we have today
 
@@ -71,7 +71,10 @@ A change has three parts: old security, new security, and the **first day under 
    - Usually the day is too early, and a later one fits: T09.
    - If older rows of the other company are missing, BBB is withheld without need, until they are imported. That is too careful, but not wrong.
    - **Decided on 2026-12-27** ([comment](https://github.com/Mahtab-Labs-AI/finWorkHorse/issues/58#issuecomment-8125436188)), because the rule was too careful in cases that no import can clear, and PR 5 refuses a change that causes a new flag:
-     1. **A row that only brings shares in counts as a purchase:** a transfer in, a reinvested dividend, an assigned put or an exercised call. It stays with AAA, doesn't withhold BBB, and confirming returns it as left behind. T14 and T15.
+     1. **A row that only brings shares in counts as a purchase:** a transfer in, and with the condition below an assigned put or an exercised call. It stays with AAA, doesn't withhold BBB, and confirming returns it as left behind. T14 and T15.
+        - *Changed on 2026-12-27, after the code review of PR 4:* a reinvested dividend counts as a purchase only if AAA has shares at that time. Without any, the shares that moved to BBB may have paid it, and BBB would silently miss the new ones. So BBB is withheld until the user confirms the row, as in case 2.
+        - *Changed on 2026-12-27, after the third code review of PR 4:* an assigned or exercised option belongs to AAA only if its shares were bought (assigned put, exercised call) or sold (assigned call, exercised put) under AAA on the same day. AAA shares held there don't replace that, and a sale needs them too. Otherwise the shares may be booked under BBB without the option's premium, so BBB is withheld until the user confirms the row. T17 and T18.
+        - **Known limits:** an unrelated trade of AAA on the same day can still hide the case, and so can that of a second option, because one trade counts for all of them. Shares booked a day later withhold BBB without need.
      2. **For three other cases the user decides:** a return of capital after all shares of the other company were sold, a split of a short position, and an account that never held AAA before the first day. PR 5 shows the rows, and the user may confirm that they are about another company. Without that, BBB stays withheld. T16.
 
      PR 4 changes `build_lots` for both, before `CALC_VERSION` becomes 3. Until then the first version applies, and it is only too careful.
@@ -323,8 +326,11 @@ AAA → BBB on 2025-06-02. Buy 100 AAA for 1,000.00 (t1, 2025-01-02) and 50 for 
 *Added with the decision about rule 5, for PR 4.* In all three, AAA → BBB on 2025-06-02, and 10 AAA were bought for 100.00 on 2025-01-02.
 
 - **T14:** 20 AAA are transferred in on 2025-08-01. BBB keeps its 10 shares for 100.00. AAA has no lots, with `unsupported_type`, as for every transfer today. It fails today: BBB is withheld.
-- **T15:** a put on AAA is assigned on 2025-08-01, with a purchase of 100 AAA that day. The result for BBB is that of T14. For a call, BBB is withheld as before.
+- **T15:** a put on AAA is assigned on 2025-08-01, with a purchase of 100 AAA that day. The result for BBB is that of T14. For an assigned call, BBB is withheld as before.
 - **T16:** 20 AAA are bought on 2025-08-01 and sold on 2025-08-08, and a return of capital under AAA is paid on 2025-09-01. BBB is withheld. With the user's word that the row is about another company, BBB keeps its 10 shares.
+
+- **T17** (*added with PR 4*): the put was sold for 150.00 before the change, and its 100 shares are booked under BBB for 900.00. BBB is withheld, because the cost lacks the premium.
+- **T18** (*added with PR 4*): the same with an assigned call. 100 AAA of the new company are held, but the sale is under BBB. BBB is withheld.
 
 ### T10: a new ticker without transactions
 
@@ -411,12 +417,11 @@ The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvest
 
 **PR 4 (#269): the rebuild reads the changes**
 
-- [ ] T14, T15 and T16 with their golden test, failing first. Then `build_lots`: rows that bring shares in count as purchases, and it takes the rows that the user confirmed. It needs to know whether an option is a put or a call, which `securities` has. ADR-0010 section 6.
-- [ ] A test that fails if, on a day with two changes, the shares move one after the other instead of all leaving first. An option assigned on the new ticker before the first day gets `ticker_change` too.
-
-- [ ] Failing tests on the database: T01 to T16 saved exactly, flags included, with the changes saved first; a change of one user leaves another user's lots alone; nothing is logged for an account without a change.
-- [ ] `rebuild.py`, `CALC_VERSION` 3. The tests of #202 that use version 3 as "newer" move up by one.
-- [ ] Notes on #54, #55, #56, #57, #64, #69, #71 and #194.
+- [x] T14 to T18 with their golden test, failing first. Then `build_lots`: rows that bring shares in count as purchases, and it takes the rows that the user confirmed. It needs to know whether an option is a put or a call, which `securities` has. ADR-0010 section 6.
+- [x] A test that fails if, on a day with two changes, the shares move one after the other instead of all leaving first. An option assigned on the new ticker before the first day gets `ticker_change` too.
+- [x] Failing tests on the database: T01 to T18 saved exactly, flags included, with the changes saved first; a change of one user leaves another user's lots alone; nothing is logged for an account without a change.
+- [x] `rebuild.py`, `CALC_VERSION` 3. The tests of #202 that use version 3 as "newer" stay: they set the version of the code themselves.
+- [ ] After the merge: notes on #54, #55, #56, #57, #64, #69, #71 and #194.
 
 **PR 5 (closes #58): confirm and undo**
 
@@ -425,8 +430,14 @@ The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvest
   - T06, T07, T08, T09, T11 and T13 are refused, name the row and leave nothing behind.
   - Refused: an option, a bond or an index on either side.
   - A purchase under the old ticker after the first day is accepted and returned as left behind.
-  - T14 and T15 are confirmed, and return the rows that stay behind. T16 is refused and shows the row, and is confirmed once the user says that it is about another company.
+  - T14 and T15 are confirmed, and return the rows that stay behind. T16 to T18 are refused and show the row. T16 is confirmed once the user says that it is about another company.
   - A flag that was there before doesn't refuse the change, but a larger oversell does.
+- [ ] **To decide first, found in the code review of PR 4.** With the first two, a ticker can have lots with a wrong cost, and with the third too many shares, without a flag of its own:
+  - An option is assigned before the first day, and its shares are booked under the old ticker on or after it. The old ticker gets a lot without the premium.
+  - Two options are assigned on one day, and only one has its shares under the old ticker (known limit in section 2).
+  - An assigned call takes more shares than the new company has (known limit in section 2).
+- [ ] *Found in the code review of PR 4:* an account that is created and imported into while a change is being saved must not miss it. That needs a lock per user, which the rebuild takes too.
+- [ ] *Found in the code review of PR 4:* if an old ticker was given up twice and both changes lead to the same ticker (A → B → A → C), the user's word about a row is saved for both. With one of them only, C stays withheld.
 - [ ] Failing tests of the rest: undo gives back the same lots with the same ids; two accounts; an import at the same moment waits; the audit entries.
 - [ ] `ticker_changes.py`.
 
@@ -436,11 +447,11 @@ The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvest
 | 1b. Rule 5 | 47 | 144 | 38 | 2 | 231 |
 | 2. Schwab check | 60 | 130 | 65 | 34 | 289 |
 | 3. Migration | 102 | 308 | 0 | 37 | 447 |
-| 4. Rebuild | 60 | 160 | 45 | 25 | 290 |
+| 4. Rebuild | 48 | 324 | 71 | 7 | 450 |
 | 5. Confirm and undo | 130 | 175 | 0 | 10 | 315 |
-| **Together** | 515 | 1105 | 293 | 109 | **2,022** |
+| **Together** | 503 | 1269 | 319 | 91 | **2,182** |
 
-Without this file. PR 1a, 1b, 2 and 3 are measured, the others are estimates. PR 3 and 4 grew with the decision about rule 5.
+Without this file. All but PR 5 are measured. PR 3 and 4 grew with the decision about rule 5.
 
 **The lane:** #58 is labelled data, but PR 1a, 1b, 4 and 5 change the money core. Nobody else works there now.
 

@@ -3,10 +3,12 @@
 Hand-computed, synthetic cases of what a confirmed ticker change does to lots (#58, ADR-0010 section 6).
 Run them with `make golden`. A golden file changes only with a reason here and in the PR.
 
-The files have the format of [splits](../splits/README.md), with two differences:
+The files have the format of [splits](../splits/README.md), with these differences:
 
 - `changes.csv` has the changes that the user confirmed. `first_day` is the first day under the new ticker.
 - `expected.lots.csv` also has `security_id`: the ticker that the lot is under now.
+- T15 has `option_right` instead of `qty_before`: `P` for a put, `C` for a call.
+- T16's `changes.csv` has `other_company`: the transaction that the user confirmed to be about another company.
 
 | Case | What it proves |
 | --- | --- |
@@ -23,3 +25,8 @@ The files have the format of [splits](../splits/README.md), with two differences
 | T11 | T09 with the split a day later. `AAA` has no shares, not 150, so the split may still be about those that moved |
 | T12 | Another company uses `AAA` now, and its split finds its own 20 shares. `BBB` isn't affected |
 | T13 | T06 with a second change. `t1` was another company's `BBB`, which must not be forgotten when `BBB` becomes `CCC` |
+| T14 | Shares transferred in under `AAA` later are like a purchase, so `BBB` isn't affected. `AAA` has no lots, as after every transfer |
+| T15 | T14 with an assigned put, which brings 100 `AAA` in as a purchase of its own |
+| T16 | A payment under `AAA` after all its shares were sold could be about those that moved. The user confirmed that it isn't, so `BBB` keeps its lots. Without that it has none |
+| T17 | T15 with the put sold before the change and its shares booked under `BBB`. Their cost of 900.00 lacks the premium of 150.00, so `BBB` has no lots |
+| T18 | The same with an assigned call. The new company's 100 `AAA` could have been sold, but the sale is under `BBB`, and its gain lacks the premium |

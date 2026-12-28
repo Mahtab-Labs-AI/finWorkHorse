@@ -31,6 +31,7 @@ SHARES = {"stock", "etf", "fund"}
 CASH = {"dividend", "interest", "fee", "deposit", "withdrawal"}
 TRANSFERS = {"transfer_in", "transfer_out"}
 DELIVERIES = {"option_assignment", "option_exercise"}
+BUYING = {("option_assignment", "P"), ("option_exercise", "C")}  # The other two sell shares
 SHORT = {"sell_to_open", "buy_to_close"}
 TRADES = {"buy", "sell", "buy_to_open", "sell_to_close", *SHORT}
 ZERO = Decimal(0)
@@ -52,6 +53,7 @@ class StoredTransaction:
     qty_before: Decimal | None  # Only for a split: the broker's own quantity before it
     amount: Decimal
     accrued_interest: Decimal | None
+    option_right: str | None = None  # Only for an option: C or P
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,9 +157,10 @@ def _too_early(
     for row in transactions:
         if row.security_id is None or _is_cash(row):
             continue
-        if not fits(changes, row.security_id, row.trade_date):
-            name = current_name(changes, row.security_id, row.trade_date)
-            yield FlagRow(row.txn_id, name, "ticker_change", row.type)
+        for ticker in (row.security_id, row.underlying_id if row.type in DELIVERIES else None):
+            if ticker and not fits(changes, ticker, row.trade_date):
+                name = current_name(changes, ticker, row.trade_date)
+                yield FlagRow(row.txn_id, name, "ticker_change", row.type)
 
 
 def _left_behind(
@@ -167,6 +170,9 @@ def _left_behind(
 
     It is about another company only if the shares under that ticker at the time fit: exactly the
     broker's number before a split. Another action needs any at all, and as many as it takes away.
+    A transfer in needs none, like a purchase. An option needs its own purchase or sale of shares
+    under that ticker on the same day. The user can also confirm that a row is about another
+    company, for one change at a time.
     """
     # An action takes effect before the market opens, so it comes before the trades of its day.
     trades = _in_order(row for row in transactions if row.type in ("buy", "sell"))
@@ -174,6 +180,7 @@ def _left_behind(
     trades += _in_order(row for row in transactions if row.type in TRADES - {"buy", "sell"})
     actions = [row for row in transactions if row.type not in TRADES]
     actions.sort(key=lambda row: (row.type != "split", row.seq))
+    booked = {(row.trade_date, row.security_id, row.type) for row in trades}
     held: defaultdict[str | None, Decimal] = defaultdict(Decimal)  # By the ticker of the time
     past: list[TickerChange] = []
     days = deque(sorted({change.first_day for change in changes}))
@@ -190,12 +197,23 @@ def _left_behind(
         before = held[ticker]
         after = before if row.type in DELIVERIES | SHORT else before + (row.qty or ZERO)
         held[ticker] = max(after, ZERO)
-        fitting = before == row.qty_before if row.type == "split" else before > 0 and after >= 0
+        if row.type == "split":
+            fitting = before == row.qty_before
+        elif row.type in DELIVERIES:
+            bought, sold = ((row.trade_date, ticker, side) in booked for side in ("buy", "sell"))
+            if (row.type, row.option_right) in BUYING:
+                fitting = bought
+            else:  # If it doesn't say whether it is a call or a put, either will do
+                fitting = before > 0 and (sold or (bought and row.option_right is None))
+        else:
+            fitting = (before > 0 and after >= 0) or (row.type == "transfer_in" and after > before)
         if fitting or row.type in TRADES or _is_cash(row) or ticker is None:
             continue
         own = current_name(changes, ticker, row.trade_date)
         for change in past:
             name = current_name(changes, change.new_security_id, change.first_day)
+            if row.txn_id in change.other_company:
+                continue
             if change.old_security_id == ticker and name != own:  # A ticker can come back
                 yield FlagRow(row.txn_id, name, "ticker_change", row.type)
 

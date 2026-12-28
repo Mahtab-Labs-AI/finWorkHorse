@@ -1,0 +1,4 @@
+txn_id,trade_date,executed_at,seq,type,security_id,asset_type,underlying_id,qty,amount,accrued_interest,option_right
+t1,2025-01-02,,1,buy,AAA,stock,,10.00000000,-100.000000,,
+t2,2025-08-01,,1,option_assignment,AAA-P9,option,AAA,1.00000000,0.000000,,P
+t3,2025-08-01,,2,buy,AAA,stock,,100.00000000,-900.000000,,
