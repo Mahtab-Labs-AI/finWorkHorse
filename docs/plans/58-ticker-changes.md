@@ -427,6 +427,8 @@ The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvest
   - A purchase under the old ticker after the first day is accepted and returned as left behind.
   - T14 and T15 are confirmed, and return the rows that stay behind. T16 is refused and shows the row, and is confirmed once the user says that it is about another company.
   - A flag that was there before doesn't refuse the change, but a larger oversell does.
+- [ ] *Found in the code review of PR 4:* an account that is created and imported into while a change is being saved must not miss it. That needs a lock per user, which the rebuild takes too.
+- [ ] *Found in the code review of PR 4:* if an old ticker was given up twice and both changes lead to the same ticker (A → B → A → C), the user's word about a row is saved for both. With one of them only, C stays withheld.
 - [ ] Failing tests of the rest: undo gives back the same lots with the same ids; two accounts; an import at the same moment waits; the audit entries.
 - [ ] `ticker_changes.py`.
 
