@@ -14,7 +14,7 @@
 6. **Migration number:** if #50 part 2 is ready before PR 3, it takes 0016, and PR 3 takes the next number.
 7. **Reorganization rows** get an issue of their own, #268. The maintainer has answered section 3, except its 11th point: the rows follow spin-offs, and both are done in v1.
 8. **Prices and the final value** get an issue of their own, a Must in S4. The acceptance criteria of #58 point to it.
-9. **More, smaller PRs:** PR 1 is split into 1a and 1b. The old PR 4 is now PR 4, the rebuild reads the changes, and PR 5, confirm and undo. ADR-0015 moves from PR 1 to PR 3.
+9. **More, smaller PRs:** PR 1 is split into 1a and 1b, and later PR 5 into 5b and 5c. The old PR 4 is now PR 4, the rebuild reads the changes, and PR 5, confirm and undo. ADR-0015 moves from PR 1 to PR 3.
 
 ## Summary
 
@@ -25,7 +25,7 @@
 - **A migration is needed,** which the issue doesn't mention (question 2).
 - **Schwab's reorganization rows stay in review.** They follow spin-offs, and both are done in v1 (#268, question 3).
 - **Price history and the final value of a delisted stock can't be built yet.** There are no prices before #64 and no valuation before #69 (question 4).
-- **Six PRs, about 2,182 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
+- **Seven PRs, about 2,752 lines.** The one for the Schwab check, PR 2, is the first that helps a Schwab user.
 
 ## What we have today
 
@@ -113,11 +113,11 @@ Unique: (user, old, first day) and (user, new, first day). The app may add, read
 
 1. The user can confirm several changes together. All are saved, or none. A reused ticker needs this: T04 fits only with both of its changes.
 2. Refuse them unless every security is a stock, ETF or fund.
-3. Lock all of the user's accounts in id order, save the changes, and rebuild the accounts that hold one of the securities.
-4. **If that causes any new flag, roll everything back** and tell the user which rows are the reason.
+3. Take the user's lock, then lock the affected accounts in id order, save the changes and rebuild those accounts.
+4. **If that causes any new flag, roll everything back** and tell the user which rows are the reason. PR 5c adds the user's answers about single rows.
 5. Write the audit entries, and return the old tickers' rows dated on or after the first day. A late purchase under the old ticker causes no flag, so only this list shows it. If another company uses the old ticker now, such rows are right.
 
-**What counts as a new flag:** the transaction had no flag with that reason before, or an oversell now misses more shares than before. A flag that only moves to the new ticker with its row isn't new. Otherwise a holding with a row that the engine can't use yet could never be renamed.
+**What counts as a new flag:** the transaction had no flag with that reason before, it doesn't fit another change than before, or an oversell now misses more shares than before. A flag that only moves to the new ticker with its row isn't new. Otherwise a holding with a row that the engine can't use yet could never be renamed.
 
 **New ticker without transactions:** if it isn't in the shared list yet, `security_for_ticker` adds it first, in a short transaction of its own.
 
@@ -423,23 +423,29 @@ The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvest
 - [x] `rebuild.py`, `CALC_VERSION` 3. The tests of #202 that use version 3 as "newer" stay: they set the version of the code themselves.
 - [ ] After the merge: notes on #54, #55, #56, #57, #64, #69, #71 and #194.
 
-**PR 5 (closes #58): confirm and undo**
+**PR 5b (closes #285): the lock per user, confirm and undo**
 
-- [ ] Failing tests of confirming, on the database:
-  - T01, T02, T03, T05, T10 and T12 are confirmed. T04 is confirmed with both changes together, and refused with either one alone.
-  - T06, T07, T08, T09, T11 and T13 are refused, name the row and leave nothing behind.
-  - Refused: an option, a bond or an index on either side.
-  - A purchase under the old ticker after the first day is accepted and returned as left behind.
-  - T14 and T15 are confirmed, and return the rows that stay behind. T16 to T18 are refused and show the row. T16 is confirmed once the user says that it is about another company.
-  - A flag that was there before doesn't refuse the change, but a larger oversell does.
-- [ ] **To decide first, found in the code review of PR 4.** With the first two, a ticker can have lots with a wrong cost, and with the third too many shares, without a flag of its own:
-  - An option is assigned before the first day, and its shares are booked under the old ticker on or after it. The old ticker gets a lot without the premium.
-  - Two options are assigned on one day, and only one has its shares under the old ticker (known limit in section 2).
-  - An assigned call takes more shares than the new company has (known limit in section 2).
-- [ ] *Found in the code review of PR 4:* an account that is created and imported into while a change is being saved must not miss it. That needs a lock per user, which the rebuild takes too.
-- [ ] *Found in the code review of PR 4:* if an old ticker was given up twice and both changes lead to the same ticker (A → B → A → C), the user's word about a row is saved for both. With one of them only, C stays withheld.
-- [ ] Failing tests of the rest: undo gives back the same lots with the same ids; two accounts; an import at the same moment waits; the audit entries.
-- [ ] `ticker_changes.py`.
+*Changed on 2026-12-27 ([decisions](https://github.com/Mahtab-Labs-AI/finWorkHorse/issues/58#issuecomment-8139005330)):* PR 5 is now 5b and 5c. There is no 5a. Three cases with options that the code review of PR 4 found move to #62, and the screen (#266) waits for it, so nobody can save a change before that. `CALC_VERSION` stays 3.
+
+- [x] Failing tests of confirming, on the database:
+  - T01, T02, T03, T05, T10, T12, T14 and T15 are confirmed, and return the rows that stay behind. T04 is confirmed with both changes together, and refused with either one alone.
+  - T06 to T09, T11, T13 and T16 to T18 are refused, name the row and leave nothing behind.
+  - Refused: an option, a bond or an index on either side, and a change that contradicts a saved one.
+  - A flag that was there before doesn't refuse the change, but a larger oversell does, and so does a row that doesn't fit another change than before, even if it had a flag.
+- [x] Failing tests of the rest: undo gives back the same lots with the same ids; several accounts; the audit entries; an account that is created and imported into at the same moment, in both orders; two changes at the same moment.
+- [x] `ticker_changes.py`, and the lock per user in `rebuild.py`.
+- [x] *Decided on 2026-12-28:* a change whose first day is in the future is refused. "Today" is the day in New York. If a change had removed the lots of a ticker, they come back with new ids after an undo.
+- [x] *Found while building it:* an account is affected too if it only holds a ticker that a saved change turned into the old one.
+
+**PR 5c (closes #58): the user's answers about single rows**
+
+*Added on 2026-12-28 ([decision](https://github.com/Mahtab-Labs-AI/finWorkHorse/issues/58#issuecomment-8163577776)):* an old oversell that was only hidden, because its ticker had no lots, no longer refuses a change. A change is refused only if more shares are missing than before, also counting what was hidden. The oversell is still flagged after saving. Until then such a change is refused.
+
+*Added on 2026-12-28, after the last code review of PR 5b ([decision](https://github.com/Mahtab-Labs-AI/finWorkHorse/issues/58#issuecomment-8173865983)):* the same goes for a split that didn't fit before, but was hidden behind an earlier one. *Found in the review of the date check:* the comparison must work the other way too. If the change itself causes an oversell or a split that doesn't fit, but its ticker has no lots because of another row, the change is saved today, and the flag appears only once that row can be used. And confirming also returns the tickers that lose their lots because a row that can't be used yet moves to them, so that the screen (#266) can warn.
+
+- [ ] "It is about another company": T16 can be confirmed. Also for a row that is imported after the change.
+- [ ] "It belongs to this holding", for every late row under the old ticker that raises the flag: the change is saved, and the new ticker stays withheld. Nothing extra is stored. Without this answer, a true change with a late row could never be saved. A row that doesn't fit because the new ticker was used earlier (T06) still refuses the change.
+- [ ] If an old ticker was given up twice and both changes lead to the same ticker (A → B → A → C), one answer is saved for both.
 
 | PR | Code | Tests | Fixtures | Docs | Total |
 | --- | --- | --- | --- | --- | --- |
@@ -448,18 +454,19 @@ The decision about rule 5 doesn't affect the check. Schwab's transfers, reinvest
 | 2. Schwab check | 60 | 130 | 65 | 34 | 289 |
 | 3. Migration | 102 | 308 | 0 | 37 | 447 |
 | 4. Rebuild | 48 | 324 | 71 | 7 | 450 |
-| 5. Confirm and undo | 130 | 175 | 0 | 10 | 315 |
-| **Together** | 503 | 1269 | 319 | 91 | **2,182** |
+| 5b. Confirm and undo | 222 | 372 | 0 | 6 | 600 |
+| 5c. The user's answers | 90 | 185 | 0 | 10 | 285 |
+| **Together** | 685 | 1651 | 319 | 97 | **2,752** |
 
-Without this file. All but PR 5 are measured. PR 3 and 4 grew with the decision about rule 5.
+Without this file. All but PR 5c are measured. PR 3 and 4 grew with the decision about rule 5.
 
-**The lane:** #58 is labelled data, but PR 1a, 1b, 4 and 5 change the money core. Nobody else works there now.
+**The lane:** #58 is labelled data, but PR 1a, 1b, 4, 5b and 5c change the money core. Nobody else works there now.
 
 ### New issues
 
 | Issue | Waits for |
 | --- | --- |
-| #266: the screen and its API route: choose the holding, type the new ticker and the day, see the result before saving, undo | The import screens (#50 part 3) |
+| #266: the screen and its API route: choose the holding, type the new ticker and the day, see the result before saving, undo | The import screens (#50 part 3), and #62 |
 | #267: prices across a ticker change, and the final value: V01 to V03. A Must in S4 | #64 and #69 |
 | #268: spin-offs, and the reorganization rows that follow them | Nothing. It is planned for v1, after the MVP |
 

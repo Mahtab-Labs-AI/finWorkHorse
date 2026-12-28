@@ -120,6 +120,7 @@ Two roles, set up by `api/db/roles.py` and never by a migration ([ADR-0011](adr/
 | --- | --- | --- |
 | 1 | `auth_resolve_user` | hash of (issuer, subject) |
 | 2 | `security_for_ticker` | hash of the ticker |
+| 3 | `api/lots/rebuild.py` and `ticker_changes.py` | hash of the user id. Every rebuild shares it. Whoever changes the user's ticker changes takes it alone, before any other lock |
 
 The guard test (`api/tests/db/test_guard.py`, ADR-0009 rule 12) fails if a table outside the Shared list lacks `user_id`, if a tenant table lacks forced row-level security, or if any column is `real`, `double precision` or `money`. It also fails if an `id` doesn't default to `uuidv7()`, if PUBLIC can execute a function in `public`, or if a function doesn't set `search_path` to `pg_catalog, pg_temp`. Finally, it fails on any unexpected policy or `SECURITY DEFINER` function, and on any unexpected grant to `fwh_app` or PUBLIC on a relation, column or function in `public`, or on the schema itself. It doesn't read default privileges, types or database-level grants. By default it expects one `tenant_isolation` policy and full DML for `fwh_app` on each tenant table. Tables in `SHARED_TENANT` also have `shared_read` and `shared_write`, and only they may have a null `user_id`. Everything else is listed in `EXTRA_POLICIES`, `SECURITY_DEFINERS`, `GRANTS` (tables, views and columns) or `OTHER_GRANTS` (functions and the schema). The Shared list in the test is currently `alembic_version`, `currencies` and `securities`. Market data tables join it as they're created, with their `fwh_app` grant in `GRANTS`.
 
@@ -139,6 +140,7 @@ Benchmarks read `prices_daily.adj_close` so every comparison is total return.
 | --- | --- | --- | --- | --- |
 | Import saved | `import_committed` / `import_batch` | status | status, account id, kind, row count | #50 |
 | Import undone | `import_undone` / `import_batch` | status, account id, row count | status | #51 |
+| Ticker change confirmed or undone | `created` or `deleted` / `ticker_change` | null, or both security ids and first day | both security ids and first day, or null | #285 |
 | Edit | `created`, `edited` or `deleted` / the table | the changed fields | the changed fields | each edit feature |
 | Realized P&L changed by new lot rules | `realized_pnl_recalculated` / `account` | the old closure | the new closure | #202 |
 | Sign-in | `sign_in` / `user` | null | provider, whether MFA was reported | #48 |

@@ -4,9 +4,8 @@ Both functions work in the caller's transaction and never commit, so a change to
 and the rebuild after it succeed or fail together. Whoever changes an account's transactions or lot
 method calls lock_account first: changing them before the lock could deadlock with a rebuild, and
 the audit log would mix that change with what new lot rules changed (#202). Whoever changes
-the user's ticker changes first locks all of the user's accounts, in id order: an import that is
-still running can hide that an account is affected, and it has already read the changes. An account
-created in the meantime isn't covered yet (ADR-0015).
+the user's ticker changes calls lock_user before that (ticker_changes.py), because a rebuild reads
+them for any account, also one that is just being created.
 """
 
 from collections.abc import Sequence
@@ -20,6 +19,9 @@ from analytics.lots import CALC_VERSION, RealizedPnl, TickerChange, pnl_changes
 from api.audit import Entry, Value, record
 from api.lots.stored import StoredTransaction, build_lots
 
+# Class 3 is the user's (docs/data-model.md, "Advisory locks").
+LOCK_USER = "SELECT pg_advisory_xact_lock(3, hashtext(current_setting('app.user_id')))"
+SHARE_USER = "SELECT pg_advisory_xact_lock_shared(3, hashtext(current_setting('app.user_id')))"
 # Row-level security shows all of the user's accounts, so every statement names the account.
 TRANSACTIONS = """
     SELECT t.id::text AS txn_id, t.trade_date, t.executed_at, t.seq, t.type,
@@ -95,6 +97,11 @@ class Account(NamedTuple):
     lot_method: str
 
 
+def lock_user(conn: Connection) -> None:
+    """Make every rebuild of the user's accounts wait until this transaction ends."""
+    conn.execute(text(LOCK_USER))
+
+
 def lock_account(conn: Connection, account_id: UUID) -> Account:
     """Make other rebuilds of the account wait until this transaction ends.
 
@@ -114,6 +121,7 @@ def rebuild_lots(conn: Connection, account_id: UUID) -> None:
 
 def _lock(conn: Connection, account_id: UUID) -> tuple[Account, int | None]:
     """Lock the account. Also return the version of its saved rows if older rules made them."""
+    conn.execute(text(SHARE_USER))
     sql = "SELECT user_id, lot_method FROM accounts WHERE id = :id FOR NO KEY UPDATE"
     row = conn.execute(text(sql), {"id": account_id}).one_or_none()
     if row is None:  # Row-level security hides another user's account
@@ -133,13 +141,7 @@ def _replace(conn: Connection, account_id: UUID, account: Account, older: int | 
         raise ValueError(f"the lot engine has no {account.lot_method} yet")
     before = [] if older is None else _realized(conn, account_id)
     keys = {"user_id": account.user_id, "account_id": account_id, "calc_version": CALC_VERSION}
-    # Read after the lock, so that they include what an earlier transaction saved.
-    found = conn.execute(text(TRANSACTIONS), keys).mappings()
-    changes = [
-        TickerChange(old, new, first_day, frozenset(others))
-        for old, new, first_day, others in conn.execute(text(CHANGES), keys)
-    ]
-    rows = build_lots((StoredTransaction(**row) for row in found), changes)
+    rows = build_lots(*read(conn, account_id, account.user_id))
 
     kept = {"open_txn_ids": [lot.open_txn_id for lot in rows.lots]}
     for delete in DELETES:
@@ -151,6 +153,20 @@ def _replace(conn: Connection, account_id: UUID, account: Account, older: int | 
         differences = pnl_changes(before, _realized(conn, account_id))
         entries = [_entry(account_id, was, now, older) for was, now in differences]
         record(conn, account.user_id, *entries)
+
+
+def read(
+    conn: Connection, account_id: UUID, user_id: UUID
+) -> tuple[list[StoredTransaction], list[TickerChange]]:
+    """What the lots are built from. Read after the lock, so that it includes what an earlier
+    transaction saved."""
+    keys = {"account_id": account_id, "user_id": user_id}
+    rows = [StoredTransaction(**row) for row in conn.execute(text(TRANSACTIONS), keys).mappings()]
+    changes = [
+        TickerChange(old, new, first_day, frozenset(others))
+        for old, new, first_day, others in conn.execute(text(CHANGES), keys)
+    ]
+    return rows, changes
 
 
 def _realized(conn: Connection, account_id: UUID) -> list[RealizedPnl]:
