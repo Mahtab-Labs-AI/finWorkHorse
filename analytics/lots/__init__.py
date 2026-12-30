@@ -2,6 +2,7 @@
 
 from analytics.lots.changes import Change, RealizedPnl, pnl_changes
 from analytics.lots.fifo import (
+    Action,
     Closure,
     Lot,
     LotBook,
@@ -17,6 +18,7 @@ from analytics.lots.version import CALC_VERSION
 
 __all__ = [
     "CALC_VERSION",
+    "Action",
     "Change",
     "Closure",
     "Lot",

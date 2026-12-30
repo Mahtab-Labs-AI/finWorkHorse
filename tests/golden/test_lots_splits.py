@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from analytics.lots import Split, Trade, match_fifo
+from analytics.lots import Action, Split, Trade, match_fifo
 from analytics.money import Money, Qty
 from tests.golden import test_lots_fifo as fifo
 from tests.golden import test_lots_stored as stored
@@ -22,8 +22,8 @@ def to_event(row: fifo.Row) -> Trade | Split:
     if row["type"] == "split":
         before = Decimal(row["qty_before"])
         return Split(*ids, seq, Qty(before), Qty(before + qty))
-    side = "buy" if row["type"] == "buy" else "sell"
-    return Trade(*ids, seq, side, Qty(abs(qty)), Money(abs(amount)))
+    action: Action = "buy" if row["type"] == "buy" else "sell"
+    return Trade(*ids, seq, action, Qty(abs(qty)), Money(abs(amount)))
 
 
 def as_text(value: object) -> str:

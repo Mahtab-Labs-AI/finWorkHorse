@@ -10,8 +10,8 @@ from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
-from analytics.lots import Lot
 from api.importers.reader import CENT
+from api.lots.stored import LotRow
 from tools.schwab_check.files import Holding, PositionsFile
 from tools.schwab_check.ours import OurSide, ticker
 
@@ -40,7 +40,7 @@ class Compared:
 
 
 def compare_holdings(side: OurSide, positions: PositionsFile) -> list[Compared]:
-    held: dict[str, list[Lot]] = defaultdict(list)
+    held: dict[str, list[LotRow]] = defaultdict(list)
     for lot in side.lots.lots:
         if lot.qty_remaining:
             held[lot.security_id].append(lot)
@@ -116,7 +116,7 @@ def _cents(value: Decimal) -> Decimal:
     return value.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def _with_rounded_sales(side: OurSide, lots: Sequence[Lot]) -> Decimal:
+def _with_rounded_sales(side: OurSide, lots: Sequence[LotRow]) -> Decimal:
     """What is left of the lots if the cost of each earlier sale is rounded to cents."""
     opened = {lot.open_txn_id for lot in lots}
     sold = (_cents(each.cost) for each in side.lots.closures if each.open_txn_id in opened)

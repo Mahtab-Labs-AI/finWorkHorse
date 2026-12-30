@@ -23,7 +23,7 @@ def trade(number: int, kind: str, size: str, amount: str, **other: Any) -> Trade
         "security_id": "TEST",
         "trade_date": date(2025, 1, 2),
         "seq": number,
-        "side": kind,
+        "action": kind,
         "qty": Qty(Decimal(size)),
         "net_amount": Money(Decimal(amount)),
     }
@@ -95,7 +95,7 @@ def test_a_close_of_almost_the_whole_lot_leaves_no_negative_cost() -> None:
 @pytest.mark.parametrize(
     "bad",
     [
-        {"side": "split"},
+        {"action": "split"},
         {"qty": Decimal(0)},
         {"qty": Decimal(-1)},
         {"qty": Decimal("NaN")},
@@ -216,17 +216,17 @@ def test_one_lot_sold_in_parts_never_has_a_negative_cost(
 
 @st.composite
 def histories(draw: st.DrawFn) -> list[Trade]:
-    sides = draw(st.lists(st.sampled_from(["buy", "sell", "sell"]), max_size=25))
+    actions = draw(st.lists(st.sampled_from(["buy", "sell", "sell"]), max_size=25))
     return [
         trade(
             seq,
-            side,
+            action,
             str(Decimal(draw(SIZES)).scaleb(-8)),
             str(Decimal(draw(AMOUNTS)).scaleb(-6)),
             security_id=draw(st.sampled_from(["AAA", "BBB"])),
             trade_date=date(2024, 1, 1) + timedelta(days=30 * (seq // 2)),
         )
-        for seq, side in enumerate(sides, 1)
+        for seq, action in enumerate(actions, 1)
     ]
 
 
@@ -246,7 +246,7 @@ def test_quantity_and_cost_are_conserved(trades: list[Trade], shuffle: random.Ra
         assert opened.security_id == sold.security_id
         assert opened.seq < sold.seq
 
-    assert {lot.open_txn_id for lot in book.lots} == {x.txn_id for x in trades if x.side == "buy"}
+    assert {lot.open_txn_id for lot in book.lots} == {x.txn_id for x in trades if x.action == "buy"}
     for lot in book.lots:
         closed, bought = of_lot[lot.open_txn_id], by_id[lot.open_txn_id]
         assert sum((c.qty for c in closed), lot.qty_remaining) == lot.qty_open == bought.qty
@@ -258,7 +258,7 @@ def test_quantity_and_cost_are_conserved(trades: list[Trade], shuffle: random.Ra
             assert lot.qty_remaining == lot.cost_remaining == 0
 
     flags = {flag.txn_id: flag for flag in book.flags}
-    for sell in (item for item in trades if item.side == "sell"):
+    for sell in (item for item in trades if item.action == "sell"):
         matched = sum((c.qty for c in of_sell[sell.txn_id]), ZERO)
         booked = sum((c.proceeds for c in of_sell[sell.txn_id]), ZERO)
         assert booked == quantize_money(sell.net_amount * matched / sell.qty)
@@ -314,7 +314,7 @@ def test_a_split_changes_quantities_and_nothing_else(
         assert (book.lots, book.closures, len(book.flags)) == ([], [], 1)
         return
     assert sum((lot.qty_remaining for lot in book.lots), ZERO) == Decimal(held).scaleb(-8)
-    buys = {event.txn_id: event for event in events if getattr(event, "side", "") == "buy"}
+    buys = {event.txn_id: event for event in events if getattr(event, "action", "") == "buy"}
     assert {lot.open_txn_id for lot in book.lots} == set(buys)
     for lot in book.lots:
         bought = buys[lot.open_txn_id]

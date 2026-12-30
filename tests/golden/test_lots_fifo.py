@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from analytics.lots import Side, Trade, match_fifo
+from analytics.lots import Action, Trade, match_fifo
 from analytics.money import Money, Qty
 
 type Row = dict[str, str]
@@ -47,7 +47,7 @@ def run_engine(account: Row, transactions: list[Row]) -> dict[str, list[Row]]:
             security_id=row["symbol"],
             trade_date=date.fromisoformat(row["trade_date"]),
             seq=int(row["seq"]),
-            side=cast(Side, row["type"]),
+            action=cast(Action, row["type"]),
             qty=Qty(Decimal(row["qty"])),
             net_amount=Money(Decimal(row["amount"])),
         )
