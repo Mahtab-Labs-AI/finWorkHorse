@@ -21,8 +21,8 @@ from analytics.lots import (
     TickerChange,
     Trade,
     current_name,
-    fits,
     match_fifo,
+    misfits,
 )
 from analytics.money import Money, Qty, quantize_money
 from api.schemas.activity import TransactionType
@@ -94,6 +94,9 @@ class LotRows:
     flags: list[FlagRow]
 
 
+type Unfit = tuple[StoredTransaction, str, TickerChange]
+
+
 def build_lots(
     transactions: Iterable[StoredTransaction], changes: Sequence[TickerChange] = ()
 ) -> LotRows:
@@ -111,7 +114,8 @@ def build_lots(
     rows = {row.txn_id: _renamed(row, changes) for row in transactions}
     flags = [flag for row in rows.values() for flag in _unusable(row)]
     flags += dict.fromkeys(
-        [*_too_early(transactions, changes), *_left_behind(transactions, changes)]
+        FlagRow(row.txn_id, ticker, "ticker_change", row.type)
+        for row, ticker, _ in unfit(transactions, changes)
     )
     withheld = {flag.security_id for flag in flags}
     trades = _in_order(row for row in rows.values() if row.type in ("buy", "sell"))
@@ -147,10 +151,17 @@ def _renamed(row: StoredTransaction, changes: Sequence[TickerChange]) -> StoredT
     return replace(row, security_id=name(row.security_id), underlying_id=name(row.underlying_id))
 
 
+def unfit(
+    transactions: Sequence[StoredTransaction], changes: Sequence[TickerChange]
+) -> list[Unfit]:
+    """Each row that doesn't fit a change, with the ticker that gets no lots because of it."""
+    return [*_too_early(transactions, changes), *_left_behind(transactions, changes)]
+
+
 def _too_early(
     transactions: Iterable[StoredTransaction], changes: Sequence[TickerChange]
-) -> Iterable[FlagRow]:
-    """Flag the rows under a ticker that later became the new name of other shares."""
+) -> Iterable[Unfit]:
+    """The rows under a ticker that later became the new name of other shares."""
     for side in ("old_security_id", "new_security_id"):
         if len({(getattr(each, side), each.first_day) for each in changes}) < len(changes):
             raise ValueError("two ticker changes name the same security on the same day")
@@ -158,15 +169,15 @@ def _too_early(
         if row.security_id is None or _is_cash(row):
             continue
         for ticker in (row.security_id, row.underlying_id if row.type in DELIVERIES else None):
-            if ticker and not fits(changes, ticker, row.trade_date):
-                name = current_name(changes, ticker, row.trade_date)
-                yield FlagRow(row.txn_id, name, "ticker_change", row.type)
+            if ticker:
+                for change in misfits(changes, ticker, row.trade_date):
+                    yield row, current_name(changes, ticker, row.trade_date), change
 
 
 def _left_behind(
     transactions: Sequence[StoredTransaction], changes: Sequence[TickerChange]
-) -> Iterable[FlagRow]:
-    """Flag a split or another action under an old ticker if it may be about the shares that moved.
+) -> Iterable[Unfit]:
+    """A split or another action under an old ticker that may be about the shares that moved.
 
     It is about another company only if the shares under that ticker at the time fit: exactly the
     broker's number before a split. Another action needs any at all, and as many as it takes away.
@@ -215,7 +226,7 @@ def _left_behind(
             if row.txn_id in change.other_company:
                 continue
             if change.old_security_id == ticker and name != own:  # A ticker can come back
-                yield FlagRow(row.txn_id, name, "ticker_change", row.type)
+                yield row, name, change
 
 
 def _is_cash(row: StoredTransaction) -> bool:

@@ -29,16 +29,15 @@ def current_name(changes: Sequence[TickerChange], security_id: str, day: date) -
     return name
 
 
-def fits(changes: Sequence[TickerChange], security_id: str, day: date) -> bool:
-    """False if one of the row's names was given to other shares while the row had it.
+def misfits(changes: Sequence[TickerChange], security_id: str, day: date) -> Iterator[TickerChange]:
+    """The changes that gave one of the row's names to other shares while the row had it.
 
     The row was about another company, or the day is wrong, or two securities would become one.
     """
-    return not any(
-        each.new_security_id == name and since < each.first_day < until
-        for name, since, until in _names(changes, security_id, day)
-        for each in changes
-    )
+    for name, since, until in _names(changes, security_id, day):
+        for each in changes:
+            if each.new_security_id == name and since < each.first_day < until:
+                yield each
 
 
 def _names(
