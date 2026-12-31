@@ -73,8 +73,8 @@ def load(
     for row in stored.read_transactions(case, folder):
         option: dict[str, object] = {}
         if row.underlying_id:
-            option = {"underlying_id": security(row.underlying_id, "stock"), "strike": 9}
-            option |= {"occ_symbol": str(uuid4()), "expiry": date(2027, 1, 15)}
+            option = {"underlying_id": security(row.underlying_id, row.underlying_type)}
+            option |= {"occ_symbol": str(uuid4()), "expiry": date(2027, 1, 15), "strike": 9}
             option |= {"option_right": row.option_right or "P"}
         security_id = security(row.security_id, row.asset_type, **option)
         columns = ("trade_date", "seq", "type", "qty", "qty_before", "amount", "accrued_interest")
@@ -186,11 +186,13 @@ def test_the_real_rules_build_what_older_ones_withheld_and_log_each_closure_once
     conn: Connection, owner_engine: Engine, a: Holder, case: str, use_rules: UseRules
 ) -> None:
     """Every closure of these cases needs a split, which version 1 withheld, or an option, which
-    version 3 did. L03's split still has no quantity before it, as if saved before the column
-    existed."""
+    version 3 did. Version 4 still did in OP19 and OP20. L03's split still has no quantity before
+    it, as if saved before the column existed."""
     folders = {"L": stored.FIXTURES, "P": splits.FIXTURES, "O": options.FIXTURES}
     folder = folders.get(case[0], golden.FIXTURES)
     version, rule = (3, withhold_options) if case[0] in "OC" else (1, withhold_splits)
+    if case in ("OP19", "OP20"):
+        version = 4
     use_rules(version, rule)
     account_id, ids = load(conn, owner_engine, a, case, folder)
     assert saved(conn, account_id)["lot_closures"] == []

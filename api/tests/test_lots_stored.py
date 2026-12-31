@@ -1,6 +1,6 @@
 """Every stored transaction is matched, plainly cash or flagged, never skipped silently (#196)."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, get_args
 
@@ -9,11 +9,12 @@ import pytest
 from analytics.lots import Closure, Lot, LotBook, Side
 from analytics.money import Money, Qty
 from api.lots import stored
-from api.lots.stored import StoredTransaction, build_lots, to_row
+from api.lots.stored import FlagRow, LotRows, StoredTransaction, build_lots, to_row
 from api.schemas.activity import TransactionType
 
 CASH = {"dividend", "interest", "fee", "deposit", "withdrawal"}
 TRANSFERS = {"transfer_in", "transfer_out"}
+ONE = Decimal(1)
 
 
 def row(kind: str, **other: Any) -> StoredTransaction:
@@ -268,8 +269,8 @@ def option(kind: str, seq: int, **other: Any) -> StoredTransaction:
         ("buy", {}, "unsupported_asset"),  # Doesn't say whether it opens or closes
         ("sell", {}, "unsupported_asset"),
         ("buy_to_close", {"accrued_interest": Decimal(-5)}, "unsupported_type"),
-        ("buy_to_close", {"underlying_type": "index"}, "unsupported_type"),  # Until #291
-        ("option_expiration", {"underlying_type": "index"}, "unsupported_type"),
+        ("buy_to_close", {"underlying_type": "bond"}, "unsupported_type"),
+        ("option_expiration", {"underlying_type": "index", "amount": Decimal(9)}, "needs_review"),
         ("buy_to_close", {"underlying_type": None}, "unsupported_type"),
         ("split", {}, "unsupported_type"),
         ("transfer_in", {}, "unsupported_type"),
@@ -286,17 +287,78 @@ def test_an_option_row_that_cannot_be_used_withholds_its_contract(
     assert [each.security_id for each in results.lots] == ["OTHER"]
 
 
-@pytest.mark.parametrize("kind", ["split", "reorganization", "other"])
-def test_an_option_is_flagged_if_its_stock_has_a_row_that_can_be_about_it(kind: str) -> None:
-    """Until #291, whenever it was open. The exchange can have changed the contract, and `other` can
-    be an assignment of any of them (#50)."""
-    event = row(kind, security_id="STOCK", trade_date=date(2025, 3, 3), qty_before=Decimal(5))
+@pytest.mark.parametrize("day", [1, 2, 3])
+def test_an_unknown_row_of_a_stock_withholds_all_its_options(day: int) -> None:
+    """It can be an assignment of any of them, and it doesn't say which (#50)."""
+    unknown = row("other", security_id="STOCK", trade_date=date(2025, 1, day), seq=9)
     other_put = option("sell_to_open", 2, security_id="OTHER", underlying_id="STOCK 2")
-    results = build_lots([option("sell_to_open", 1), other_put, event])
-    assert ("o1", "PUT", "unsupported_type") in {
-        (flag.txn_id, flag.security_id, flag.reason) for flag in results.flags
-    }
+    results = build_lots([option("sell_to_open", 1), other_put, unknown])
+    assert [(flag.security_id, flag.reason) for flag in results.flags] == [
+        ("PUT", "unsupported_type"),
+        ("STOCK", "unsupported_type"),
+    ]
     assert [each.security_id for each in results.lots] == ["OTHER"]
+
+
+SPLIT_DAY = date(2025, 3, 3)
+BEFORE, AFTER = SPLIT_DAY - timedelta(days=1), SPLIT_DAY + timedelta(days=1)
+
+
+@pytest.mark.parametrize("event", ["split", "reorganization"])
+@pytest.mark.parametrize(
+    ("opened", "closes", "withheld"),
+    [
+        (BEFORE, [], True),
+        (SPLIT_DAY, [], False),  # The market opens after the split
+        (AFTER, [], False),
+        (BEFORE, [("buy_to_close", BEFORE, 2)], False),
+        (BEFORE, [("option_expiration", BEFORE, 2)], False),
+        (BEFORE, [("buy_to_close", SPLIT_DAY, 2)], True),
+        (BEFORE, [("option_expiration", SPLIT_DAY, 2)], True),
+        (BEFORE, [("buy_to_close", BEFORE, 1)], True),  # One of two is left
+        (BEFORE, [("buy_to_close", BEFORE, 1), ("buy_to_close", BEFORE, 1)], False),
+        (BEFORE, [("buy_to_close", BEFORE, 1), ("option_expiration", AFTER, 1)], True),
+        (BEFORE, [("buy_to_close", BEFORE, 3)], False),  # One too many: flagged for that only
+        (BEFORE, [("buy_to_close", AFTER, 3)], True),
+        (SPLIT_DAY, [("option_expiration", SPLIT_DAY, 2)], False),
+    ],
+)
+def test_only_a_contract_that_was_open_before_the_split_is_withheld(
+    event: str, opened: date, closes: list[tuple[str, date, int]], withheld: bool
+) -> None:
+    rows = [option("sell_to_open", 1, trade_date=opened, qty=Decimal(-2))]
+    for seq, (kind, day, qty) in enumerate(closes, 2):
+        paid = Decimal(0 if kind == "option_expiration" else -20)
+        rows.append(option(kind, seq, trade_date=day, qty=Decimal(qty), amount=paid))
+    change = row(event, txn_id="event", security_id="STOCK", trade_date=SPLIT_DAY, seq=9)
+    alone, both = build_lots(rows), build_lots([*rows, change])
+    if withheld:
+        alone = LotRows([], [], [FlagRow("event", "PUT", "needs_review", change.type)])
+    assert (both.lots, both.closures) == (alone.lots, alone.closures)
+    assert [flag for flag in both.flags if flag.security_id == "PUT"] == alone.flags
+
+
+def test_every_split_that_found_the_contract_open_is_named_once() -> None:
+    lots = [option("sell_to_open", 1), option("buy_to_open", 2, qty=Decimal(1), amount=-ONE)]
+    days = [date(2025, 1, 2), date(2025, 2, 3), date(2025, 3, 3)]
+    splits = [
+        row("split", txn_id=f"s{n}", security_id="STOCK", trade_date=day, seq=9)
+        for n, day in enumerate(days)
+    ]
+    flags = [x.txn_id for x in build_lots([*splits, *lots]).flags if x.security_id == "PUT"]
+    assert flags == ["s1", "s2"]
+
+
+def test_the_term_of_an_index_option_is_unclear_once_per_closing_row() -> None:
+    """Two lots closed by one expiry. An open lot has no term yet, so no flag."""
+    index = {"underlying_type": "index", "underlying_id": "IDX"}
+    opens = [option("sell_to_open", seq, **index) for seq in (1, 2, 3)]
+    closing = {"trade_date": AFTER, "qty": Decimal(2), "amount": Decimal(0)}
+    results = build_lots([*opens, option("option_expiration", 4, **closing, **index)])
+    assert [each.term for each in results.closures] == [None, None]
+    assert [each.realized_pnl for each in results.closures] == [100, 100]
+    assert results.flags == [FlagRow("o4", "PUT", "unclear_term", "option_expiration")]
+    assert [each.status for each in results.lots] == ["closed", "closed", "open"]
 
 
 def test_an_option_without_a_time_does_not_change_the_order_of_shares() -> None:

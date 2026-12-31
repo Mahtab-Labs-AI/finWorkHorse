@@ -1,0 +1,5 @@
+txn_id,trade_date,executed_at,seq,type,security_id,asset_type,underlying_id,qty,amount,accrued_interest,option_right,underlying_type,qty_before
+t1,2025-01-02,,1,buy_to_open,IDX-C500,option,IDX,1.00000000,-200.650000,,C,index,
+t2,2025-01-02,,2,sell_to_open,IDX-P400,option,IDX,-1.00000000,199.350000,,P,index,
+t3,2025-01-03,,1,sell_to_close,IDX-C500,option,IDX,-1.00000000,299.350000,,C,index,
+t4,2025-02-21,,1,option_expiration,IDX-P400,option,IDX,1.00000000,0.000000,,P,index,

@@ -8,7 +8,7 @@ Golden files: fixtures/lots/stored/, options/, splits/ and renames/.
 """
 
 from collections import defaultdict, deque
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -17,6 +17,7 @@ from typing import Literal, cast
 from analytics.lots import (
     Action,
     Lot,
+    LotBook,
     Side,
     Split,
     Term,
@@ -37,8 +38,8 @@ BUYING = {("option_assignment", "P"), ("option_exercise", "C")}  # The other two
 SHORT = {"sell_to_open", "buy_to_close"}
 TRADES = {"buy", "sell", "buy_to_open", "sell_to_close", *SHORT}
 OPTION_TRADES = TRADES - {"buy", "sell"}
-# On a stock, these can also be about its options: the exchange changes them, or one was assigned
-ADJUSTING = {"split", "reorganization", "other"}
+ADJUSTING = {"split", "reorganization"}  # The exchange can change the options on the stock too
+UNDERLYINGS = SHARES | {"index"}
 ZERO = Decimal(0)
 
 
@@ -89,7 +90,7 @@ class ClosureRow:
     cost: Money
     premium_carried: Money
     realized_pnl: Money
-    term: Term
+    term: Term | None  # Null for an option on an index (ADR-0014 section 5)
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +105,7 @@ class FlagRow:
         "unsupported_asset",
         "needs_review",
         "ticker_change",
+        "unclear_term",
     ]
     row_type: TransactionType
     qty_unmatched: Qty | None = None
@@ -126,7 +128,8 @@ def build_lots(
     """Build the lots of one account from all its transactions, in any order.
 
     A security with a row that can't be used gets flags only: its lots could look right and be
-    wrong. A flag without a security warns about the account and withholds nothing.
+    wrong. A flag without a security warns about the account and withholds nothing. Neither do
+    `insufficient_lots` and `unclear_term`.
 
     `changes` are the ticker changes that the user confirmed, in any order. The lots, closures and
     flags of a changed security are under its last ticker.
@@ -136,8 +139,8 @@ def build_lots(
         raise ValueError("two transactions of the account have the same date and seq")
     rows = {row.txn_id: _renamed(row, changes) for row in transactions}
     renamed = {id for each in changes for id in (each.old_security_id, each.new_security_id)}
-    adjusted = {row.security_id for row in rows.values() if row.type in ADJUSTING}
-    flags = [flag for row in rows.values() for flag in _unusable(row, renamed, adjusted)]
+    unknown = {row.security_id for row in rows.values() if row.type == "other"}
+    flags = [flag for row in rows.values() for flag in _unusable(row, renamed, unknown)]
     flags += dict.fromkeys(
         FlagRow(row.txn_id, ticker, "ticker_change", row.type)
         for row, ticker, _ in unfit(transactions, changes)
@@ -152,7 +155,11 @@ def build_lots(
     expired = [row for row in rows.values() if row.type == "option_expiration"]
     options += sorted(expired, key=lambda row: row.seq)
     ordered = [row for row in [*splits, *trades, *options] if row.security_id not in withheld]
-    book = match_fifo(_to_event(row, number) for number, row in enumerate(ordered, 1))
+    book = _match(ordered)
+    if adjusted := _adjusted(book, rows):
+        flags += adjusted
+        withheld = {flag.security_id for flag in adjusted}
+        book = _match(row for row in ordered if row.security_id not in withheld)
     sides = {lot.open_txn_id: lot.side for lot in book.lots}
     closures = [
         ClosureRow(
@@ -164,10 +171,12 @@ def build_lots(
             cost=closure.cost,
             premium_carried=quantize_money(Decimal(0)),  # Only an assignment or exercise has one
             realized_pnl=closure.realized_pnl,
-            term=closure.term,
+            term=None if rows[closure.close_txn_id].underlying_type == "index" else closure.term,
         )
         for closure in book.closures
     ]
+    unclear = dict.fromkeys(rows[each.close_txn_id] for each in closures if each.term is None)
+    flags += [FlagRow(x.txn_id, x.security_id, "unclear_term", x.type) for x in unclear]
     for flag in book.flags:
         row = rows[flag.txn_id]
         amount = flag.proceeds_unmatched
@@ -176,6 +185,34 @@ def build_lots(
         amounts = (flag.qty_unmatched, amount)
         flags.append(FlagRow(row.txn_id, row.security_id, flag.flag, row.type, *amounts))
     return LotRows([to_row(lot) for lot in book.lots], closures, flags)
+
+
+def _match(rows: Iterable[StoredTransaction]) -> LotBook:
+    return match_fifo(_to_event(row, number) for number, row in enumerate(rows, 1))
+
+
+def _adjusted(book: LotBook, rows: Mapping[str, StoredTransaction]) -> list[FlagRow]:
+    """A flag for each contract that was open when its stock was split or reorganized.
+
+    The exchange changes such a contract, and our rows don't show how. Both take effect before the
+    market opens: a contract closed on that day was still open, and one opened on it is new.
+    """
+    found = dict[FlagRow, None]()
+    for event in rows.values():
+        if event.type not in ADJUSTING or event.security_id is None:
+            continue
+        for lot in book.lots:
+            if rows[lot.open_txn_id].underlying_id != event.security_id:
+                continue
+            closed = (
+                closure.qty
+                for closure in book.closures
+                if closure.open_txn_id == lot.open_txn_id
+                and rows[closure.close_txn_id].trade_date < event.trade_date
+            )
+            if lot.open_date < event.trade_date and sum(closed) < lot.qty_open:
+                found[FlagRow(event.txn_id, lot.security_id, "needs_review", event.type)] = None
+    return list(found)
 
 
 def to_row(lot: Lot) -> LotRow:
@@ -289,11 +326,12 @@ def _is_cash(row: StoredTransaction) -> bool:
 
 
 def _unusable(
-    row: StoredTransaction, renamed: Collection[str], adjusted: Collection[str | None]
+    row: StoredTransaction, renamed: Collection[str], unknown: Collection[str | None]
 ) -> list[FlagRow]:
     """The flags of a row that the engine can't take and that could change a position.
 
-    `renamed` are the tickers of all ticker changes, and `adjusted` those with an `ADJUSTING` row.
+    `renamed` are the tickers of all ticker changes. `unknown` are those with an `other` row, which
+    can be an assignment of any option on that stock (#50).
     """
     if row.type in ("buy", "sell"):
         if row.asset_type in SHARES and row.accrued_interest is None:
@@ -307,7 +345,7 @@ def _unusable(
     if row.asset_type == "option" and row.type in OPTION_TRADES | {"option_expiration"}:
         if row.underlying_id in renamed:  # Its later rows can name another contract (ADR-0015)
             return [FlagRow(row.txn_id, row.security_id, "ticker_change", row.type)]
-        if row.underlying_type in SHARES and row.underlying_id not in adjusted:
+        if row.underlying_type in UNDERLYINGS and row.underlying_id not in unknown:
             if row.type == "option_expiration" and (not row.qty or row.amount):
                 return [FlagRow(row.txn_id, row.security_id, "needs_review", row.type)]
             if row.accrued_interest is None:

@@ -5,7 +5,8 @@ Hand-computed, synthetic cases for long and short option lots (#62), by the rule
 table, and later ones continue them. Run them with `make golden`. A golden file changes only with a reason
 here and in the PR.
 
-The columns and signs are those of [stored](../stored/README.md). A short lot and its
+The columns and signs are those of [stored](../stored/README.md). OP19 and OP20 also have
+`underlying_type` and `qty_before`. A short lot and its
 closures have negative quantities. Its cost is minus what the sale brought in, so it is positive if the
 fees were higher than the premium. `proceeds` is money received and `cost` is money paid on both sides,
 and a flag's amount is negative for money paid.
@@ -20,6 +21,8 @@ and a flag's amount is negative for money paid.
 | OP16 | One purchase closes two short lots, the oldest first, and leaves one contract at 249.35 |
 | OP17 | Closing more than is open, by a purchase, a sale and an expiry: the matched part is booked, the rest is flagged, and no lot opens on the other side |
 | OP18 | An expiry comes after the trades of its day, also when the file lists it first |
+| OP19 | An option on an index has lots and a P&L, but no term. Each closing row is flagged `unclear_term` |
+| OP20 | A 2:1 split of the stock on 2025-03-03. The call that was open is flagged and has no lots. The put closed before keeps its 78.70, the call bought on that day is new, and the shares are doubled |
 
 They start from stored transactions (#290), and the database tests save each of them too. An option on a
 ticker with a confirmed change is T19 in [renames](../renames/README.md), and one that is assigned is L04
