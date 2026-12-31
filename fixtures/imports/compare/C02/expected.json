@@ -1,0 +1,4 @@
+{
+  "second after first": {"new": [], "known": [4], "questions": [["action", "Cash Dividend", "Qualified Dividend", [5, 3, 2]]], "missing": 2, "stops": []},
+  "first after second": {"new": [], "known": [4], "questions": [["action", "Qualified Dividend", "Cash Dividend", [3, 2]]], "missing": 3, "stops": []}
+}

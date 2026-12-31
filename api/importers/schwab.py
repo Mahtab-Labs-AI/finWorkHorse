@@ -6,7 +6,7 @@ dividends and bank transfers among them.
 
 import re
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
@@ -35,7 +35,7 @@ from api.importers.reader import (
     us_date,
 )
 from api.importers.row_hash import Values, joined_hash, row_hashes, row_values
-from api.importers.rows import ImportedTransaction, ParsedFile, Reason, ReviewRow
+from api.importers.rows import SYMBOL, Facts, ImportedTransaction, ParsedFile, Reason, ReviewRow
 from api.schemas.activity import TransactionType
 
 READER = "schwab"  # Part of every row_hash, so it can never change
@@ -158,23 +158,55 @@ def read_schwab(
                 transactions.append(item)
             except NeedsReviewError as error:
                 cells = line.original or line.cells
-                review.append(ReviewRow(line.number, error.reason, cells, row_hash=None))
+                facts = _facts(line)
+                review.append(ReviewRow(line.number, error.reason, cells, None, facts))
     return _with_hashes(lines, ParsedFile(list(_in_order(transactions)), review))
 
 
 def _with_hashes(lines: list[Line], parsed: ParsedFile) -> ParsedFile:
     values = {line.number: found for line in lines if (found := _hash_values(line))}
     hashes = row_hashes(READER, values)
+    # As they were before the user matched their words
+    came = {line.number: _hash_values(line, line.label) for line in lines if line.label}
+    earlier = row_hashes(READER, values | {line: found for line, found in came.items() if found})
     return ParsedFile(
         [
             replace(item, row_hash=joined_hash(READER, [hashes[line] for line in item.lines]))
             for item in parsed.transactions
         ],
         [replace(row, row_hash=hashes.get(row.line)) for row in parsed.review],
+        {line: tuple(dict.fromkeys((own, earlier[line]))) for line, own in hashes.items()},
+        {
+            joined_hash(READER, [hashes[new.number], hashes[old.number]]): (new.number, old.number)
+            for new, old in pairwise(lines)
+            if {new.number, old.number} <= hashes.keys()
+            and _split_day(new) == _split_day(old) is not None
+        },
     )
 
 
-def _hash_values(line: Line) -> Values | None:
+def _facts(line: Line) -> Facts | None:
+    if len(line.cells) != len(COLUMNS):
+        return None
+    dates, action, symbol, _, *numbers, amount = line.cells
+    try:
+        posted, trade = _dates(dates)
+        cash = money(amount)
+    except NeedsReviewError:
+        return None
+    qty, price, fees = map(_number_or_none, numbers, (quantity, quantity, money))
+    known = symbol if re.fullmatch(SYMBOL, symbol) else None
+    return Facts(trade, posted, action, known, qty, price, fees, cash)
+
+
+def _number_or_none(cell: str, read: Callable[[str], Decimal | None]) -> Decimal | None:
+    try:
+        return read(cell)
+    except NeedsReviewError:
+        return None
+
+
+def _hash_values(line: Line, label: str | None = None) -> Values | None:
     if len(line.cells) != len(COLUMNS):
         return None
     dates, action, symbol, _, qty, price, fees, amount = line.cells
@@ -182,7 +214,7 @@ def _hash_values(line: Line) -> Values | None:
         posted, trade = _dates(dates)
     except NeedsReviewError:
         return None
-    return row_values(posted, trade, action, (symbol, qty, price, fees, amount))
+    return row_values(posted, trade, label or action, (symbol, qty, price, fees, amount))
 
 
 def _prove(lines: list[Line]) -> None:

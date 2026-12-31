@@ -31,7 +31,7 @@ def row_values(
     return (
         posted.isoformat(),
         trade.isoformat(),
-        _text(label).translate(_LOWER),
+        word(label),
         _text(symbol),
         _number(qty),
         _number(price),
@@ -72,6 +72,10 @@ def _json(*parts: object) -> str:
 
 def _sha256(text: str) -> str:
     return sha256(text.encode()).hexdigest()
+
+
+def word(label: str) -> str:
+    return _text(label).translate(_LOWER)
 
 
 def _text(cell: str) -> str:
