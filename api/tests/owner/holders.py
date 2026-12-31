@@ -25,7 +25,8 @@ class Holder:
 
     def batch(self) -> dict[str, object]:
         keys = {"user_id": self.user_id, "account_id": self.account_id}
-        return keys | {"file_key": "file", "kind": "transactions", "row_count": 1}
+        file = {"file_key": "file", "kind": "transactions"}
+        return keys | file | {"row_count": 1, "duplicate_count": 0}
 
     def buy(self, **changes: object) -> dict[str, object]:
         """10 shares at 25.50 with a 1.00 fee."""

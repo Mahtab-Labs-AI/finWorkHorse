@@ -97,6 +97,21 @@ def test_numbers_are_exact_and_defaults_apply(conn: Connection, a: Holder) -> No
     assert status == "preview"
 
 
+def test_an_import_says_how_many_rows_were_already_saved(conn: Connection, a: Holder) -> None:
+    batch = a.batch()
+    del batch["duplicate_count"]
+    with pytest.raises(DBAPIError, match='null value in column "duplicate_count"'):
+        insert(conn, "import_batches", batch)
+
+
+def test_a_row_is_never_posted_before_its_trade_date(conn: Connection, a: Holder) -> None:
+    insert(conn, "transactions", a.buy(seq=2, posted_date=None))  # Not known
+    insert(conn, "transactions", a.buy(seq=3, posted_date=date(2026, 1, 2)))
+    insert(conn, "transactions", a.buy(seq=4, posted_date=date(2026, 1, 5)))
+    with pytest.raises(DBAPIError, match='"transactions_posted_date_ck"'):
+        insert(conn, "transactions", a.buy(seq=5, posted_date=date(2026, 1, 1)))
+
+
 def test_types_match_the_api_contract(conn: Connection) -> None:
     sql = (
         "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'transactions_type_ck'"
@@ -261,6 +276,7 @@ def test_bad_transactions_are_refused(
         ({"status": "other"}, "status"),
         ({"file_key": " "}, "file_key_not_blank"),
         ({"row_count": -1}, "row_count_not_negative"),
+        ({"duplicate_count": -1}, "duplicate_count_not_negative"),
     ],
 )
 def test_bad_batches_are_refused(
