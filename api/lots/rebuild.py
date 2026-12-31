@@ -146,7 +146,7 @@ def _replace(conn: Connection, account_id: UUID, account: Account, older: int | 
     kept = {"open_txn_ids": [lot.open_txn_id for lot in rows.lots]}
     for delete in DELETES:
         conn.execute(text(delete), keys | kept)
-    _save(conn, SAVE_LOT, [keys | asdict(lot) | {"status": lot.status} for lot in rows.lots])
+    _save(conn, SAVE_LOT, [keys | asdict(lot) for lot in rows.lots])
     _save(conn, SAVE_CLOSURE, [asdict(closure) for closure in rows.closures])
     _save(conn, SAVE_FLAG, [keys | asdict(flag) for flag in rows.flags])
     if older is not None:

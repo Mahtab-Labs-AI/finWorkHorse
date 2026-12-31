@@ -6,7 +6,10 @@ from typing import Any, get_args
 
 import pytest
 
-from api.lots.stored import StoredTransaction, build_lots
+from analytics.lots import Closure, Lot, LotBook, Side
+from analytics.money import Money, Qty
+from api.lots import stored
+from api.lots.stored import StoredTransaction, build_lots, to_row
 from api.schemas.activity import TransactionType
 
 CASH = {"dividend", "interest", "fee", "deposit", "withdrawal"}
@@ -180,3 +183,60 @@ def test_two_splits_of_one_date_are_applied_by_seq() -> None:
     results = build_lots([second, split(), row("buy")])
     assert results.flags == []
     assert [lot.qty_remaining for lot in results.lots] == [60]
+
+
+def lot(side: Side, opening: str, left: str, qty_left: int = 1) -> Lot:
+    """3 contracts or shares, as the engine has them: with a side and positive quantities."""
+    return Lot(
+        open_txn_id="t1",
+        security_id="TEST",
+        open_date=date(2025, 1, 2),
+        qty_open=Qty(Decimal(3)),
+        qty_remaining=Qty(Decimal(qty_left)),
+        cost_total=Money(Decimal(opening)),
+        cost_remaining=Money(Decimal(left)),
+        side=side,
+    )
+
+
+@pytest.mark.parametrize(
+    ("side", "opening", "left", "expected"),
+    [
+        ("long", "601.96", "200.65", ("3", "1", "601.96", "200.65")),
+        ("short", "598.05", "199.35", ("-3", "-1", "-598.05", "-199.35")),
+        # The fees were higher than the premium, so the stored cost is positive (OP13 in ADR-0014)
+        ("short", "-0.30", "-0.10", ("-3", "-1", "0.30", "0.10")),
+    ],
+    ids=["long", "short", "short with negative opening proceeds"],
+)
+def test_a_short_lot_is_stored_with_the_opposite_signs(
+    side: Side, opening: str, left: str, expected: tuple[str, ...]
+) -> None:
+    row = to_row(lot(side, opening, left))
+    assert (row.qty_open, row.qty_remaining, row.cost_total, row.cost_remaining) == tuple(
+        map(Decimal, expected)
+    )
+    assert (row.open_txn_id, row.security_id, row.open_date) == ("t1", "TEST", date(2025, 1, 2))
+    assert (row.basis_status, row.status) == ("known", "open")
+
+
+def test_a_closed_short_lot_has_plain_zeros() -> None:
+    """Not -0, which PostgreSQL doesn't have."""
+    row = to_row(lot("short", "598.05", "0.000000", qty_left=0))
+    assert row.status == "closed"
+    assert [f"{each:f}" for each in (row.qty_remaining, row.cost_remaining)] == ["0", "0.000000"]
+
+
+@pytest.mark.parametrize(("side", "sign"), [("long", 1), ("short", -1)])
+def test_a_closure_has_the_sign_of_its_lot_and_keeps_its_amounts(
+    monkeypatch: pytest.MonkeyPatch, side: Side, sign: int
+) -> None:
+    """The engine can't open a short lot yet (#289), so its result is made up here."""
+    received, paid, pnl = (Money(Decimal(each)) for each in ("199.35", "50.65", "148.70"))
+    closure = Closure("t1", "sell-1", Qty(Decimal(2)), received, paid, pnl, "short")
+    book = LotBook([lot(side, "598.05", "199.35")], [closure], [])
+    monkeypatch.setattr(stored, "match_fifo", lambda _: book)
+    results = build_lots([row("sell", qty=Decimal(-2), amount=Decimal("50.65"))])
+    [saved] = results.closures
+    assert [saved.qty, results.lots[0].qty_open] == [2 * sign, 3 * sign]
+    assert (saved.proceeds, saved.cost, saved.realized_pnl) == (received, paid, pnl)

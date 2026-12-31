@@ -33,7 +33,7 @@ The two forms give the same unrealized P&L. If the 100 shares are now worth 4,50
 
 **Fees can exceed a tiny premium.** A put sold for 1.00 with a 1.30 fee has opening proceeds of −0.30. This is valid, and migration 0009 allows it. Its stored cost is +0.30, and if it expires, the loss is 0.30. Never clamp it to zero, and never require `lot_closures.proceeds` to be positive. When a short lot's opening proceeds are negative, its % return is null with a flag. So is that of any lot, long or short, with no remaining cost, because the formula would divide by zero: shares received at no cost, or an open remainder whose cost has rounded to zero.
 
-`side` isn't `term`. The API's `term` is also `short` or `long`, but it means the holding period.
+`side` isn't `term`. The API's `term` is also `short` or `long`, but it means the holding period. What a trade does, such as buy or sell, is its `action` (*renamed from `side` in #288*).
 
 ### 2. Closing a short lot
 

@@ -1,8 +1,8 @@
 """Stored transactions to engine trades and splits, and the engine's results to rows to save (#196).
 
 The only place that converts signs (ADR-0014 section 1). A stored buy has a negative amount and a
-stored sale a negative quantity; the engine takes a side and positive quantities. The lots are all
-long until #62 and #190, and a long lot has the same signs in both.
+stored sale a negative quantity; the engine takes an action and positive quantities. A short lot is
+stored with negative numbers. The engine opens none until #289, and none from shares until #190.
 
 Golden files: fixtures/lots/stored/, fixtures/lots/splits/ and fixtures/lots/renames/.
 """
@@ -16,6 +16,7 @@ from typing import Literal
 
 from analytics.lots import (
     Lot,
+    Side,
     Split,
     Term,
     TickerChange,
@@ -57,7 +58,24 @@ class StoredTransaction:
 
 
 @dataclass(frozen=True, slots=True)
+class LotRow:
+    """A row of `lots`: quantities and costs are negative for a short lot."""
+
+    open_txn_id: str
+    security_id: str
+    open_date: date
+    qty_open: Qty
+    qty_remaining: Qty
+    cost_total: Money
+    cost_remaining: Money
+    basis_status: Literal["known"]
+    status: Literal["open", "closed"]
+
+
+@dataclass(frozen=True, slots=True)
 class ClosureRow:
+    """A row of `lot_closures`: only the quantity is signed like its lot."""
+
     open_txn_id: str
     close_txn_id: str
     close_date: date
@@ -89,7 +107,7 @@ class FlagRow:
 
 @dataclass(frozen=True, slots=True)
 class LotRows:
-    lots: list[Lot]
+    lots: list[LotRow]
     closures: list[ClosureRow]
     flags: list[FlagRow]
 
@@ -123,12 +141,13 @@ def build_lots(
     splits = sorted((row for row in rows.values() if row.type == "split"), key=lambda row: row.seq)
     ordered = [row for row in [*splits, *trades] if row.security_id not in withheld]
     book = match_fifo(_to_event(row, number) for number, row in enumerate(ordered, 1))
+    sides = {lot.open_txn_id: lot.side for lot in book.lots}
     closures = [
         ClosureRow(
             open_txn_id=closure.open_txn_id,
             close_txn_id=closure.close_txn_id,
             close_date=rows[closure.close_txn_id].trade_date,
-            qty=closure.qty,
+            qty=Qty(_signed(closure.qty, sides[closure.open_txn_id])),
             proceeds=closure.proceeds,
             cost=closure.cost,
             premium_carried=quantize_money(Decimal(0)),  # Only options carry one
@@ -141,7 +160,26 @@ def build_lots(
         row = rows[flag.txn_id]
         amounts = (flag.qty_unmatched, flag.proceeds_unmatched)
         flags.append(FlagRow(row.txn_id, row.security_id, flag.flag, row.type, *amounts))
-    return LotRows(book.lots, closures, flags)
+    return LotRows([to_row(lot) for lot in book.lots], closures, flags)
+
+
+def to_row(lot: Lot) -> LotRow:
+    return LotRow(
+        open_txn_id=lot.open_txn_id,
+        security_id=lot.security_id,
+        open_date=lot.open_date,
+        qty_open=Qty(_signed(lot.qty_open, lot.side)),
+        qty_remaining=Qty(_signed(lot.qty_remaining, lot.side)),
+        cost_total=Money(_signed(lot.cost_total, lot.side)),
+        cost_remaining=Money(_signed(lot.cost_remaining, lot.side)),
+        basis_status=lot.basis_status,
+        status=lot.status,
+    )
+
+
+def _signed(value: Decimal, side: Side) -> Decimal:
+    """The stored form of a lot's number. Nothing else may change its sign (ADR-0014 section 1)."""
+    return -value if side == "short" else value
 
 
 def _renamed(row: StoredTransaction, changes: Sequence[TickerChange]) -> StoredTransaction:
@@ -291,7 +329,7 @@ def _to_event(row: StoredTransaction, number: int) -> Trade | Split:
         security_id=row.security_id,
         trade_date=row.trade_date,
         seq=number,
-        side="buy" if buy else "sell",
+        action="buy" if buy else "sell",
         qty=Qty(row.qty if buy else -row.qty),
         net_amount=Money(-row.amount if buy else row.amount),
     )

@@ -13,13 +13,14 @@ from typing import Literal
 
 from analytics.money import Money, Qty, allocate, quantize_money, quantize_qty, scale_qty
 
-Side = Literal["buy", "sell"]
+Action = Literal["buy", "sell"]
+Side = Literal["long", "short"]
 Term = Literal["short", "long"]
 
 
 @dataclass(frozen=True, slots=True)
 class Trade:
-    """A buy or sell. `side` gives the direction, so `qty` is always positive.
+    """A buy or sell. `action` gives the direction, so `qty` is always positive.
 
     `net_amount` is the broker's amount after fees: a buy's includes them, a sell's is without them.
     It is negative only for a sell whose fees are higher than its price.
@@ -29,18 +30,18 @@ class Trade:
     security_id: str
     trade_date: date
     seq: int  # Order within the trade date
-    side: Side
+    action: Action
     qty: Qty
     net_amount: Money
 
     def __post_init__(self) -> None:
-        if self.side not in ("buy", "sell"):
+        if self.action not in ("buy", "sell"):
             raise ValueError(f"{self.txn_id}: the lot engine can't handle this kind of transaction")
         if self.qty != quantize_qty(self.qty) or self.net_amount != quantize_money(self.net_amount):
             raise ValueError(f"{self.txn_id}: more decimal places than are stored")
         if self.qty <= 0:
             raise ValueError(f"{self.txn_id}: the quantity must be positive")
-        if self.side == "buy" and self.net_amount < 0:
+        if self.action == "buy" and self.net_amount < 0:
             raise ValueError(f"{self.txn_id}: a buy can't have a negative cost")
 
 
@@ -63,6 +64,11 @@ class Split:
 
 @dataclass(frozen=True, slots=True)
 class Lot:
+    """Quantities are positive on both sides. A short lot's cost is its opening proceeds, which are
+    negative if the fees were higher than the sale brought in (ADR-0014 section 1). Every lot is
+    long until the engine can open short ones (#289).
+    """
+
     open_txn_id: str
     security_id: str
     open_date: date
@@ -70,6 +76,7 @@ class Lot:
     qty_remaining: Qty
     cost_total: Money
     cost_remaining: Money
+    side: Side
     basis_status: Literal["known"] = "known"
 
     @property
@@ -144,7 +151,7 @@ def _match(events: Iterable[Trade | Split]) -> LotBook:
                 return LotBook([], [], [LotFlag(event.txn_id, None, None, "needs_review")])
             lots |= {lot.open_txn_id: lot for lot in after}
             continue
-        if event.side == "buy":
+        if event.action == "buy":
             lots[event.txn_id] = _open(event)
             queue.append(event.txn_id)
             continue
@@ -189,7 +196,7 @@ def _split(lots: Sequence[Lot], split: Split) -> list[Lot] | None:
 
 def _open(buy: Trade) -> Lot:
     cost = buy.net_amount
-    return Lot(buy.txn_id, buy.security_id, buy.trade_date, buy.qty, buy.qty, cost, cost)
+    return Lot(buy.txn_id, buy.security_id, buy.trade_date, buy.qty, buy.qty, cost, cost, "long")
 
 
 def _split_proceeds(sell: Trade, qtys: Sequence[Qty]) -> list[Money]:
