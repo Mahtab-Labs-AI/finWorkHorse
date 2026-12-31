@@ -23,9 +23,10 @@ from api.tests.owner.holders import Holder, create_account, insert
 from api.tests.owner.test_rebuild_lots import RESULTS, add, saved, sell
 from api.tests.owner.test_ticker_changes import confirm_row
 from tests.golden import test_lots_changes as golden
+from tests.golden import test_lots_options as options
 from tests.golden import test_lots_splits as splits
 from tests.golden import test_lots_stored as stored
-from tests.golden.changed_rules import CASES, Rule, last_first, withhold_splits
+from tests.golden.changed_rules import CASES, Rule, last_first, withhold_options, withhold_splits
 
 pytestmark = pytest.mark.owner
 
@@ -79,7 +80,9 @@ def load(
         columns = ("trade_date", "seq", "type", "qty", "qty_before", "amount", "accrued_interest")
         values = {name: value for name, value in asdict(row).items() if name in columns}
         keys = {"account_id": account_id, "security_id": security_id}
-        unset = {"import_batch_id": None, "price": None, "fees": Decimal(0)}
+        # The database allows a sale to cost money only if its fees say so
+        fees = max(-row.amount, Decimal(0)) if row.type == "sell_to_open" else Decimal(0)
+        unset = {"import_batch_id": None, "price": None, "fees": fees}
         ids[row.txn_id] = add(conn, holder, **values | keys | unset)
     for change in changes:
         tickers = {
@@ -178,14 +181,17 @@ def test_golden_changes_are_logged_there_and_back(
     assert logged(conn, account_id) == in_order(there + back)
 
 
-@pytest.mark.parametrize("case", [*splits.CASES, "L03"])
-def test_the_real_rules_apply_the_splits_of_version_1_and_log_each_closure_once(
+@pytest.mark.parametrize("case", [*splits.CASES, "L03", *options.CASES, "C06"])
+def test_the_real_rules_build_what_older_ones_withheld_and_log_each_closure_once(
     conn: Connection, owner_engine: Engine, a: Holder, case: str, use_rules: UseRules
 ) -> None:
-    """Every closure of these cases needs a split. L03's still has no quantity before it, as if
-    saved before the column existed."""
-    folder = stored.FIXTURES if case == "L03" else splits.FIXTURES
-    use_rules(1, withhold_splits)
+    """Every closure of these cases needs a split, which version 1 withheld, or an option, which
+    version 3 did. L03's split still has no quantity before it, as if saved before the column
+    existed."""
+    folders = {"L": stored.FIXTURES, "P": splits.FIXTURES, "O": options.FIXTURES}
+    folder = folders.get(case[0], golden.FIXTURES)
+    version, rule = (3, withhold_options) if case[0] in "OC" else (1, withhold_splits)
+    use_rules(version, rule)
     account_id, ids = load(conn, owner_engine, a, case, folder)
     assert saved(conn, account_id)["lot_closures"] == []
     use_rules(CALC_VERSION, build_lots)
@@ -199,7 +205,7 @@ def test_the_real_rules_apply_the_splits_of_version_1_and_log_each_closure_once(
         | {"before": "none", "after": row["realized_pnl"]}
         for row in stored.read_expected(case, folder)["closures"]
     ]
-    log = entries(appeared, ids, old=1, new=CALC_VERSION)
+    log = entries(appeared, ids, old=version, new=CALC_VERSION)
     assert logged(conn, account_id) == log
     rebuild_lots(conn, account_id)
     assert logged(conn, account_id) == log

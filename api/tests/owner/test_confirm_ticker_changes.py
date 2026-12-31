@@ -25,7 +25,7 @@ __all__ = ["new_id"]  # A fixture
 
 # The rows under an old ticker from the first day on, which may be another company's
 LEFT_BEHIND: dict[str, set[str]] = {
-    **{"T01": set(), "T02": set(), "T03": set(), "T05": set(), "T10": set()},
+    **{"T01": set(), "T02": set(), "T03": set(), "T05": set(), "T10": set(), "T19": set()},
     **{"T04": {"t5"}, "T12": {"t2", "t3"}, "T14": {"t2"}, "T15": {"t2", "t3"}},
 }
 REFUSED = {

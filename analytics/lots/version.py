@@ -4,4 +4,5 @@
 # older rules can be found and rebuilt.
 # 2: splits are applied (#248)
 # 3: confirmed ticker changes are applied (#269). Without one, the results are those of version 2
-CALC_VERSION = 3
+# 4: options that are bought, written, closed or expire have lots (#290). Shares have those of 3
+CALC_VERSION = 4

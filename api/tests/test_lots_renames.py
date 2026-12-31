@@ -159,6 +159,17 @@ def test_the_shares_are_counted_in_the_order_of_the_lots() -> None:
     assert flags(rows, TO_B) == [("PUT", "unsupported_type")]
 
 
+@pytest.mark.parametrize("stock", ["A", "B"])
+@pytest.mark.parametrize("day", [date(2025, 5, 1), DAY, LATER])
+def test_an_option_on_either_ticker_of_a_change_gets_no_lots(stock: str, day: date) -> None:
+    """Also one written under the old ticker after the change. It can be another company's."""
+    put = {"asset_type": "option", "underlying_id": stock, "underlying_type": "stock"}
+    written = on(day, "sell_to_open", "PUT", qty=Decimal(-1), amount=Decimal(150), seq=3, **put)
+    results = build_lots([BOUGHT, written], [TO_B])
+    assert [lot.security_id for lot in results.lots] == ["B"]
+    assert flags([BOUGHT, written], TO_B) == [("PUT", "ticker_change")]
+
+
 def test_an_old_ticker_that_was_given_up_twice_can_mean_the_shares_of_either_change() -> None:
     again = TickerChange("A", "D", date(2025, 8, 1))
     late = split(security_id="A", trade_date=LATER)
