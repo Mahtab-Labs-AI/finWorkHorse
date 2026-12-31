@@ -52,6 +52,9 @@ def security(owner_engine: Engine, **values: object) -> UUID:
         return insert(owner, "securities", stock | values)
 
 
+SALE = {"type": "sell_to_open", "qty": Decimal(-1), "amount": Decimal(150), "price": None}
+
+
 def put(owner_engine: Engine, stock: UUID) -> UUID:
     option = {"underlying_id": stock, "strike": 9, "expiry": date(2027, 1, 15), "multiplier": 100}
     option |= {"occ_symbol": str(uuid4()), "option_right": "P"}
@@ -234,13 +237,28 @@ def test_a_split_that_no_longer_fits_refuses_the_change(
     an option that was open then is on the same row, and must not hide this."""
     add(conn, a, security_id=new_id, trade_date=DAY, seq=1)
     if written:
-        sale = {"type": "sell_to_open", "qty": Decimal(-1), "amount": Decimal(150), "price": None}
-        add(conn, a, security_id=put(owner_engine, new_id), trade_date=DAY, seq=2, **sale)
+        add(conn, a, security_id=put(owner_engine, new_id), trade_date=DAY, seq=2, **SALE)
     split = {"type": "split", "qty_before": Decimal(10), "price": None, "amount": Decimal(0)}
     day = DAY + timedelta(days=1)
     txn_id = add(conn, a, security_id=new_id, trade_date=day, fees=Decimal(0), **split)
     rebuild_lots(conn, a.account_id)
     assert len(saved(conn, a.account_id)["lot_flags"]) == written
+    with pytest.raises(RefusedError) as error:
+        confirm(conn, a.user_id, [Change(a.security_id, new_id, DAY)])
+    assert error.value.txn_ids == [txn_id]
+
+
+def test_a_change_that_withholds_an_option_on_another_stock_is_refused(
+    conn: Connection, owner_engine: Engine, a: Holder, new_id: UUID
+) -> None:
+    """In a merger, an open put on the first ticker can have become the one on the other stock."""
+    other, day = security(owner_engine), DAY + timedelta(days=1)
+    add(conn, a, security_id=put(owner_engine, a.security_id), seq=4, **SALE)
+    merger = {"type": "reorganization", "price": None, "trade_date": day}
+    add(conn, a, security_id=new_id, **merger)
+    txn_id = add(conn, a, security_id=other, seq=2, **merger)
+    add(conn, a, security_id=put(owner_engine, other), trade_date=day, seq=3, **SALE)
+    rebuild_lots(conn, a.account_id)
     with pytest.raises(RefusedError) as error:
         confirm(conn, a.user_id, [Change(a.security_id, new_id, DAY)])
     assert error.value.txn_ids == [txn_id]

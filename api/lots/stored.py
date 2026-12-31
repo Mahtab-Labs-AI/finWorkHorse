@@ -38,6 +38,7 @@ BUYING = {("option_assignment", "P"), ("option_exercise", "C")}  # The other two
 SHORT = {"sell_to_open", "buy_to_close"}
 TRADES = {"buy", "sell", "buy_to_open", "sell_to_close", *SHORT}
 OPTION_TRADES = TRADES - {"buy", "sell"}
+OPTIONS = OPTION_TRADES | {"option_expiration"}
 ADJUSTING = {"split", "reorganization"}  # The exchange can change the options on the stock too
 UNDERLYINGS = SHARES | {"index"}
 OPENING = {"buy_to_open", "sell_to_open", "transfer_in"}
@@ -157,7 +158,7 @@ def build_lots(
     expired = [row for row in rows.values() if row.type == "option_expiration"]
     options += sorted(expired, key=lambda row: row.seq)
     ordered = [row for row in [*splits, *trades, *options] if row.security_id not in withheld]
-    adjusted = _adjusted(ordered, rows, withheld)
+    adjusted = _adjusted(options, rows, withheld)
     flags += adjusted
     withheld = {flag.security_id for flag in adjusted}
     book = _match(row for row in ordered if row.security_id not in withheld)
@@ -193,7 +194,7 @@ def _match(rows: Iterable[StoredTransaction]) -> LotBook:
 
 
 def _adjusted(
-    ordered: Sequence[StoredTransaction],
+    options: Sequence[StoredTransaction],
     rows: Mapping[str, StoredTransaction],
     withheld: Collection[str | None],
 ) -> list[FlagRow]:
@@ -202,11 +203,11 @@ def _adjusted(
     The exchange changes a contract that was open, and our rows don't show how. It keeps its right
     and expiry, so it can have become any contract with the same ones that is traded from that day
     on. Both events come before the market opens: a contract closed on that day was still open, and
-    one opened on it is new. `ordered` are the rows that can have lots.
+    one opened on it is new. `options` are the trades and expiries in order, also `withheld` ones.
     """
-    lost = [row for row in rows.values() if row.security_id in withheld and not _is_cash(row)]
-    options = [row for row in [*ordered, *sorted(lost, key=lambda x: x.seq)] if row.underlying_id]
-    options.sort(key=lambda row: row.trade_date)
+    other = [row for row in rows.values() if row.type not in OPTIONS and not _is_cash(row)]
+    options = [row for row in [*options, *other] if row.underlying_id]
+    options.sort(key=lambda row: (row.trade_date, row.type != "transfer_in"))
     events = [row for row in rows.values() if row.type in ADJUSTING]
     found = dict[FlagRow, None]()
     for event in events:
@@ -217,7 +218,7 @@ def _adjusted(
         for row in options:
             if row.underlying_id in stocks and not (row.expiry and row.expiry < day):
                 contracts[row.security_id].append(row)  # Else it was gone, even if booked later
-        was_open = {x for x, own in contracts.items() if _was_open(own, day, x in withheld)}
+        was_open = {x for x, own in contracts.items() if _was_open(own, day)}
         kept = {(contracts[name][0].option_right, contracts[name][0].expiry) for name in was_open}
         for name, own in contracts.items():
             new = own[-1].trade_date >= day and (own[0].option_right, own[0].expiry) in kept
@@ -227,14 +228,18 @@ def _adjusted(
     return list(found)
 
 
-def _was_open(rows: Sequence[StoredTransaction], day: date, withheld: bool) -> bool:
+def _was_open(rows: Sequence[StoredTransaction], day: date) -> bool:
     """Whether the contract with these rows was open when that day began."""
     before = [row for row in rows if row.trade_date < day]
     if len(before) < len(rows) and rows[len(before)].type not in OPENING:
         return True  # If nothing was left, it was bought before our rows start
-    if withheld:  # It can have rows that the engine can't take
-        return any(not row.qty for row in before) or sum(row.qty or 0 for row in before) != 0
+    if any(row.type not in OPTIONS or _bad_expiry(row) for row in before):
+        return True  # The engine can't take it, so nobody knows
     return any(lot.qty_remaining for lot in _match(before).lots)
+
+
+def _bad_expiry(row: StoredTransaction) -> bool:
+    return row.type == "option_expiration" and (not row.qty or bool(row.amount))
 
 
 def to_row(lot: Lot) -> LotRow:
@@ -364,11 +369,11 @@ def _unusable(
             return [FlagRow(row.txn_id, row.security_id, "needs_review", row.type)]
         if row.qty_before > 0:  # Below zero is a short position, which has no lots until #190
             return []
-    if row.asset_type == "option" and row.type in OPTION_TRADES | {"option_expiration"}:
+    if row.asset_type == "option" and row.type in OPTIONS:
         if row.underlying_id in renamed:  # Its later rows can name another contract (ADR-0015)
             return [FlagRow(row.txn_id, row.security_id, "ticker_change", row.type)]
         if row.underlying_type in UNDERLYINGS and row.underlying_id not in unknown:
-            if row.type == "option_expiration" and (not row.qty or row.amount):
+            if _bad_expiry(row):
                 return [FlagRow(row.txn_id, row.security_id, "needs_review", row.type)]
             if row.accrued_interest is None:
                 return []

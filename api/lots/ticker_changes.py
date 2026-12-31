@@ -45,13 +45,12 @@ DELETE = """
     RETURNING old_security_id, new_security_id, first_day
 """
 # A flag can move to another ticker with its row, so the ticker isn't compared.
-# A split also has the flags of the options that were open. They would hide its own.
+# An option apart: a split also has the flags of those that were open, which would hide its own.
 FLAGS = """
-    SELECT txn_id, reason, coalesce(max(qty_unmatched), 0) FROM lot_flags f
-    WHERE account_id = ANY(CAST(:ids AS uuid[])) AND reason <> 'ticker_change'
-    AND NOT (row_type IN ('split', 'reorganization') AND EXISTS (
-        SELECT FROM securities s WHERE s.id = f.security_id AND s.asset_type = 'option'))
-    GROUP BY txn_id, reason
+    SELECT f.txn_id, f.reason, s.id AS option_id, coalesce(max(f.qty_unmatched), 0)
+    FROM lot_flags f LEFT JOIN securities s ON s.id = f.security_id AND s.asset_type = 'option'
+    WHERE f.account_id = ANY(CAST(:ids AS uuid[])) AND f.reason <> 'ticker_change'
+    GROUP BY f.txn_id, f.reason, s.id
 """
 # Until another change gives the old ticker to other shares.
 LEFT_BEHIND = """
@@ -113,9 +112,9 @@ def confirm(conn: Connection, user_id: UUID, changes: Sequence[Change]) -> Confi
             rebuild_lots(conn, account_id)
         new = {txn_id for txn_id, _ in _unfit(conn, user_id, accounts) - old}
         new |= {
-            txn_id
-            for (txn_id, reason), qty in _flags(conn, accounts).items()
-            if (txn_id, reason) not in before or qty > before[txn_id, reason]
+            key[0]
+            for key, qty in _flags(conn, accounts).items()
+            if key not in before or qty > before[key]
         }
         if new:
             raise RefusedError("these transactions don't fit the ticker change", sorted(new))
@@ -147,10 +146,12 @@ def _lock_affected(conn: Connection, security_ids: Collection[UUID]) -> list[UUI
     return accounts
 
 
-def _flags(conn: Connection, accounts: Collection[UUID]) -> dict[tuple[UUID, str], Decimal]:
+def _flags(
+    conn: Connection, accounts: Collection[UUID]
+) -> dict[tuple[UUID, str, UUID | None], Decimal]:
     """The transactions with another kind of flag, and how many shares each misses."""
     found = conn.execute(text(FLAGS), {"ids": list(accounts)})
-    return {(txn_id, reason): qty for txn_id, reason, qty in found}
+    return {(txn_id, reason, option): qty for txn_id, reason, option, qty in found}
 
 
 def _unfit(

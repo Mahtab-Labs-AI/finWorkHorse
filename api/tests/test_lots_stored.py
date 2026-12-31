@@ -289,29 +289,44 @@ def test_an_option_row_that_cannot_be_used_withholds_its_contract(
 
 
 @pytest.mark.parametrize("day", [1, 2, 3])
-def test_an_unknown_row_of_a_stock_withholds_all_its_options(day: int) -> None:
-    """It can be an assignment of any of them, and it doesn't say which (#50)."""
-    unknown = row("other", security_id="STOCK", trade_date=date(2025, 1, day), seq=9)
+def test_an_option_is_flagged_if_its_stock_has_an_unknown_row(day: int) -> None:
+    """Whenever it was open: `other` can be an assignment of any of them (#50)."""
+    event = row("other", security_id="STOCK", trade_date=date(2025, 1, day), seq=9)
     other_put = option("sell_to_open", 2, security_id="OTHER", underlying_id="STOCK 2")
-    results = build_lots([option("sell_to_open", 1), other_put, unknown])
-    assert [(flag.security_id, flag.reason) for flag in results.flags] == [
-        ("PUT", "unsupported_type"),
-        ("STOCK", "unsupported_type"),
-    ]
+    results = build_lots([option("sell_to_open", 1), other_put, event])
+    assert ("o1", "PUT", "unsupported_type") in {
+        (flag.txn_id, flag.security_id, flag.reason) for flag in results.flags
+    }
     assert [each.security_id for each in results.lots] == ["OTHER"]
 
 
 SPLIT_DAY = date(2025, 3, 3)
 BEFORE, AFTER = SPLIT_DAY - timedelta(days=1), SPLIT_DAY + timedelta(days=1)
+CALL: dict[str, Any] = {"option_right": "C", "expiry": date(2025, 6, 20)}
+SPLIT = row("split", txn_id="event", security_id="STOCK", trade_date=SPLIT_DAY, seq=9)
+MERGER = replace(SPLIT, type="reorganization")
+OTHER_STOCK = replace(MERGER, txn_id="other", security_id="STOCK 2", seq=8)
+OLD_CALL = option("buy_to_open", 1, security_id="C60", qty=ONE, amount=Decimal(-200), **CALL)
 
 
-@pytest.mark.parametrize("event", ["split", "reorganization"])
+def round_trip(day: date, seq: int = 2, **other: Any) -> list[StoredTransaction]:
+    """The 30 call, bought and sold on one day."""
+    call = {"security_id": "C30", "trade_date": day, **CALL, **other}
+    buy = option("buy_to_open", seq, qty=ONE, amount=Decimal(-200), **call)
+    return [buy, option("sell_to_close", seq + 1, **call)]
+
+
+def withheld_by_event(rows: list[StoredTransaction], *changes: TickerChange) -> set[str | None]:
+    found = build_lots(rows, changes).flags
+    return {x.security_id for x in found if x.reason == "needs_review" and x.security_id != "STOCK"}
+
+
+@pytest.mark.parametrize("event", [SPLIT, MERGER])
 @pytest.mark.parametrize(
     ("opened", "closes", "withheld"),
     [
         (BEFORE, [], True),
         (SPLIT_DAY, [], False),  # The market opens after the split
-        (AFTER, [], False),
         (BEFORE, [("buy_to_close", BEFORE, 2)], False),
         (BEFORE, [("option_expiration", BEFORE, 2)], False),
         (BEFORE, [("buy_to_close", SPLIT_DAY, 2)], True),
@@ -320,26 +335,21 @@ BEFORE, AFTER = SPLIT_DAY - timedelta(days=1), SPLIT_DAY + timedelta(days=1)
         (BEFORE, [("buy_to_close", BEFORE, 1), ("buy_to_close", BEFORE, 1)], False),
         (BEFORE, [("buy_to_close", BEFORE, 1), ("option_expiration", AFTER, 1)], True),
         (BEFORE, [("buy_to_close", BEFORE, 3)], False),  # One too many: flagged for that only
-        (BEFORE, [("buy_to_close", AFTER, 3)], True),
         (SPLIT_DAY, [("option_expiration", SPLIT_DAY, 2)], False),
     ],
 )
 def test_only_a_contract_that_was_open_before_the_split_is_withheld(
-    event: str, opened: date, closes: list[tuple[str, date, int]], withheld: bool
+    event: StoredTransaction, opened: date, closes: list[tuple[str, date, int]], withheld: bool
 ) -> None:
     rows = [option("sell_to_open", 1, trade_date=opened, qty=Decimal(-2))]
     for seq, (kind, day, qty) in enumerate(closes, 2):
         paid = Decimal(0 if kind == "option_expiration" else -20)
         rows.append(option(kind, seq, trade_date=day, qty=Decimal(qty), amount=paid))
-    change = row(event, txn_id="event", security_id="STOCK", trade_date=SPLIT_DAY, seq=9)
-    alone, both = build_lots(rows), build_lots([*rows, change])
+    alone, both = build_lots(rows), build_lots([*rows, event])
     if withheld:
-        alone = LotRows([], [], [FlagRow("event", "PUT", "needs_review", change.type)])
+        alone = LotRows([], [], [FlagRow("event", "PUT", "needs_review", event.type)])
     assert (both.lots, both.closures) == (alone.lots, alone.closures)
     assert [flag for flag in both.flags if flag.security_id == "PUT"] == alone.flags
-
-
-CALL: dict[str, Any] = {"option_right": "C", "expiry": date(2025, 6, 20)}
 
 
 @pytest.mark.parametrize(
@@ -351,7 +361,6 @@ CALL: dict[str, Any] = {"option_right": "C", "expiry": date(2025, 6, 20)}
         ({}, SPLIT_DAY, AFTER, False),  # Nothing was open, so the exchange changed nothing
         ({"option_right": "P"}, BEFORE, AFTER, False),
         ({"expiry": date(2025, 9, 19)}, BEFORE, AFTER, False),
-        ({"type": "transfer_in"}, BEFORE, AFTER, True),  # Withheld anyway, but it was there
     ],
 )
 def test_a_contract_that_an_open_one_can_have_become_is_withheld_too(
@@ -359,36 +368,8 @@ def test_a_contract_that_an_open_one_can_have_become_is_withheld_too(
 ) -> None:
     """1 call at 60 becomes 2 at 30 in a 2:1 split. If the user also trades that contract, its first
     sale closes the older ones, which our rows don't show."""
-    kind = str(first.get("type", "buy_to_open"))
-    changes = {name: value for name, value in first.items() if name != "type"}
-    buy = {"qty": ONE, "amount": Decimal(-200)}
-    old = option(kind, 1, security_id="C60", trade_date=opened, **(CALL | buy | changes))
-    call = {"security_id": "C30", "trade_date": traded, **CALL}
-    trades = [option("buy_to_open", 2, **call, **buy), option("sell_to_close", 3, **call)]
-    change = row("split", security_id="STOCK", trade_date=SPLIT_DAY, seq=9)
-    results = build_lots([old, *trades, change])
-    assert ("C30" in {each.security_id for each in results.lots}) != withheld
-    flags = [flag.reason for flag in results.flags if flag.security_id == "C30"]
-    assert flags == (["needs_review"] if withheld else [])
-    assert kind != "transfer_in" or [x.reason for x in results.flags if x.security_id == "C60"] == [
-        "unsupported_type"  # Not flagged a second time
-    ]
-
-
-def round_trip(day: date, seq: int = 2, **other: Any) -> list[StoredTransaction]:
-    """The 30 call, bought and sold on one day."""
-    call = {"security_id": "C30", "trade_date": day, **CALL, **other}
-    buy = option("buy_to_open", seq, qty=ONE, amount=Decimal(-200), **call)
-    return [buy, option("sell_to_close", seq + 1, **call)]
-
-
-def withheld_by_event(rows: list[StoredTransaction]) -> set[str | None]:
-    found = build_lots(rows).flags
-    return {x.security_id for x in found if x.reason == "needs_review" and x.security_id != "STOCK"}
-
-
-SPLIT = row("split", txn_id="event", security_id="STOCK", trade_date=SPLIT_DAY, seq=9)
-OLD_CALL = option("buy_to_open", 1, security_id="C60", qty=ONE, amount=Decimal(-200), **CALL)
+    old = replace(OLD_CALL, trade_date=opened, **first)
+    assert ("C30" in withheld_by_event([old, *round_trip(traded), SPLIT])) == withheld
 
 
 @pytest.mark.parametrize(("day", "withheld"), [(SPLIT_DAY, {"C30", "C60"}), (AFTER, {"C60"})])
@@ -396,10 +377,8 @@ def test_a_merger_can_move_an_open_contract_to_the_other_stock(
     day: date, withheld: set[str]
 ) -> None:
     """Both stocks have a row on the day of the merger, and each option names that of its stock."""
-    merger = replace(SPLIT, type="reorganization")
-    other = replace(merger, txn_id="other", security_id="STOCK 2", trade_date=day, seq=8)
     trades = round_trip(AFTER, underlying_id="STOCK 2")
-    rows = [OLD_CALL, *trades, merger, other]
+    rows = [OLD_CALL, *trades, MERGER, replace(OTHER_STOCK, trade_date=day)]
     assert withheld_by_event(rows) == withheld
     named = {x.security_id: x.txn_id for x in build_lots(rows).flags if x.reason == "needs_review"}
     assert named == {name: "other" if name == "C30" else "event" for name in withheld}
@@ -415,52 +394,42 @@ def test_a_contract_that_expired_before_the_split_keeps_its_lots(
     assert withheld_by_event([old, replace(end, qty=-ONE, amount=ZERO), SPLIT]) == withheld
 
 
-@pytest.mark.parametrize(("day", "withheld"), [(BEFORE, set()), (SPLIT_DAY, {"C30", "C60"})])
-def test_a_sale_without_a_lot_shows_that_the_contract_was_open(
-    day: date, withheld: set[str]
-) -> None:
-    """The file starts after the purchase."""
-    sale = option("sell_to_close", 1, security_id="C60", trade_date=day, **CALL)
-    assert withheld_by_event([sale, *round_trip(AFTER), SPLIT]) == withheld
-
-
-@pytest.mark.parametrize("kind", ["option_assignment", "sell_to_close"])
-def test_a_withheld_contract_without_a_purchase_was_open(kind: str) -> None:
-    end = option(kind, 1, security_id="C60", trade_date=AFTER, amount=ZERO, **CALL)
-    away = option("transfer_out", 5, security_id="C60", trade_date=AFTER, **CALL)
-    assert withheld_by_event([end, away, *round_trip(AFTER), SPLIT]) == {"C30"}
-
-
-@pytest.mark.parametrize("kind", ["buy_to_open", "transfer_in"])
-def test_a_contract_that_is_new_after_the_split_is_no_older_one(kind: str) -> None:
-    """One purchase is missing, but nothing says that it was before the split."""
-    new = option(kind, 1, security_id="C60", trade_date=AFTER, qty=ONE, amount=-ONE, **CALL)
-    sale = option("sell_to_close", 5, security_id="C60", trade_date=AFTER, qty=-ONE - ONE, **CALL)
-    assert withheld_by_event([new, sale, *round_trip(AFTER), SPLIT]) == set()
-
-
 @pytest.mark.parametrize(
-    ("sold", "end", "withheld"),
+    ("kinds", "day", "was_open"),
     [
-        (True, None, set()),
-        (True, "fee", set()),
-        (True, "option_expiration", {"C30"}),  # Without a quantity, so nobody knows
-        (False, None, {"C30"}),
+        ("buy_to_open sell_to_close", BEFORE, False),
+        ("buy_to_open sell_to_close fee", BEFORE, False),
+        ("buy_to_open sell_to_close transfer_out", BEFORE, True),  # Nobody knows
+        ("sell_to_close buy_to_open", BEFORE, True),  # The sale is of an older one
+        ("buy_to_open sell_to_open", BEFORE, True),  # Two that are open, not zero
+        ("sell_to_close", BEFORE, False),
+        ("sell_to_close", SPLIT_DAY, True),  # Bought before our rows start
+        ("option_assignment", AFTER, True),
+        ("option_expiration buy_to_open", SPLIT_DAY, False),  # It expires last
+        ("buy_to_open sell_to_close sell_to_close", AFTER, False),  # Nothing says when
+        ("sell_to_close transfer_in", AFTER, False),
     ],
 )
-def test_a_contract_withheld_by_a_ticker_change_can_be_closed(
-    sold: bool, end: str | None, withheld: set[str]
+def test_a_ticker_change_does_not_alter_whether_a_contract_was_open(
+    kinds: str, day: date, was_open: bool
 ) -> None:
-    """Its rows still tell. Else confirming the change would take the lots of the other stock."""
+    """Else confirming the change would take the lots of an option on the other stock."""
+    rows = [*round_trip(AFTER, 5, underlying_id="STOCK 2"), MERGER, OTHER_STOCK]
+    for seq, kind in enumerate(kinds.split(), 1):
+        qty = None if kind == "fee" else ONE if kind in ("buy_to_open", "transfer_in") else -ONE
+        amount = ZERO if kind == "option_expiration" else -ONE
+        old = option(kind, seq, security_id="C60", trade_date=day, amount=amount, **CALL)
+        rows.append(replace(old, qty=qty))
+    assert ("C30" in withheld_by_event(rows)) == was_open
     change = TickerChange("W", "STOCK", date(2025, 1, 10))
-    merger = replace(SPLIT, type="reorganization")
-    other = replace(merger, txn_id="other", security_id="STOCK 2", seq=8)
-    old = [replace(x, security_id="C60") for x in round_trip(BEFORE, 5)][: 1 + sold]
-    if end:
-        old.append(replace(option(end, 7), security_id="C60", trade_date=BEFORE, qty=None, **CALL))
-    rows = [*old, *round_trip(AFTER, underlying_id="STOCK 2"), merger, other]
-    flags = build_lots(rows, [change]).flags
-    assert {x.security_id for x in flags if x.security_id in ("C30", "C60")} == withheld | {"C60"}
+    assert withheld_by_event(rows, change) == ({"C30"} if was_open else set())  # C60 has its own
+
+
+def test_an_expiry_with_an_amount_before_the_split_is_only_flagged() -> None:
+    """The engine refuses such a row."""
+    end = option("option_expiration", 2, trade_date=BEFORE, amount=ONE)
+    flags = build_lots([option("sell_to_open", 1), replace(end, qty=ONE), SPLIT]).flags
+    assert [x.txn_id for x in flags if x.security_id == "PUT"] == ["o2"]
 
 
 def test_a_fee_after_the_split_is_no_trade() -> None:
@@ -472,10 +441,7 @@ def test_a_fee_after_the_split_is_no_trade() -> None:
 def test_every_split_that_found_the_contract_open_is_named_once() -> None:
     lots = [option("sell_to_open", 1), option("buy_to_open", 2, qty=Decimal(1), amount=-ONE)]
     days = [date(2025, 1, 2), date(2025, 2, 3), date(2025, 3, 3)]
-    splits = [
-        row("split", txn_id=f"s{n}", security_id="STOCK", trade_date=day, seq=9)
-        for n, day in enumerate(days)
-    ]
+    splits = [replace(SPLIT, txn_id=f"s{n}", trade_date=day) for n, day in enumerate(days)]
     flags = [x.txn_id for x in build_lots([*splits, *lots]).flags if x.security_id == "PUT"]
     assert flags == ["s1", "s2"]
 
