@@ -395,11 +395,14 @@ OLD_CALL = option("buy_to_open", 1, security_id="C60", qty=ONE, amount=Decimal(-
 def test_a_merger_can_move_an_open_contract_to_the_other_stock(
     day: date, withheld: set[str]
 ) -> None:
-    """Both stocks have a row on the day of the merger."""
+    """Both stocks have a row on the day of the merger, and each option names that of its stock."""
     merger = replace(SPLIT, type="reorganization")
     other = replace(merger, txn_id="other", security_id="STOCK 2", trade_date=day, seq=8)
     trades = round_trip(AFTER, underlying_id="STOCK 2")
-    assert withheld_by_event([OLD_CALL, *trades, merger, other]) == withheld
+    rows = [OLD_CALL, *trades, merger, other]
+    assert withheld_by_event(rows) == withheld
+    named = {x.security_id: x.txn_id for x in build_lots(rows).flags if x.reason == "needs_review"}
+    assert named == {name: "other" if name == "C30" else "event" for name in withheld}
 
 
 @pytest.mark.parametrize(("expiry", "withheld"), [(BEFORE, set()), (SPLIT_DAY, {"C60"})])
