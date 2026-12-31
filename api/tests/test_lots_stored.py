@@ -369,6 +369,9 @@ def test_a_contract_that_an_open_one_can_have_become_is_withheld_too(
     assert ("C30" in {each.security_id for each in results.lots}) != withheld
     flags = [flag.reason for flag in results.flags if flag.security_id == "C30"]
     assert flags == (["needs_review"] if withheld else [])
+    assert kind != "transfer_in" or [x.reason for x in results.flags if x.security_id == "C60"] == [
+        "unsupported_type"  # Not flagged a second time
+    ]
 
 
 def test_every_split_that_found_the_contract_open_is_named_once() -> None:
