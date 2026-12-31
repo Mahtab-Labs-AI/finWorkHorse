@@ -7,7 +7,7 @@ from typing import Literal
 
 from api.schemas.activity import TransactionType
 
-# Why a row needs a person. The text for each is in MESSAGES.
+# Why a row needs a person. The text for each is in MESSAGES. Saving a new one needs a migration.
 Reason = Literal[
     "amount_mismatch",
     "columns",
@@ -17,6 +17,7 @@ Reason = Literal[
     "sign",
     "split",
     "symbol",
+    "unclear_ticker",
     "unexpected_value",
     "unknown_action",
     "unreadable",
@@ -32,6 +33,7 @@ MESSAGES: dict[Reason, str] = {
     "sign": "The quantity, amount or fees don't fit this kind of row.",
     "split": "A split needs two matching rows, one for the new shares and one for the old.",
     "symbol": "The symbol isn't a US ticker. Bonds can't be read yet.",
+    "unclear_ticker": "The app can't tell which security has this ticker.",
     "unexpected_value": "The row has a value that this kind of row shouldn't have.",
     "unknown_action": "The importer doesn't know this action.",
     "unreadable": "A date or number can't be read.",

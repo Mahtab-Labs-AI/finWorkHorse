@@ -4,7 +4,7 @@
 
 - **The uploaded file is never kept.** The browser sends it again when the user saves. This replaces the 24 hours in the [plan for the mapping](50-column-mapping.md).
 - **Addition:** an assignment and its shares can be in different files (section 3).
-- **Still open:** question 8, the comparison of two exports. #294 isn't merged before it is answered.
+- **Still open:** question 8, the comparison of two exports. #302 isn't merged before it is answered, because the rule for the hash only becomes permanent with the first saved import.
 
 ## In short
 
@@ -130,7 +130,7 @@ I tried a file with the same kinds of rows. The lots and flags came out like thi
 
 - **An assignment and its shares in different files (addition, #297):** a later import also checks the saved assignments and exercises that have no security. If it adds the ticker that fits, that ticker is flagged and gets no lots, instead of lots with a wrong cost. A test covers both orders.
 - **This is strict.** One tax row on AAA hides all lots of AAA until the app can read tax rows. The Schwab check already works this way.
-- **What is stored:** the reason, the line number, and the quantity, price and fees as written. The amount goes with the transaction, because that cash did move. **Never the Description.** The action is stored only if it passes the existing check for personal details (`can_match`). The symbol is stored only if it is a ticker or an option contract. A CUSIP isn't, because ADR-0009 allows it only in `security_identifiers`; the screen then points to the line in the user's own file.
+- **What is stored:** the reason, the line number, and the quantity, price and fees if they are numbers, without our signs. The amount goes with the transaction, because that cash did move. **Never the Description.** The action is stored only if it passes the existing check for personal details (`can_match`). The symbol is stored only if it is a ticker or an option contract. A CUSIP isn't, because ADR-0009 allows it only in `security_identifiers`; the screen then points to the line in the user's own file.
 - **When the app learns to read such a row,** the same file is imported again. The hash matches, and the review row is replaced. That code comes with the first new kind of row, not now.
 - **Rows that can't be stored at all stop the file:** the wrong number of columns, a date or an amount that can't be read, or a purchase, sale or payment without an amount. The preview shows the lines. Nothing is guessed and nothing is dropped.
 - **A ticker that the shared list can't settle** (`security_for_ticker` returns nothing): all its rows go to review with a new reason, and the account shows the warning.
@@ -183,7 +183,7 @@ One open at a time, in this order:
 
 | Number | What | When |
 | --- | --- | --- |
-| **0017** | `transactions.posted_date`. New table `import_review_rows` (transaction, account, reason, line, symbol, quantity, price, fees). `import_batches.duplicate_count` | #295 |
+| **0017** | `transactions.posted_date`. New table `import_review_rows` (transaction, account, reason, line, symbol, qty, price, fees). `import_batches.duplicate_count` | #295 |
 | **0018** | **#292, option contracts in the securities list** | After #295 is merged. #296 to #305 need no migration, so the slot is free, and another session can build it |
 | **0019** | Part 2 of #50: `import_mappings`, `import_batches.mapping_id`, `transactions.extra_fields` | After the first import |
 
@@ -306,4 +306,4 @@ As found on 2026-12-30. Where the plan needs an answer, it says which one it ass
 5. Saving works without workers at first, with at most 5,000 transactions per account.
 6. Migrations: 0017 for the import, 0018 for option contracts (#292), 0019 for the saved mappings.
 7. Creating and listing accounts is enough for the first import, only for Schwab and with FIFO.
-8. **Open:** the maintainer compares two Schwab exports of the same period on their own computer, and says in words whether both dates, the action, the ticker and the amounts are the same.
+8. **Open:** the maintainer compares two Schwab exports of the same period on their own computer, and says in words whether both dates, the action, the ticker and the amounts are the same. Needed before #302 (decided on 2026-12-31).
