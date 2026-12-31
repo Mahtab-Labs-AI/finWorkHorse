@@ -7,7 +7,7 @@ from typing import Any, get_args
 
 import pytest
 
-from analytics.lots import Closure, Lot, LotBook, Side, TickerChange
+from analytics.lots import Closure, Lot, LotBook, Side
 from analytics.money import Money, Qty
 from api.lots import stored
 from api.lots.stored import FlagRow, LotRows, StoredTransaction, build_lots, to_row
@@ -305,7 +305,6 @@ BEFORE, AFTER = SPLIT_DAY - timedelta(days=1), SPLIT_DAY + timedelta(days=1)
 CALL: dict[str, Any] = {"option_right": "C", "expiry": date(2025, 6, 20)}
 SPLIT = row("split", txn_id="event", security_id="STOCK", trade_date=SPLIT_DAY, seq=9)
 MERGER = replace(SPLIT, type="reorganization")
-OTHER_STOCK = replace(MERGER, txn_id="other", security_id="STOCK 2", seq=8)
 OLD_CALL = option("buy_to_open", 1, security_id="C60", qty=ONE, amount=Decimal(-200), **CALL)
 
 
@@ -316,8 +315,8 @@ def round_trip(day: date, seq: int = 2, **other: Any) -> list[StoredTransaction]
     return [buy, option("sell_to_close", seq + 1, **call)]
 
 
-def withheld_by_event(rows: list[StoredTransaction], *changes: TickerChange) -> set[str | None]:
-    found = build_lots(rows, changes).flags
+def withheld_by_event(rows: list[StoredTransaction]) -> set[str | None]:
+    found = build_lots(rows).flags
     return {x.security_id for x in found if x.reason == "needs_review" and x.security_id != "STOCK"}
 
 
@@ -346,6 +345,8 @@ def test_only_a_contract_that_was_open_before_the_split_is_withheld(
         paid = Decimal(0 if kind == "option_expiration" else -20)
         rows.append(option(kind, seq, trade_date=day, qty=Decimal(qty), amount=paid))
     alone, both = build_lots(rows), build_lots([*rows, event])
+    if event is MERGER and opened >= SPLIT_DAY:  # Nobody knows what the older ones became
+        withheld = True
     if withheld:
         alone = LotRows([], [], [FlagRow("event", "PUT", "needs_review", event.type)])
     assert (both.lots, both.closures) == (alone.lots, alone.closures)
@@ -370,18 +371,6 @@ def test_a_contract_that_an_open_one_can_have_become_is_withheld_too(
     sale closes the older ones, which our rows don't show."""
     old = replace(OLD_CALL, trade_date=opened, **first)
     assert ("C30" in withheld_by_event([old, *round_trip(traded), SPLIT])) == withheld
-
-
-@pytest.mark.parametrize(("day", "withheld"), [(SPLIT_DAY, {"C30", "C60"}), (AFTER, {"C60"})])
-def test_a_merger_can_move_an_open_contract_to_the_other_stock(
-    day: date, withheld: set[str]
-) -> None:
-    """Both stocks have a row on the day of the merger, and each option names that of its stock."""
-    trades = round_trip(AFTER, underlying_id="STOCK 2")
-    rows = [OLD_CALL, *trades, MERGER, replace(OTHER_STOCK, trade_date=day)]
-    assert withheld_by_event(rows) == withheld
-    named = {x.security_id: x.txn_id for x in build_lots(rows).flags if x.reason == "needs_review"}
-    assert named == {name: "other" if name == "C30" else "event" for name in withheld}
 
 
 @pytest.mark.parametrize(("expiry", "withheld"), [(BEFORE, set()), (SPLIT_DAY, {"C60"})])
@@ -410,19 +399,17 @@ def test_a_contract_that_expired_before_the_split_keeps_its_lots(
         ("sell_to_close transfer_in", AFTER, False),
     ],
 )
-def test_a_ticker_change_does_not_alter_whether_a_contract_was_open(
+def test_the_rows_of_a_contract_tell_whether_it_was_open(
     kinds: str, day: date, was_open: bool
 ) -> None:
-    """Else confirming the change would take the lots of an option on the other stock."""
-    rows = [*round_trip(AFTER, 5, underlying_id="STOCK 2"), MERGER, OTHER_STOCK]
+    """If so, the 30 call can be what it became. Also if its own lots are withheld already."""
+    rows = [*round_trip(AFTER, 5), SPLIT]
     for seq, kind in enumerate(kinds.split(), 1):
         qty = None if kind == "fee" else ONE if kind in ("buy_to_open", "transfer_in") else -ONE
         amount = ZERO if kind == "option_expiration" else -ONE
         old = option(kind, seq, security_id="C60", trade_date=day, amount=amount, **CALL)
         rows.append(replace(old, qty=qty))
     assert ("C30" in withheld_by_event(rows)) == was_open
-    change = TickerChange("W", "STOCK", date(2025, 1, 10))
-    assert withheld_by_event(rows, change) == ({"C30"} if was_open else set())  # C60 has its own
 
 
 def test_an_expiry_with_an_amount_before_the_split_is_only_flagged() -> None:

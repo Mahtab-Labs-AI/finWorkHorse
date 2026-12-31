@@ -200,30 +200,30 @@ def _adjusted(
 ) -> list[FlagRow]:
     """A flag for each contract that a split or reorganization of its stock makes unclear.
 
-    The exchange changes a contract that was open, and our rows don't show how. It keeps its right
-    and expiry, so it can have become any contract with the same ones that is traded from that day
-    on. Both events come before the market opens: a contract closed on that day was still open, and
-    one opened on it is new. `options` are the trades and expiries in order, also `withheld` ones.
+    The exchange changes a contract that was open, and our rows don't show how. At a split it keeps
+    its right and expiry, so it can have become any contract with the same ones that is traded from
+    that day on. At a reorganization nothing is sure, also not for the options on another stock
+    that has such a row. Both come before the market opens: a contract closed on that day was still
+    open. `options` are the trades and expiries in order, also `withheld` ones.
     """
     other = [row for row in rows.values() if row.type not in OPTIONS and not _is_cash(row)]
     options = [row for row in [*options, *other] if row.underlying_id]
     options.sort(key=lambda row: (row.trade_date, row.type != "transfer_in"))
-    events = [row for row in rows.values() if row.type in ADJUSTING]
     found = dict[FlagRow, None]()
-    for event in events:
-        day, stocks = event.trade_date, {event.security_id}
-        if event.type == "reorganization":  # A merger has a row on each of its stocks
-            stocks |= {x.security_id for x in events if (x.type, x.trade_date) == (event.type, day)}
+    for event in rows.values():
+        if event.type not in ADJUSTING:
+            continue
+        day = event.trade_date
         contracts = defaultdict[str | None, list[StoredTransaction]](list)
         for row in options:
-            if row.underlying_id in stocks and not (row.expiry and row.expiry < day):
+            if row.underlying_id == event.security_id and not (row.expiry and row.expiry < day):
                 contracts[row.security_id].append(row)  # Else it was gone, even if booked later
         was_open = {x for x, own in contracts.items() if _was_open(own, day)}
         kept = {(contracts[name][0].option_right, contracts[name][0].expiry) for name in was_open}
         for name, own in contracts.items():
-            new = own[-1].trade_date >= day and (own[0].option_right, own[0].expiry) in kept
-            mine = own[0].underlying_id == event.security_id and name not in withheld
-            if mine and (new or name in was_open):
+            same = event.type == "reorganization" or (own[0].option_right, own[0].expiry) in kept
+            unclear = name in was_open or (same and own[-1].trade_date >= day)
+            if unclear and name not in withheld:
                 found[FlagRow(event.txn_id, name, "needs_review", event.type)] = None
     return list(found)
 
