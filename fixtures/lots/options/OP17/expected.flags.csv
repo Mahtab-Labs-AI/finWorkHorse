@@ -1,0 +1,4 @@
+txn_id,security_id,reason,row_type,qty_unmatched,proceeds_unmatched
+t2,ABC-P50,insufficient_lots,buy_to_close,2.00000000,-101.300000
+t4,ABC-C60,insufficient_lots,sell_to_close,2.00000000,198.700000
+t6,ABC-P40,insufficient_lots,option_expiration,1.00000000,0.000000

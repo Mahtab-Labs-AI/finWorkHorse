@@ -11,7 +11,7 @@ import pytest
 from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
-from analytics.lots import LotBook, LotFlag, Split, Trade, match_fifo
+from analytics.lots import Action, LotBook, LotFlag, Split, Trade, match_fifo
 from analytics.money import Money, Qty, quantize_money
 
 ZERO = Decimal(0)
@@ -104,6 +104,8 @@ def test_a_close_of_almost_the_whole_lot_leaves_no_negative_cost() -> None:
         {"net_amount": Decimal("NaN")},
         {"net_amount": Decimal("0.0000001")},
         {"net_amount": Decimal(-1)},  # a buy can't have a negative cost
+        {"net_amount": Decimal(-1), "action": "buy_to_open"},
+        {"net_amount": Decimal(-1), "action": "buy_to_close"},
     ],
     ids=str,
 )
@@ -252,6 +254,7 @@ def test_quantity_and_cost_are_conserved(trades: list[Trade], shuffle: random.Ra
         assert sum((c.qty for c in closed), lot.qty_remaining) == lot.qty_open == bought.qty
         assert sum((c.cost for c in closed), lot.cost_remaining) == lot.cost_total
         assert lot.cost_total == bought.net_amount
+        assert lot.side == "long"  # However many shares were sold
         assert lot.qty_remaining >= 0
         assert 0 <= lot.cost_remaining <= lot.cost_total
         if lot.status == "closed":
@@ -349,3 +352,117 @@ def test_a_split_gives_what_twice_the_shares_would_have_given(trades: list[Trade
     closures = [doubled(x, "qty", x.close_txn_id in early) for x in book.closures]
     flags = [doubled(x, "qty_unmatched", x.txn_id in early) for x in book.flags]
     assert LotBook(lots, closures, flags) == expected
+
+
+def test_each_partial_close_takes_its_share_of_negative_opening_proceeds() -> None:
+    """OP13: the first close takes 0.10 of the 0.30, not all of it."""
+    events = [trade(1, "sell_to_open", "3", "-0.30")]
+    events += [trade(n, "buy_to_close", "1", "1") for n in (2, 3, 4)]
+    left = [match_fifo(events[:count]).lots[0].cost_remaining for count in (1, 2, 3, 4)]
+
+    assert left == [Decimal(each) for each in ("-0.30", "-0.20", "-0.10", "0")]
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_the_cap_on_opening_proceeds_compares_sizes(sign: int) -> None:
+    """2.00 x 0.99999999 / 3 rounds to 0.666667, but only 0.666666 is left. The same below zero."""
+    sizes = [(2, "1"), (3, "1"), (4, "0.99999999")]
+    closes = [trade(n, "buy_to_close", size, "1") for n, size in sizes]
+    book = match_fifo([trade(1, "sell_to_open", "3", str(2 * sign)), *closes])
+
+    parts = [sign * Decimal(each) for each in ("0.666667", "0.666667", "0.666666")]
+    assert [closure.proceeds for closure in book.closures] == parts
+    assert book.lots[0].qty_remaining == Decimal("0.00000001")
+    assert book.lots[0].cost_remaining == 0
+
+
+def test_a_short_lot_is_short_term_however_long_it_was_open() -> None:
+    later = {"trade_date": date(2027, 1, 4)}
+    trades = [trade(1, "sell_to_open", "1", "5"), trade(2, "buy_to_close", "1", "3", **later)]
+    mirrored = [trade(1, "buy_to_open", "1", "5"), trade(2, "sell_to_close", "1", "3", **later)]
+
+    assert [match_fifo(each).closures[0].term for each in (trades, mirrored)] == ["short", "long"]
+
+
+def test_a_split_with_an_open_short_lot_is_flagged() -> None:
+    """Until #190. The long lot alone would fit the split."""
+    opens = [trade(1, "buy_to_open", "5", "50"), trade(2, "sell_to_open", "1", "9")]
+    book = match_fifo([*opens, split(3, "5", "10", trade_date=date(2025, 1, 3))])
+
+    assert book == LotBook([], [], [LotFlag("t3", None, None, "needs_review")])
+
+
+MIRROR: dict[Action, Action] = {"sell_to_open": "buy_to_open", "buy_to_close": "sell_to_close"}
+
+
+@st.composite
+def short_histories(draw: st.DrawFn) -> list[Trade]:
+    """Short lots opened and closed, with opening proceeds on both sides of zero."""
+    kinds = st.sampled_from([("sell", 1), ("sell", -1), ("buy", 1), ("buy", 1)])
+    trades = []
+    for seq, (kind, sign) in enumerate(draw(st.lists(kinds, max_size=25)), 1):
+        size, amount = str(Decimal(draw(SIZES)).scaleb(-8)), Decimal(draw(AMOUNTS)).scaleb(-6)
+        action = "sell_to_open" if kind == "sell" else "buy_to_close"
+        trades.append(trade(seq, action, size, str(sign * amount)))
+    return trades
+
+
+@given(short_histories())
+def test_short_lots_add_up(trades: list[Trade]) -> None:
+    book = match_fifo(trades)
+    opens = {each.txn_id: each for each in trades if each.action == "sell_to_open"}
+    assert {lot.open_txn_id for lot in book.lots} == set(opens)
+    for lot in book.lots:
+        closed = [each for each in book.closures if each.open_txn_id == lot.open_txn_id]
+        opened, total = opens[lot.open_txn_id], lot.cost_total
+        assert (lot.side, lot.qty_open, total) == ("short", opened.qty, opened.net_amount)
+        assert sum((each.qty for each in closed), lot.qty_remaining) == lot.qty_open
+        assert sum((each.proceeds for each in closed), lot.cost_remaining) == total
+        for part in [lot.cost_remaining, *(each.proceeds for each in closed)]:
+            assert min(total, ZERO) <= part <= max(total, ZERO)
+        assert lot.qty_remaining >= 0
+        assert lot.qty_remaining or not lot.cost_remaining
+
+    for close in (each for each in trades if each.action == "buy_to_close"):
+        parts = [each for each in book.closures if each.close_txn_id == close.txn_id]
+        assert all(each.cost >= 0 and each.qty > 0 for each in parts)
+        qty, paid = sum((x.qty for x in parts), ZERO), sum((x.cost for x in parts), ZERO)
+        for flag in (each for each in book.flags if each.txn_id == close.txn_id):
+            assert flag.qty_unmatched and flag.proceeds_unmatched is not None
+            qty, paid = qty + flag.qty_unmatched, paid + flag.proceeds_unmatched
+        assert (qty, paid) == (close.qty, close.net_amount)
+    assert all(x.realized_pnl == x.proceeds - x.cost for x in book.closures)
+
+
+@given(short_histories())
+def test_a_short_lot_earns_what_the_same_trades_lose_on_the_long_side(trades: list[Trade]) -> None:
+    """To the last digit. A buy can't have a negative cost, so the long side opens with the size of
+    the amount, and the sign goes back on the opening part."""
+    signs = {each.txn_id: -1 if each.net_amount < 0 else 1 for each in trades}
+    mirrored = [
+        replace(x, action=MIRROR[x.action], net_amount=Money(abs(x.net_amount))) for x in trades
+    ]
+    short, long = match_fifo(trades), match_fifo(mirrored)
+
+    assert short.flags == long.flags
+    expected = [(x.qty, signs[x.open_txn_id] * x.cost - x.proceeds) for x in long.closures]
+    assert [(x.qty, x.realized_pnl) for x in short.closures] == expected
+
+
+@given(short_histories(), short_histories(), st.randoms(use_true_random=False))
+def test_long_and_short_lots_never_close_each_other(
+    short: list[Trade], others: list[Trade], shuffle: random.Random
+) -> None:
+    """Both sides of one contract together give what each gives alone."""
+    long = [
+        replace(x, action=MIRROR[x.action], net_amount=Money(abs(x.net_amount)), txn_id=f"l{x.seq}")
+        for x in others
+    ]
+    places = shuffle.sample(range(100), len(short) + len(long))
+    seqs = [*sorted(places[: len(short)]), *sorted(places[len(short) :])]
+    trades = [replace(x, seq=seq) for x, seq in zip([*short, *long], seqs, strict=True)]
+    both, alone = match_fifo(trades), [match_fifo(short), match_fifo(long)]
+
+    for name in ("lots", "closures", "flags"):
+        parts = [each for book in alone for each in getattr(book, name)]
+        assert sorted(getattr(both, name), key=repr) == sorted(parts, key=repr)

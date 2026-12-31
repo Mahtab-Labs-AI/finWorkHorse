@@ -231,7 +231,7 @@ def test_a_closed_short_lot_has_plain_zeros() -> None:
 def test_a_closure_has_the_sign_of_its_lot_and_keeps_its_amounts(
     monkeypatch: pytest.MonkeyPatch, side: Side, sign: int
 ) -> None:
-    """The engine can't open a short lot yet (#289), so its result is made up here."""
+    """No stored row opens a short lot until #290, so the engine's result is made up here."""
     received, paid, pnl = (Money(Decimal(each)) for each in ("199.35", "50.65", "148.70"))
     closure = Closure("t1", "sell-1", Qty(Decimal(2)), received, paid, pnl, "short")
     book = LotBook([lot(side, "598.05", "199.35")], [closure], [])
@@ -240,3 +240,13 @@ def test_a_closure_has_the_sign_of_its_lot_and_keeps_its_amounts(
     [saved] = results.closures
     assert [saved.qty, results.lots[0].qty_open] == [2 * sign, 3 * sign]
     assert (saved.proceeds, saved.cost, saved.realized_pnl) == (received, paid, pnl)
+
+
+def test_selling_more_shares_than_are_held_never_opens_a_short_lot() -> None:
+    """Shorting shares is #190. What was sold too much is flagged, as before short option lots."""
+    sale = row("sell", qty=Decimal(-3), amount=Decimal(30), seq=2)
+    for held, closed in ([], 0), ([row("buy", qty=Decimal(2), amount=Decimal(-10))], 2):
+        results = build_lots([*held, sale])
+        assert [each.qty_open for each in results.lots] == [each.qty for each in held]
+        assert sum(each.qty for each in results.closures) == closed
+        assert [each.qty_unmatched for each in results.flags] == [3 - closed]
