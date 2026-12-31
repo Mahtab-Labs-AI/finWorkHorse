@@ -118,7 +118,7 @@ Closures are economic records on the trade date, not Form 1099-B lines. For shor
 
 ## Worked examples
 
-All amounts are USD, with a multiplier of 100. Every case becomes a golden file, written before the code.
+All amounts are USD, with a multiplier of 100. Every case becomes a golden file, written before the code. Those for options are in `fixtures/lots/options/`, and later cases continue the numbers.
 
 | ID | Case | Opening | Closing | Result |
 | --- | --- | --- | --- | --- |

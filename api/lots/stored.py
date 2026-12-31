@@ -2,7 +2,7 @@
 
 The only place that converts signs (ADR-0014 section 1). A stored buy has a negative amount and a
 stored sale a negative quantity; the engine takes an action and positive quantities. A short lot is
-stored with negative numbers. The engine opens none until #289, and none from shares until #190.
+stored with negative numbers. No row here opens one until #290, and no shares until #190.
 
 Golden files: fixtures/lots/stored/, fixtures/lots/splits/ and fixtures/lots/renames/.
 """

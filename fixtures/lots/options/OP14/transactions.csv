@@ -1,0 +1,5 @@
+txn_id,trade_date,executed_at,seq,type,security_id,asset_type,underlying_id,qty,amount,accrued_interest,option_right
+t1,2025-01-02,,1,buy_to_open,ABC-C60,option,ABC,3.00000000,-601.960000,,C
+t2,2025-01-03,,1,sell_to_close,ABC-C60,option,ABC,-1.00000000,249.350000,,C
+t3,2025-01-06,,1,sell_to_close,ABC-C60,option,ABC,-1.00000000,249.350000,,C
+t4,2025-01-07,,1,sell_to_close,ABC-C60,option,ABC,-1.00000000,249.350000,,C
