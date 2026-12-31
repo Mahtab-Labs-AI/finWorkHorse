@@ -439,15 +439,25 @@ def test_a_contract_that_is_new_after_the_split_is_no_older_one(kind: str) -> No
     assert withheld_by_event([new, sale, *round_trip(AFTER), SPLIT]) == set()
 
 
-@pytest.mark.parametrize(("sold", "withheld"), [(True, set()), (False, {"C30"})])
+@pytest.mark.parametrize(
+    ("sold", "end", "withheld"),
+    [
+        (True, None, set()),
+        (True, "fee", set()),
+        (True, "option_expiration", {"C30"}),  # Without a quantity, so nobody knows
+        (False, None, {"C30"}),
+    ],
+)
 def test_a_contract_withheld_by_a_ticker_change_can_be_closed(
-    sold: bool, withheld: set[str]
+    sold: bool, end: str | None, withheld: set[str]
 ) -> None:
     """Its rows still tell. Else confirming the change would take the lots of the other stock."""
     change = TickerChange("W", "STOCK", date(2025, 1, 10))
     merger = replace(SPLIT, type="reorganization")
     other = replace(merger, txn_id="other", security_id="STOCK 2", seq=8)
     old = [replace(x, security_id="C60") for x in round_trip(BEFORE, 5)][: 1 + sold]
+    if end:
+        old.append(replace(option(end, 7), security_id="C60", trade_date=BEFORE, qty=None, **CALL))
     rows = [*old, *round_trip(AFTER, underlying_id="STOCK 2"), merger, other]
     flags = build_lots(rows, [change]).flags
     assert {x.security_id for x in flags if x.security_id in ("C30", "C60")} == withheld | {"C60"}

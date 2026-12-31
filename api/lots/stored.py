@@ -207,7 +207,7 @@ def _adjusted(
     lost = [row for row in rows.values() if row.security_id in withheld and not _is_cash(row)]
     options = [row for row in [*ordered, *sorted(lost, key=lambda x: x.seq)] if row.underlying_id]
     options.sort(key=lambda row: row.trade_date)
-    events = [row for row in rows.values() if row.type in ADJUSTING and row.security_id]
+    events = [row for row in rows.values() if row.type in ADJUSTING]
     found = dict[FlagRow, None]()
     for event in events:
         day, stocks = event.trade_date, {event.security_id}
