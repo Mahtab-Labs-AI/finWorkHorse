@@ -231,7 +231,7 @@ def test_a_closed_short_lot_has_plain_zeros() -> None:
 def test_a_closure_has_the_sign_of_its_lot_and_keeps_its_amounts(
     monkeypatch: pytest.MonkeyPatch, side: Side, sign: int
 ) -> None:
-    """No stored row opens a short lot until #290, so the engine's result is made up here."""
+    """The engine's result is made up here, so that only the side differs."""
     received, paid, pnl = (Money(Decimal(each)) for each in ("199.35", "50.65", "148.70"))
     closure = Closure("t1", "sell-1", Qty(Decimal(2)), received, paid, pnl, "short")
     book = LotBook([lot(side, "598.05", "199.35")], [closure], [])
@@ -250,3 +250,68 @@ def test_selling_more_shares_than_are_held_never_opens_a_short_lot() -> None:
         assert [each.qty_open for each in results.lots] == [each.qty for each in held]
         assert sum(each.qty for each in results.closures) == closed
         assert [each.qty_unmatched for each in results.flags] == [3 - closed]
+
+
+def option(kind: str, seq: int, **other: Any) -> StoredTransaction:
+    """A row of a put on a stock. Its quantity and amount fit a sale that opens it."""
+    put = {"security_id": "PUT", "asset_type": "option", "underlying_id": "STOCK"}
+    values = {"txn_id": f"o{seq}", "underlying_type": "stock", "qty": Decimal(-1)}
+    return row(kind, **(put | values | {"seq": seq, "amount": Decimal(100)} | other))
+
+
+@pytest.mark.parametrize(
+    ("kind", "changes", "reason"),
+    [
+        ("option_expiration", {"qty": None}, "needs_review"),
+        ("option_expiration", {"qty": Decimal(0)}, "needs_review"),
+        ("option_expiration", {"amount": Decimal(-30)}, "needs_review"),  # Settled in cash
+        ("buy", {}, "unsupported_asset"),  # Doesn't say whether it opens or closes
+        ("sell", {}, "unsupported_asset"),
+        ("buy_to_close", {"accrued_interest": Decimal(-5)}, "unsupported_type"),
+        ("buy_to_close", {"underlying_type": "index"}, "unsupported_type"),  # Until #291
+        ("option_expiration", {"underlying_type": "index"}, "unsupported_type"),
+        ("buy_to_close", {"underlying_type": None}, "unsupported_type"),
+        ("split", {}, "unsupported_type"),
+        ("transfer_in", {}, "unsupported_type"),
+        ("other", {}, "unsupported_type"),  # An import can rely on this one (#50)
+    ],
+)
+def test_an_option_row_that_cannot_be_used_withholds_its_contract(
+    kind: str, changes: dict[str, Any], reason: str
+) -> None:
+    values = {"qty": Decimal(1), "amount": Decimal(0)} | changes
+    other_put = option("sell_to_open", 3, security_id="OTHER")
+    results = build_lots([option("sell_to_open", 1), option(kind, 2, **values), other_put])
+    assert [(flag.txn_id, flag.reason) for flag in results.flags] == [("o2", reason)]
+    assert [each.security_id for each in results.lots] == ["OTHER"]
+
+
+@pytest.mark.parametrize("kind", ["split", "reorganization", "other"])
+def test_an_option_is_flagged_if_its_stock_has_a_row_that_can_be_about_it(kind: str) -> None:
+    """Until #291, whenever it was open. The exchange can have changed the contract, and `other` can
+    be an assignment of any of them (#50)."""
+    event = row(kind, security_id="STOCK", trade_date=date(2025, 3, 3), qty_before=Decimal(5))
+    other_put = option("sell_to_open", 2, security_id="OTHER", underlying_id="STOCK 2")
+    results = build_lots([option("sell_to_open", 1), other_put, event])
+    assert ("o1", "PUT", "unsupported_type") in {
+        (flag.txn_id, flag.security_id, flag.reason) for flag in results.flags
+    }
+    assert [each.security_id for each in results.lots] == ["OTHER"]
+
+
+def test_an_option_without_a_time_does_not_change_the_order_of_shares() -> None:
+    """The times say bought, then sold. By `seq` the sale would come first."""
+    at = datetime(2025, 1, 2, 15, tzinfo=UTC)
+    sale = row("sell", qty=Decimal(-4), amount=Decimal(50), seq=1, executed_at=at.replace(hour=16))
+    shares = [sale, row("buy", seq=2, executed_at=at)]
+    alone, both = build_lots(shares), build_lots([option("sell_to_open", 3), *shares])
+    assert (len(alone.closures), alone.flags) == (1, [])
+    assert (both.lots[:1], both.closures, both.flags) == (alone.lots, alone.closures, [])
+
+
+def test_expiries_of_one_day_are_taken_in_the_order_of_seq() -> None:
+    opens = [option("sell_to_open", 1), option("sell_to_open", 2, amount=Decimal(70))]
+    gone = {"trade_date": date(2025, 2, 21), "qty": Decimal(1), "amount": Decimal(0)}
+    expiries = [option("option_expiration", 4, **gone), option("option_expiration", 3, **gone)]
+    closures = build_lots([*expiries, *opens]).closures
+    assert [(x.open_txn_id, x.close_txn_id) for x in closures] == [("o1", "o3"), ("o2", "o4")]

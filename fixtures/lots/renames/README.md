@@ -7,7 +7,7 @@ The files have the format of [splits](../splits/README.md), with these differenc
 
 - `changes.csv` has the changes that the user confirmed. `first_day` is the first day under the new ticker.
 - `expected.lots.csv` also has `security_id`: the ticker that the lot is under now.
-- T15 has `option_right` instead of `qty_before`: `P` for a put, `C` for a call.
+- T15 and T17 to T19 have `option_right` instead of `qty_before`: `P` for a put, `C` for a call.
 - T16's `changes.csv` has `other_company`: the transaction that the user confirmed to be about another company.
 
 | Case | What it proves |
@@ -30,3 +30,7 @@ The files have the format of [splits](../splits/README.md), with these differenc
 | T16 | A payment under `AAA` after all its shares were sold could be about those that moved. The user confirmed that it isn't, so `BBB` keeps its lots. Without that it has none |
 | T17 | T15 with the put sold before the change and its shares booked under `BBB`. Their cost of 900.00 lacks the premium of 150.00, so `BBB` has no lots |
 | T18 | The same with an assigned call. The new company's 100 `AAA` could have been sold, but the sale is under `BBB`, and its gain lacks the premium |
+| T19 | A put written on `AAA` and bought back under `BBB`. These are two contracts for us, so both are flagged and get no lots. The shares move to `BBB` as usual, and the option on `CCC` has its lot |
+
+Changed in #290: in T17 and T18 the sale that opened the option (`t2`) is flagged `ticker_change` and no
+longer `unsupported_type`. Such a row is supported now, and the ticker change is what stops it.

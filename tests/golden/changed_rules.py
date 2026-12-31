@@ -37,10 +37,16 @@ def free_is_unknown(transactions: Iterable[StoredTransaction]) -> LotRows:
     return LotRows(lots, closures, rows.flags)
 
 
+def withhold_options(transactions: Iterable[StoredTransaction]) -> LotRows:
+    """Every option row withholds its contract, as in version 3 of the real rules."""
+    return build_lots(replace(row, underlying_type=None) for row in transactions)
+
+
 CASES: dict[str, Rule] = {
     "C01": last_first,
     "C02": last_first,
     "C03": ignore_splits,
     "C04": free_is_unknown,
     "C05": withhold_splits,
+    "C06": withhold_options,
 }

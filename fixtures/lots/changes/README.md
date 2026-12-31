@@ -47,3 +47,10 @@ The transactions are P01 of [splits](../splits/README.md), with its column `qty_
 real rules withheld every security with a split, and this rule does the same by removing `qty_before`.
 The closure of 400 − 250.25 = 149.75 goes away. Run backwards, it is what an account saved by version 1
 logs at its next rebuild (#248).
+
+## C06: `withhold_options` takes back what the support for options gave
+
+Version 3 of the real rules withheld every option, and this rule does the same. The put written for 199.35
+expired, so its P&L was 199.35 − 0 = 199.35. One of three calls that cost 601.96 was sold for 249.35:
+249.35 − 200.653333 = 48.696667. Both closures go away. Run backwards, it is what an account saved by
+version 3 logs at its next rebuild (#290): two closures that weren't there before.

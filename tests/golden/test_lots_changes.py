@@ -1,4 +1,4 @@
-"""What changed rules do to realized P&L, C01-C05 (#241). See fixtures/lots/changes/README.md."""
+"""What changed rules do to realized P&L, C01-C06 (#241). See fixtures/lots/changes/README.md."""
 
 from pathlib import Path
 

@@ -12,7 +12,7 @@ from tests.golden import test_lots_fifo as fifo
 from tests.golden import test_lots_stored as stored
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "lots" / "renames"
-CASES = [f"T{n:02d}" for n in range(1, 19)]
+CASES = [f"T{n:02d}" for n in range(1, 20)]
 CHANGE_COLUMNS = "old_security_id,new_security_id,first_day"
 EXPECTED_COLUMNS = stored.EXPECTED_COLUMNS | {
     "lots": stored.EXPECTED_COLUMNS["lots"].replace("open_txn_id,", "open_txn_id,security_id,")

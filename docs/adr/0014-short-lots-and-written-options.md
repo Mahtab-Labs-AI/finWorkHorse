@@ -54,7 +54,7 @@ Closures are economic records on the trade date, not Form 1099-B lines. For shor
 
 ### 3. Expiry, assignment and exercise
 
-**Expiry** closes the option at zero. A written option earns its whole opening proceeds, and a bought one loses its whole cost.
+**Expiry** closes the option at zero. A written option earns its whole opening proceeds, and a bought one loses its whole cost. It takes effect on the trade date of its row. Known limit: if a broker books an expiry some days late and gives no other date, an option bought about a year earlier can count as long term by mistake (*added in #290*).
 
 **Assignment and exercise that deliver shares** close the option lot with zero P&L and carry its premium into the stock trade:
 
@@ -82,7 +82,7 @@ Closures are economic records on the trade date, not Form 1099-B lines. For shor
 
 **Cash-settled options,** such as those on SPX, deliver no shares. The option closes at the cash amount, and nothing is carried.
 
-**Adjusted contracts,** which deliver something other than the standard shares, are flagged for review.
+**Adjusted contracts,** which deliver something other than the standard shares, are flagged for review. Until #291, so is every option on a stock that has a split, a reorganization or an unknown (`other`) row in the same account. Known limit: if the account never held the stock, its file may not show a split, and the old contract stays open without a flag (*added in #290*).
 
 ### 4. When a short lot opens
 

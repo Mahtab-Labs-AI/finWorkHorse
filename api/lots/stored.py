@@ -2,19 +2,20 @@
 
 The only place that converts signs (ADR-0014 section 1). A stored buy has a negative amount and a
 stored sale a negative quantity; the engine takes an action and positive quantities. A short lot is
-stored with negative numbers. No row here opens one until #290, and no shares until #190.
+stored with negative numbers. Options open them; shares don't until #190.
 
-Golden files: fixtures/lots/stored/, fixtures/lots/splits/ and fixtures/lots/renames/.
+Golden files: fixtures/lots/stored/, options/, splits/ and renames/.
 """
 
 from collections import defaultdict, deque
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, cast
 
 from analytics.lots import (
+    Action,
     Lot,
     Side,
     Split,
@@ -35,6 +36,9 @@ DELIVERIES = {"option_assignment", "option_exercise"}
 BUYING = {("option_assignment", "P"), ("option_exercise", "C")}  # The other two sell shares
 SHORT = {"sell_to_open", "buy_to_close"}
 TRADES = {"buy", "sell", "buy_to_open", "sell_to_close", *SHORT}
+OPTION_TRADES = TRADES - {"buy", "sell"}
+# On a stock, these can also be about its options: the exchange changes them, or one was assigned
+ADJUSTING = {"split", "reorganization", "other"}
 ZERO = Decimal(0)
 
 
@@ -55,6 +59,7 @@ class StoredTransaction:
     amount: Decimal
     accrued_interest: Decimal | None
     option_right: str | None = None  # Only for an option: C or P
+    underlying_type: str | None = None  # Only for an option: the asset type of its underlying
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,7 +135,9 @@ def build_lots(
     if len({(row.trade_date, row.seq) for row in transactions}) < len(transactions):
         raise ValueError("two transactions of the account have the same date and seq")
     rows = {row.txn_id: _renamed(row, changes) for row in transactions}
-    flags = [flag for row in rows.values() for flag in _unusable(row)]
+    renamed = {id for each in changes for id in (each.old_security_id, each.new_security_id)}
+    adjusted = {row.security_id for row in rows.values() if row.type in ADJUSTING}
+    flags = [flag for row in rows.values() for flag in _unusable(row, renamed, adjusted)]
     flags += dict.fromkeys(
         FlagRow(row.txn_id, ticker, "ticker_change", row.type)
         for row, ticker, _ in unfit(transactions, changes)
@@ -139,7 +146,12 @@ def build_lots(
     trades = _in_order(row for row in rows.values() if row.type in ("buy", "sell"))
     # The engine puts splits first on their date. They have no say in the order of the trades.
     splits = sorted((row for row in rows.values() if row.type == "split"), key=lambda row: row.seq)
-    ordered = [row for row in [*splits, *trades] if row.security_id not in withheld]
+    # Options have an order of their own: one without a time must not undo that of the shares. They
+    # expire after the last trade of their date.
+    options = _in_order(row for row in rows.values() if row.type in OPTION_TRADES)
+    expired = [row for row in rows.values() if row.type == "option_expiration"]
+    options += sorted(expired, key=lambda row: row.seq)
+    ordered = [row for row in [*splits, *trades, *options] if row.security_id not in withheld]
     book = match_fifo(_to_event(row, number) for number, row in enumerate(ordered, 1))
     sides = {lot.open_txn_id: lot.side for lot in book.lots}
     closures = [
@@ -150,7 +162,7 @@ def build_lots(
             qty=Qty(_signed(closure.qty, sides[closure.open_txn_id])),
             proceeds=closure.proceeds,
             cost=closure.cost,
-            premium_carried=quantize_money(Decimal(0)),  # Only options carry one
+            premium_carried=quantize_money(Decimal(0)),  # Only an assignment or exercise has one
             realized_pnl=closure.realized_pnl,
             term=closure.term,
         )
@@ -158,7 +170,10 @@ def build_lots(
     ]
     for flag in book.flags:
         row = rows[flag.txn_id]
-        amounts = (flag.qty_unmatched, flag.proceeds_unmatched)
+        amount = flag.proceeds_unmatched
+        if amount is not None and _action(row) == "buy_to_close":
+            amount = Money(-amount)  # Money paid
+        amounts = (flag.qty_unmatched, amount)
         flags.append(FlagRow(row.txn_id, row.security_id, flag.flag, row.type, *amounts))
     return LotRows([to_row(lot) for lot in book.lots], closures, flags)
 
@@ -273,8 +288,13 @@ def _is_cash(row: StoredTransaction) -> bool:
     return kind and not row.qty
 
 
-def _unusable(row: StoredTransaction) -> list[FlagRow]:
-    """The flags of a row that the engine can't take and that could change a position."""
+def _unusable(
+    row: StoredTransaction, renamed: Collection[str], adjusted: Collection[str | None]
+) -> list[FlagRow]:
+    """The flags of a row that the engine can't take and that could change a position.
+
+    `renamed` are the tickers of all ticker changes, and `adjusted` those with an `ADJUSTING` row.
+    """
     if row.type in ("buy", "sell"):
         if row.asset_type in SHARES and row.accrued_interest is None:
             return []
@@ -282,8 +302,16 @@ def _unusable(row: StoredTransaction) -> list[FlagRow]:
     if row.type == "split" and row.asset_type in SHARES:
         if row.qty is None or row.qty_before is None or row.amount:  # Money has no place in a split
             return [FlagRow(row.txn_id, row.security_id, "needs_review", row.type)]
-        if row.qty_before > 0:  # Below zero is a short position, which has no lots until #62
+        if row.qty_before > 0:  # Below zero is a short position, which has no lots until #190
             return []
+    if row.asset_type == "option" and row.type in OPTION_TRADES | {"option_expiration"}:
+        if row.underlying_id in renamed:  # Its later rows can name another contract (ADR-0015)
+            return [FlagRow(row.txn_id, row.security_id, "ticker_change", row.type)]
+        if row.underlying_type in SHARES and row.underlying_id not in adjusted:
+            if row.type == "option_expiration" and (not row.qty or row.amount):
+                return [FlagRow(row.txn_id, row.security_id, "needs_review", row.type)]
+            if row.accrued_interest is None:
+                return []
     if _is_cash(row):
         return []
     securities = [row.security_id]
@@ -323,13 +351,20 @@ def _to_event(row: StoredTransaction, number: int) -> Trade | Split:
             qty_before=Qty(row.qty_before),
             qty_after=Qty(row.qty_before + row.qty),
         )
-    buy = row.type == "buy"
+    action = _action(row)
+    buy = action.startswith("buy")
     return Trade(
         txn_id=row.txn_id,
         security_id=row.security_id,
         trade_date=row.trade_date,
         seq=number,
-        action="buy" if buy else "sell",
+        action=action,
         qty=Qty(row.qty if buy else -row.qty),
         net_amount=Money(-row.amount if buy else row.amount),
     )
+
+
+def _action(row: StoredTransaction) -> Action:
+    if row.type == "option_expiration":  # Closes at zero, on the side that its sign says
+        return "buy_to_close" if row.qty and row.qty > 0 else "sell_to_close"
+    return cast(Action, row.type)

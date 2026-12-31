@@ -11,6 +11,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy import Connection, Engine, text
 
+from analytics.lots import CALC_VERSION
 from api.db.session import set_current_user
 from api.lots import rebuild
 from api.lots.rebuild import lock_account, rebuild_lots
@@ -60,7 +61,7 @@ def test_without_a_change_only_the_version_is_new(
     lock_account(conn, account_id)
     for table, rows in saved(conn, account_id).items():
         assert {row.calc_version for row in before[table]} <= {2}
-        updated = [row | {"calc_version": 3} for row in values(before[table])]
+        updated = [row | {"calc_version": CALC_VERSION} for row in values(before[table])]
         assert sorted(map(str, values(rows))) == sorted(map(str, updated)), table
     assert logged(conn, account_id) == []
 

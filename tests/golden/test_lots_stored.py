@@ -49,6 +49,7 @@ def read_transactions(case: str, folder: Path = FIXTURES) -> list[StoredTransact
             amount=Decimal(row["amount"]),
             accrued_interest=Decimal(due) if (due := row["accrued_interest"]) else None,
             option_right=row.get("option_right") or None,
+            underlying_type="stock" if row["underlying_id"] else None,
         )
         for row in fifo.read_csv(path, columns)
     ]
