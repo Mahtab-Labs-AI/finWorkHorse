@@ -61,6 +61,7 @@ class StoredTransaction:
     accrued_interest: Decimal | None
     option_right: str | None = None  # Only for an option: C or P
     underlying_type: str | None = None  # Only for an option: the asset type of its underlying
+    expiry: date | None = None  # Only for an option
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,7 +157,7 @@ def build_lots(
     options += sorted(expired, key=lambda row: row.seq)
     ordered = [row for row in [*splits, *trades, *options] if row.security_id not in withheld]
     book = _match(ordered)
-    if adjusted := _adjusted(book, rows):
+    if adjusted := _adjusted(book, rows, withheld):
         flags += adjusted
         withheld = {flag.security_id for flag in adjusted}
         book = _match(row for row in ordered if row.security_id not in withheld)
@@ -191,27 +192,38 @@ def _match(rows: Iterable[StoredTransaction]) -> LotBook:
     return match_fifo(_to_event(row, number) for number, row in enumerate(rows, 1))
 
 
-def _adjusted(book: LotBook, rows: Mapping[str, StoredTransaction]) -> list[FlagRow]:
-    """A flag for each contract that was open when its stock was split or reorganized.
+def _adjusted(
+    book: LotBook, rows: Mapping[str, StoredTransaction], withheld: Collection[str | None]
+) -> list[FlagRow]:
+    """A flag for each contract that a split or reorganization of its stock makes unclear.
 
-    The exchange changes such a contract, and our rows don't show how. Both take effect before the
-    market opens: a contract closed on that day was still open, and one opened on it is new.
+    The exchange changes a contract that was open, and our rows don't show how. It keeps its right
+    and expiry, so it can have become any contract with the same ones that is traded from that day
+    on. Both events come before the market opens: a contract closed on that day was still open, and
+    one opened on it is new. `withheld` contracts have no lots, so each counts as open.
     """
     found = dict[FlagRow, None]()
     for event in rows.values():
         if event.type not in ADJUSTING or event.security_id is None:
             continue
-        for lot in book.lots:
-            if rows[lot.open_txn_id].underlying_id != event.security_id:
-                continue
-            closed = (
-                closure.qty
-                for closure in book.closures
-                if closure.open_txn_id == lot.open_txn_id
-                and rows[closure.close_txn_id].trade_date < event.trade_date
-            )
-            if lot.open_date < event.trade_date and sum(closed) < lot.qty_open:
-                found[FlagRow(event.txn_id, lot.security_id, "needs_review", event.type)] = None
+        day = event.trade_date
+        options = [row for row in rows.values() if row.underlying_id == event.security_id]
+        lots = [lot for lot in book.lots if lot.open_date < day]
+        left: dict[str, Decimal] = {lot.open_txn_id: lot.qty_open for lot in lots}
+        for closure in book.closures:
+            if rows[closure.close_txn_id].trade_date < day:
+                left[closure.open_txn_id] -= closure.qty
+        was_open = [
+            row
+            for row in options
+            if left.get(row.txn_id) or (row.security_id in withheld and row.trade_date < day)
+        ]
+        kept = {(row.option_right, row.expiry) for row in was_open}
+        traded = [row for row in options if row.trade_date >= day]
+        later = [row for row in traded if (row.option_right, row.expiry) in kept]
+        for row in was_open + later:
+            if row.security_id not in withheld:
+                found[FlagRow(event.txn_id, row.security_id, "needs_review", event.type)] = None
     return list(found)
 
 

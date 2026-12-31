@@ -27,7 +27,8 @@ TRANSACTIONS = """
     SELECT t.id::text AS txn_id, t.trade_date, t.executed_at, t.seq, t.type,
            t.security_id::text AS security_id, s.asset_type,
            s.underlying_id::text AS underlying_id, t.qty, t.qty_before, t.amount,
-           t.accrued_interest, s.option_right, u.asset_type AS underlying_type
+           t.accrued_interest, s.option_right, u.asset_type AS underlying_type,
+           s.expiry
     FROM transactions t LEFT JOIN securities s ON s.id = t.security_id
     LEFT JOIN securities u ON u.id = s.underlying_id
     WHERE t.account_id = :account_id

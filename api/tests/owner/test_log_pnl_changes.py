@@ -74,7 +74,8 @@ def load(
         option: dict[str, object] = {}
         if row.underlying_id:
             option = {"underlying_id": security(row.underlying_id, row.underlying_type)}
-            option |= {"occ_symbol": str(uuid4()), "expiry": date(2027, 1, 15), "strike": 9}
+            option |= {"occ_symbol": str(uuid4()), "expiry": row.expiry or date(2027, 1, 15)}
+            option |= {"strike": 9}
             option |= {"option_right": row.option_right or "P"}
         security_id = security(row.security_id, row.asset_type, **option)
         columns = ("trade_date", "seq", "type", "qty", "qty_before", "amount", "accrued_interest")

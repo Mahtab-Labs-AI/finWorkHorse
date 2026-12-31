@@ -338,6 +338,39 @@ def test_only_a_contract_that_was_open_before_the_split_is_withheld(
     assert [flag for flag in both.flags if flag.security_id == "PUT"] == alone.flags
 
 
+CALL: dict[str, Any] = {"option_right": "C", "expiry": date(2025, 6, 20)}
+
+
+@pytest.mark.parametrize(
+    ("first", "opened", "traded", "withheld"),
+    [
+        ({}, BEFORE, AFTER, True),
+        ({}, BEFORE, SPLIT_DAY, True),
+        ({}, BEFORE, BEFORE, False),  # Opened and closed before, so it can't be the new contract
+        ({}, SPLIT_DAY, AFTER, False),  # Nothing was open, so the exchange changed nothing
+        ({"option_right": "P"}, BEFORE, AFTER, False),
+        ({"expiry": date(2025, 9, 19)}, BEFORE, AFTER, False),
+        ({"type": "transfer_in"}, BEFORE, AFTER, True),  # Withheld anyway, but it was there
+    ],
+)
+def test_a_contract_that_an_open_one_can_have_become_is_withheld_too(
+    first: dict[str, Any], opened: date, traded: date, withheld: bool
+) -> None:
+    """1 call at 60 becomes 2 at 30 in a 2:1 split. If the user also trades that contract, its first
+    sale closes the older ones, which our rows don't show."""
+    kind = str(first.get("type", "buy_to_open"))
+    changes = {name: value for name, value in first.items() if name != "type"}
+    buy = {"qty": ONE, "amount": Decimal(-200)}
+    old = option(kind, 1, security_id="C60", trade_date=opened, **(CALL | buy | changes))
+    call = {"security_id": "C30", "trade_date": traded, **CALL}
+    trades = [option("buy_to_open", 2, **call, **buy), option("sell_to_close", 3, **call)]
+    change = row("split", security_id="STOCK", trade_date=SPLIT_DAY, seq=9)
+    results = build_lots([old, *trades, change])
+    assert ("C30" in {each.security_id for each in results.lots}) != withheld
+    flags = [flag.reason for flag in results.flags if flag.security_id == "C30"]
+    assert flags == (["needs_review"] if withheld else [])
+
+
 def test_every_split_that_found_the_contract_open_is_named_once() -> None:
     lots = [option("sell_to_open", 1), option("buy_to_open", 2, qty=Decimal(1), amount=-ONE)]
     days = [date(2025, 1, 2), date(2025, 2, 3), date(2025, 3, 3)]

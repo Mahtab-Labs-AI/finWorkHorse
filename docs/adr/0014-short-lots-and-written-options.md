@@ -85,6 +85,7 @@ Closures are economic records on the trade date, not Form 1099-B lines. For shor
 **Adjusted contracts,** which deliver something other than the standard shares, are flagged for review. Our rows don't show how the exchange changes a contract, so these rules hold until there is a broker sample (*added in #290, changed in #291*):
 
 - **A contract that was open when its stock was split or reorganized** is flagged `needs_review` and gets no lots, closures or other flags. The date is that of the row of the split or reorganization, and both come before the trades and expiries of their day: a contract closed or expired on that day was still open, and one opened on it is new. A contract closed before keeps its P&L.
+- **A contract it can have become** is withheld too: any option on the same stock with the same right and expiry that has a row on or after that day. In a 2:1 split, 1 call at 60 becomes 2 calls at 30. If the account also trades the 30 call, its first sale closes the older contracts, which our rows don't show.
 - **An unknown (`other`) row on the stock** withholds all its options. It can be an assignment of any of them.
 - **Known limit:** if the account never held the stock, its file may not show a split. The old contract then stays open without a flag.
 

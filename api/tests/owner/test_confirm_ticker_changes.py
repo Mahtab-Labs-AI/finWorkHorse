@@ -226,16 +226,21 @@ def test_a_flag_about_another_change_is_new_even_if_an_old_one_goes(
     assert error.value.txn_ids == [paid]
 
 
+@pytest.mark.parametrize("written", [False, True])
 def test_a_split_that_no_longer_fits_refuses_the_change(
-    conn: Connection, a: Holder, new_id: UUID
+    conn: Connection, owner_engine: Engine, a: Holder, new_id: UUID, written: bool
 ) -> None:
-    """The broker split the 10 new shares only, so the older 10 aren't the same holding."""
+    """The broker split the 10 new shares only, so the older 10 aren't the same holding. The flag of
+    an option that was open then is on the same row, and must not hide this."""
     add(conn, a, security_id=new_id, trade_date=DAY, seq=1)
+    if written:
+        sale = {"type": "sell_to_open", "qty": Decimal(-1), "amount": Decimal(150), "price": None}
+        add(conn, a, security_id=put(owner_engine, new_id), trade_date=DAY, seq=2, **sale)
     split = {"type": "split", "qty_before": Decimal(10), "price": None, "amount": Decimal(0)}
     day = DAY + timedelta(days=1)
     txn_id = add(conn, a, security_id=new_id, trade_date=day, fees=Decimal(0), **split)
     rebuild_lots(conn, a.account_id)
-    assert saved(conn, a.account_id)["lot_flags"] == []
+    assert len(saved(conn, a.account_id)["lot_flags"]) == written
     with pytest.raises(RefusedError) as error:
         confirm(conn, a.user_id, [Change(a.security_id, new_id, DAY)])
     assert error.value.txn_ids == [txn_id]

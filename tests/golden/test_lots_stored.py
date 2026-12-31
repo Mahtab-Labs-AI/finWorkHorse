@@ -22,7 +22,7 @@ TRANSACTION_COLUMNS = (
 )
 SPLIT_COLUMNS = TRANSACTION_COLUMNS + ",qty_before"
 OPTION_COLUMNS = TRANSACTION_COLUMNS + ",option_right"
-ALL_COLUMNS = OPTION_COLUMNS + ",underlying_type,qty_before"
+ALL_COLUMNS = OPTION_COLUMNS + ",underlying_type,expiry,qty_before"
 EXPECTED_COLUMNS = {
     "lots": fifo.EXPECTED_COLUMNS["lots"],
     "closures": "open_txn_id,close_txn_id,close_date,qty,proceeds,cost,premium_carried,"
@@ -54,6 +54,7 @@ def read_transactions(case: str, folder: Path = FIXTURES) -> list[StoredTransact
             option_right=row.get("option_right") or None,
             underlying_type=row.get("underlying_type")
             or ("stock" if row["underlying_id"] else None),
+            expiry=date.fromisoformat(expiry) if (expiry := row.get("expiry")) else None,
         )
         for row in fifo.read_csv(path, columns)
     ]

@@ -45,9 +45,12 @@ DELETE = """
     RETURNING old_security_id, new_security_id, first_day
 """
 # A flag can move to another ticker with its row, so the ticker isn't compared.
+# A split also has the flags of the options that were open. They would hide its own.
 FLAGS = """
-    SELECT txn_id, reason, coalesce(max(qty_unmatched), 0) FROM lot_flags
+    SELECT txn_id, reason, coalesce(max(qty_unmatched), 0) FROM lot_flags f
     WHERE account_id = ANY(CAST(:ids AS uuid[])) AND reason <> 'ticker_change'
+    AND NOT (row_type IN ('split', 'reorganization') AND EXISTS (
+        SELECT FROM securities s WHERE s.id = f.security_id AND s.asset_type = 'option'))
     GROUP BY txn_id, reason
 """
 # Until another change gives the old ticker to other shares.

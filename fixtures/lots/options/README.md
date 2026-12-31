@@ -6,7 +6,7 @@ table, and later ones continue them. Run them with `make golden`. A golden file 
 here and in the PR.
 
 The columns and signs are those of [stored](../stored/README.md). OP19 and OP20 also have
-`underlying_type` and `qty_before`. A short lot and its
+`underlying_type`, `expiry` and `qty_before`. A short lot and its
 closures have negative quantities. Its cost is minus what the sale brought in, so it is positive if the
 fees were higher than the premium. `proceeds` is money received and `cost` is money paid on both sides,
 and a flag's amount is negative for money paid.
@@ -22,7 +22,7 @@ and a flag's amount is negative for money paid.
 | OP17 | Closing more than is open, by a purchase, a sale and an expiry: the matched part is booked, the rest is flagged, and no lot opens on the other side |
 | OP18 | An expiry comes after the trades of its day, also when the file lists it first |
 | OP19 | An option on an index has lots and a P&L, but no term. Each closing row is flagged `unclear_term` |
-| OP20 | A 2:1 split of the stock on 2025-03-03. The call that was open is flagged and has no lots. The put closed before keeps its 78.70, the call bought on that day is new, and the shares are doubled |
+| OP20 | A 2:1 split of the stock on 2025-03-03. The call that was open is flagged and has no lots. The put closed before keeps its 78.70. The 30 call has the same expiry, so the open call can have become it: it is flagged too. The 35 call has another expiry and is new. The shares are doubled |
 
 They start from stored transactions (#290), and the database tests save each of them too. An option on a
 ticker with a confirmed change is T19 in [renames](../renames/README.md), and one that is assigned is L04
