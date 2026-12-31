@@ -1,0 +1,12 @@
+lines	row_hash	text
+2	a5c3ede3714db4bde8e5428b9beaa9fe1e6799aa7775cf4712106b6e72cea823	[1,"schwab",["2026-06-12","2026-06-12","sell to open","ELMX 07/17/2026 20.00 P","1","1","0.65","99.35"],"USD",1]
+3 4	76fb1edfc5e86f49361330940cccdb132071a6ab00e050270fd0ea3b084fc1c5	[1,"schwab",["e835f6c376024862192a75beafa58f76ed40081f2e2055d9960cc1a39ff15a7e","2cc1e462a3af5493377bd09a43824a8ff3799adfd7b522a71d43f2768d20e12c"]]
+5	87a6d3263c1ea22f0ae232aff4eb44a3ad416fd12805105239bc592a7caac134	[1,"schwab",["2026-06-10","2026-06-09","cash dividend","ALDX","","","0","12"],"USD",1]
+6	6bfe2b36e0f7c7a139becff6b66abda85248cbd4fce79b3cbd4c6f2390971078	[1,"schwab",["2026-06-10","2026-06-10","buy","BIRX","10","5","0","-50"],"USD",2]
+7	5e78406a7d49aa55d4490e84150d4d3b42dcdc1e1768291cf08ff28e7b7f8251	[1,"schwab",["2026-06-10","2026-06-10","buy","BIRX","10","5","0","-50"],"USD",1]
+8	80c9cbdfd8c83d0d75c574526c7afae8d4e9ec03a1d8e5163e12e949b414b6a7	[1,"schwab",["2026-06-10","2026-06-10","sell","OAK/B","1000.5","2.005","0.02","2005.98"],"USD",1]
+9	5af5ead81171460988b485c33a655420bc38a9c2180500d0333b04a6a4f107d6	[1,"schwab",["2026-06-09","2026-06-09","journal","","","","0","-100"],"USD",1]
+10	4bbc7b63ec597d42c61988a309a5e8dd42c6b3eed5bb6bc62d4b22159669f3e1	[1,"schwab",["2026-06-08","2026-06-08","caf\u00e9 credit","","","","0","3.1"],"USD",1]
+11	2293dae15814ed0a85a1cf477d76f1af0fd9951944a4d7d386fe0b23262fbd8b	[1,"schwab",["2026-06-08","2026-06-08","buy","BIRX","1e1","5","0","-50"],"USD",1]
+12		
+13		

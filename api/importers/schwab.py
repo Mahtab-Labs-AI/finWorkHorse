@@ -34,9 +34,11 @@ from api.importers.reader import (
     require_rows,
     us_date,
 )
+from api.importers.row_hash import Values, joined_hash, row_hashes, row_values
 from api.importers.rows import ImportedTransaction, ParsedFile, Reason, ReviewRow
 from api.schemas.activity import TransactionType
 
+READER = "schwab"  # Part of every row_hash, so it can never change
 COLUMNS = (
     "Date",
     "Action",
@@ -155,8 +157,32 @@ def read_schwab(
                     _check_mapped(line, item, renamed)
                 transactions.append(item)
             except NeedsReviewError as error:
-                review.append(ReviewRow(line.number, error.reason, line.original or line.cells))
-    return ParsedFile(list(_in_order(transactions)), review)
+                cells = line.original or line.cells
+                review.append(ReviewRow(line.number, error.reason, cells, row_hash=None))
+    return _with_hashes(lines, ParsedFile(list(_in_order(transactions)), review))
+
+
+def _with_hashes(lines: list[Line], parsed: ParsedFile) -> ParsedFile:
+    values = {line.number: found for line in lines if (found := _hash_values(line))}
+    hashes = row_hashes(READER, values)
+    return ParsedFile(
+        [
+            replace(item, row_hash=joined_hash(READER, [hashes[line] for line in item.lines]))
+            for item in parsed.transactions
+        ],
+        [replace(row, row_hash=hashes.get(row.line)) for row in parsed.review],
+    )
+
+
+def _hash_values(line: Line) -> Values | None:
+    if len(line.cells) != len(COLUMNS):
+        return None
+    dates, action, symbol, _, qty, price, fees, amount = line.cells
+    try:
+        posted, trade = _dates(dates)
+    except NeedsReviewError:
+        return None
+    return row_values(posted, trade, action, (symbol, qty, price, fees, amount))
 
 
 def _prove(lines: list[Line]) -> None:
@@ -225,15 +251,21 @@ def _in_order(newest_first: list[ImportedTransaction]) -> Iterator[ImportedTrans
         yield replace(item, seq=count[item.trade_date])
 
 
-def _read(line: Line) -> _Row:
-    if len(line.cells) != len(COLUMNS):
-        raise NeedsReviewError("columns")
-    dates, action, symbol, description, qty, price, fees, amount = line.cells
-    posted, as_of, effective = dates.partition(" as of ")
+def _dates(text: str) -> tuple[date, date]:
+    """The posted date and the trade date."""
+    posted, as_of, effective = text.partition(" as of ")
     posted_date = us_date(posted)
     trade_date = us_date(effective) if as_of else posted_date
     if trade_date > posted_date:
         raise NeedsReviewError("unreadable")
+    return posted_date, trade_date
+
+
+def _read(line: Line) -> _Row:
+    if len(line.cells) != len(COLUMNS):
+        raise NeedsReviewError("columns")
+    dates, action, symbol, description, qty, price, fees, amount = line.cells
+    posted_date, trade_date = _dates(dates)
     return _Row(
         line=line.number,
         trade_date=trade_date,
@@ -385,6 +417,7 @@ def _make(
         type=kind,
         broker_label=row.label,
         hash_label=row.action,
+        row_hash="",  # Set by _with_hashes
         trade_date=row.trade_date,
         posted_date=row.posted_date,
         seq=0,  # Set by _in_order

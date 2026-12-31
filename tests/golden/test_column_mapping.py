@@ -67,8 +67,9 @@ def test_it_reads_the_same_as_todays_layout(case: str) -> None:
         writer.writerow([row[str(mapping.columns[column])] for column in COLUMNS])
     words = optional(case, "words.json", {})
     known = read_schwab(today.getvalue().encode(), words=words)
-    mapped = [replace(item, extra=()) for item in read_schwab(data, mapping, words).transactions]
-    assert mapped == known.transactions
+    parsed = read_schwab(data, mapping, words)
+    assert [replace(item, extra=()) for item in parsed.transactions] == known.transactions
+    assert [row.row_hash for row in parsed.review] == [row.row_hash for row in known.review]
 
 
 def test_new_wording_reads_the_same_as_the_old() -> None:

@@ -48,6 +48,8 @@ class ImportedTransaction:
     broker_label: str = field(repr=False)
     # The same, or the known word that it replaces: for row_hash (#51), so old rows still match
     hash_label: str = field(repr=False)
+    # Whether it is already saved (row_hash.py). Not for a log: the values could be guessed from it
+    row_hash: str = field(repr=False)
     trade_date: date  # The effective date, when the broker gives two
     posted_date: date
     seq: int  # Order within the trade date, from 1
@@ -68,6 +70,8 @@ class ReviewRow:
     line: int
     reason: Reason
     cells: tuple[str, ...] = field(repr=False)  # As in the file, to show to its owner
+    # As for a transaction. None without a readable date, or with other columns
+    row_hash: str | None = field(repr=False)
 
     @property
     def message(self) -> str:
