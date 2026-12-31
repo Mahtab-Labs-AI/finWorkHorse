@@ -7,7 +7,7 @@ from typing import Any, get_args
 
 import pytest
 
-from analytics.lots import Closure, Lot, LotBook, Side
+from analytics.lots import Closure, Lot, LotBook, Side, TickerChange
 from analytics.money import Money, Qty
 from api.lots import stored
 from api.lots.stored import FlagRow, LotRows, StoredTransaction, build_lots, to_row
@@ -422,6 +422,35 @@ def test_a_sale_without_a_lot_shows_that_the_contract_was_open(
     """The file starts after the purchase."""
     sale = option("sell_to_close", 1, security_id="C60", trade_date=day, **CALL)
     assert withheld_by_event([sale, *round_trip(AFTER), SPLIT]) == withheld
+
+
+@pytest.mark.parametrize("kind", ["option_assignment", "sell_to_close"])
+def test_a_withheld_contract_without_a_purchase_was_open(kind: str) -> None:
+    end = option(kind, 1, security_id="C60", trade_date=AFTER, amount=ZERO, **CALL)
+    away = option("transfer_out", 5, security_id="C60", trade_date=AFTER, **CALL)
+    assert withheld_by_event([end, away, *round_trip(AFTER), SPLIT]) == {"C30"}
+
+
+@pytest.mark.parametrize("kind", ["buy_to_open", "transfer_in"])
+def test_a_contract_that_is_new_after_the_split_is_no_older_one(kind: str) -> None:
+    """One purchase is missing, but nothing says that it was before the split."""
+    new = option(kind, 1, security_id="C60", trade_date=AFTER, qty=ONE, amount=-ONE, **CALL)
+    sale = option("sell_to_close", 5, security_id="C60", trade_date=AFTER, qty=-ONE - ONE, **CALL)
+    assert withheld_by_event([new, sale, *round_trip(AFTER), SPLIT]) == set()
+
+
+@pytest.mark.parametrize(("sold", "withheld"), [(True, set()), (False, {"C30"})])
+def test_a_contract_withheld_by_a_ticker_change_can_be_closed(
+    sold: bool, withheld: set[str]
+) -> None:
+    """Its rows still tell. Else confirming the change would take the lots of the other stock."""
+    change = TickerChange("W", "STOCK", date(2025, 1, 10))
+    merger = replace(SPLIT, type="reorganization")
+    other = replace(merger, txn_id="other", security_id="STOCK 2", seq=8)
+    old = [replace(x, security_id="C60") for x in round_trip(BEFORE, 5)][: 1 + sold]
+    rows = [*old, *round_trip(AFTER, underlying_id="STOCK 2"), merger, other]
+    flags = build_lots(rows, [change]).flags
+    assert {x.security_id for x in flags if x.security_id in ("C30", "C60")} == withheld | {"C60"}
 
 
 def test_a_fee_after_the_split_is_no_trade() -> None:
