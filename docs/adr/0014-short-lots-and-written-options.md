@@ -88,7 +88,7 @@ Closures are economic records on the trade date, not Form 1099-B lines. For shor
 - **A contract it can have become** is withheld too: any option on the same stock with the same right and expiry that is traded on or after that day. In a 2:1 split, 1 call at 60 becomes 2 calls at 30. If the account also trades the 30 call, its first sale closes the older contracts, which our rows don't show.
 - **After a reorganization,** every option on that stock that is traded on or after that day is withheld. A merger can move contracts between stocks and change their terms, and there is no broker sample yet.
 - **An unknown (`other`) row on the stock** withholds all its options. It can be an assignment of any of them.
-- **Known limit:** if the account never held the stock, its file may not show a split. The old contract then stays open without a flag. And if a contract is first opened after the split and later rows close more than was bought, it keeps its lots with the flag `insufficient_lots`, as shares do: nothing says when the missing ones were bought.
+- **Known limit:** if the account never held the stock, its file may not show a split. The old contract then stays open without a flag. And if the rows close more of a contract than they open, either all before the split or after it was first opened again, nothing says whether older ones were open at the split. It then keeps its lots with the flag `insufficient_lots`, as shares do.
 
 ### 4. When a short lot opens
 
