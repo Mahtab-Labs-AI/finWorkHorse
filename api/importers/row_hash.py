@@ -31,13 +31,18 @@ def row_values(
     return (
         posted.isoformat(),
         trade.isoformat(),
-        _text(label).translate(_LOWER),
+        word(label),
         _text(symbol),
         _number(qty),
         _number(price),
         _number(fees) or "0",
         _number(amount),
     )
+
+
+def word(label: str) -> str:
+    """Case and extra spaces make no other word."""
+    return _text(label).translate(_LOWER)
 
 
 def row_hashes(reader: str, lines: Mapping[int, Values]) -> dict[int, str]:

@@ -44,6 +44,11 @@ def test_a_known_word_in_another_case_can_be_matched_to_itself() -> None:
     assert (item.type, item.broker_label, item.hash_label) == ("buy", "BUY", "Buy")
 
 
+def test_two_spellings_of_a_word_cannot_have_two_meanings() -> None:
+    with pytest.raises(MappingError, match="two meanings"):
+        read(BUY, words={"Bought": "Buy", "BOUGHT ": "Sell"})
+
+
 @pytest.mark.parametrize("meaning", ["split", "sell_to_open", "transfer", "Bought", "HIDDEN", ""])
 def test_a_type_that_the_reader_cannot_check_is_refused(meaning: str) -> None:
     with pytest.raises(MappingError, match="can't be read") as error:

@@ -1,0 +1,4 @@
+{
+  "second after first": {"new": [3], "known": [2], "missing": 1, "stops": [4, 5, 6, 7, 8, 9, 10]},
+  "first after second": {"new": [3], "known": [2], "missing": 1, "stops": []}
+}

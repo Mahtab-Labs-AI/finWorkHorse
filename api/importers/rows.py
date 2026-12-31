@@ -1,5 +1,6 @@
 """What a broker file is read into: transactions, and the rows that need a person."""
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -74,6 +75,8 @@ class ReviewRow:
     cells: tuple[str, ...] = field(repr=False)  # As in the file, to show to its owner
     # As for a transaction. None without a readable date, or with other columns
     row_hash: str | None = field(repr=False)
+    posted_date: date | None  # None if it or the amount can't be read
+    can_save: bool  # False without a date or an amount that it needs, or with other columns
 
     @property
     def message(self) -> str:
@@ -86,3 +89,7 @@ class ParsedFile:
 
     transactions: list[ImportedTransaction]  # Oldest first
     review: list[ReviewRow]  # In the file's order
+    # Lines that say the same (#51): each with its hash, and the one before its word was matched
+    equal: Sequence[Sequence[tuple[int, str, str]]] = field(default=(), repr=False)
+    # The hash of each two neighbouring lines that could be one split, read as one or not
+    joined: Mapping[str, tuple[int, int]] = field(default_factory=dict, repr=False)
