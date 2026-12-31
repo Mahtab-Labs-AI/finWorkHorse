@@ -394,6 +394,8 @@ def test_a_contract_that_expired_before_the_split_keeps_its_lots(
         ("sell_to_close", BEFORE, False),
         ("sell_to_close", SPLIT_DAY, True),  # Bought before our rows start
         ("option_assignment", AFTER, True),
+        ("transfer_out buy_to_open", AFTER, True),  # In doubt it was open
+        ("transfer_in transfer_out", AFTER, True),
         ("option_expiration buy_to_open", SPLIT_DAY, False),  # It expires last
         ("buy_to_open sell_to_close sell_to_close", AFTER, False),  # Nothing says when
         ("sell_to_close transfer_in", AFTER, False),

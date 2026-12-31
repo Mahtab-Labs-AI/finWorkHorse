@@ -207,8 +207,9 @@ def _adjusted(
     open. `options` are the trades and expiries in order, also `withheld` ones.
     """
     other = [row for row in rows.values() if row.type not in OPTIONS and not _is_cash(row)]
-    options = [row for row in [*options, *other] if row.underlying_id]
-    options.sort(key=lambda row: (row.trade_date, row.type != "transfer_in"))
+    other.sort(key=lambda row: row.type == "transfer_in")  # So that in doubt a contract was open
+    options = [row for row in [*other, *options] if row.underlying_id]
+    options.sort(key=lambda row: row.trade_date)
     found = dict[FlagRow, None]()
     for event in rows.values():
         if event.type not in ADJUSTING:
