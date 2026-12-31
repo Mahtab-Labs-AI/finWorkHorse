@@ -419,6 +419,11 @@ def test_an_expiry_with_an_amount_before_the_split_is_only_flagged() -> None:
     assert [x.txn_id for x in flags if x.security_id == "PUT"] == ["o2"]
 
 
+@pytest.mark.parametrize("event", [SPLIT, MERGER])
+def test_options_on_another_stock_keep_their_lots(event: StoredTransaction) -> None:
+    assert "C60" not in withheld_by_event([OLD_CALL, replace(event, security_id="STOCK 2")])
+
+
 def test_a_fee_after_the_split_is_no_trade() -> None:
     fee = option("fee", 5, security_id="C30", trade_date=AFTER, amount=-ONE, **CALL)
     rows = [OLD_CALL, *round_trip(BEFORE), replace(fee, qty=None), SPLIT]
