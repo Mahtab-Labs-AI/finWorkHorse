@@ -202,27 +202,31 @@ def _adjusted(
     on. Both events come before the market opens: a contract closed on that day was still open, and
     one opened on it is new. `withheld` contracts have no lots, so each counts as open.
     """
+    unmatched = {flag.txn_id for flag in book.flags}
+    events = [row for row in rows.values() if row.type in ADJUSTING and row.security_id]
     found = dict[FlagRow, None]()
-    for event in rows.values():
-        if event.type not in ADJUSTING or event.security_id is None:
-            continue
-        day = event.trade_date
-        options = [row for row in rows.values() if row.underlying_id == event.security_id]
+    for event in events:
+        day, stocks = event.trade_date, {event.security_id}
+        if event.type == "reorganization":  # A merger has a row on each of its stocks
+            stocks |= {x.security_id for x in events if (x.type, x.trade_date) == (event.type, day)}
         lots = [lot for lot in book.lots if lot.open_date < day]
         left: dict[str, Decimal] = {lot.open_txn_id: lot.qty_open for lot in lots}
         for closure in book.closures:
             if rows[closure.close_txn_id].trade_date < day:
                 left[closure.open_txn_id] -= closure.qty
-        was_open = [
+        options = [
             row
-            for row in options
-            if left.get(row.txn_id) or (row.security_id in withheld and row.trade_date < day)
+            for row in rows.values()
+            if row.underlying_id in stocks and not _is_cash(row)
+            if row.expiry is None or row.expiry >= day  # Else it was gone, even if booked later
         ]
-        kept = {(row.option_right, row.expiry) for row in was_open}
         traded = [row for row in options if row.trade_date >= day]
-        later = [row for row in traded if (row.option_right, row.expiry) in kept]
-        for row in was_open + later:
-            if row.security_id not in withheld:
+        was_open = [row for row in options if left.get(row.txn_id)]
+        was_open += [row for row in traded if row.txn_id in unmatched]  # Bought before our rows
+        was_open += [x for x in options if x.security_id in withheld and x.trade_date < day]
+        kept = {(row.option_right, row.expiry) for row in was_open}
+        for row in was_open + [row for row in traded if (row.option_right, row.expiry) in kept]:
+            if row.underlying_id == event.security_id and row.security_id not in withheld:
                 found[FlagRow(event.txn_id, row.security_id, "needs_review", event.type)] = None
     return list(found)
 
