@@ -75,8 +75,8 @@ class ReviewRow:
     cells: tuple[str, ...] = field(repr=False)  # As in the file, to show to its owner
     # As for a transaction. None without a readable date, or with other columns
     row_hash: str | None = field(repr=False)
-    posted_date: date | None  # None if it or the amount can't be read
-    can_save: bool  # False without a date or an amount that it needs, or with other columns
+    posted_date: date | None  # None if the dates or columns can't be read
+    can_save: bool  # Requires readable dates, the right columns and a valid amount when needed
 
     @property
     def message(self) -> str:

@@ -87,7 +87,7 @@ SPLITS = {"Reverse Split": "Reverse Split", "Stock Split": "Stock Split Adj"}
 SPLIT_WORDS = {word(action) for pair in SPLITS.items() for action in pair}
 NEAR = 10  # Of the splits of one day, how many lines apart the two lines of one can be
 OPTION_TRADES = ("Buy to Open", "Sell to Open", "Buy to Close", "Sell to Close")
-PAID = {*TRADES, *CASH, JOURNAL, *OPTION_TRADES, "Cash In Lieu"}  # Never without an amount
+PAID = {word(action) for action in (*TRADES, *CASH, JOURNAL, *OPTION_TRADES, "Cash In Lieu")}
 REVIEW: dict[str, Reason] = {
     **dict.fromkeys(OPTION_TRADES, "option"),
     **dict.fromkeys(("Expired", "Assigned", "Exchange or Exercise"), "option"),
@@ -135,10 +135,7 @@ def read_schwab(
     require_rows(lines)
     renamed = mapping is not None and renames_numbers(LAYOUT, mapping)
     try:
-        # A mapped row of the wrong length may have another date in the date's place
-        _require_newest_first(
-            [line for line in lines if mapping is None or len(line.cells) == len(COLUMNS)]
-        )
+        _require_newest_first(lines)
     except ImportFileError:
         if mapping is None or mapping.columns["Date"] == "Date":
             raise
@@ -206,10 +203,14 @@ def _posted(line: Line) -> tuple[date | None, bool]:
     if len(line.cells) != len(COLUMNS):
         return None, False
     try:
-        posted, amount = _dates(line.cells[0])[0], money(line.cells[-1])
+        posted, _ = _dates(line.cells[0])
     except NeedsReviewError:
         return None, False
-    return posted, amount is not None or not (line.kind or line.cells[1] in PAID)
+    try:
+        amount = money(line.cells[-1])
+    except NeedsReviewError:
+        return posted, False
+    return posted, amount is not None or not (line.kind or word(line.cells[1]) in PAID)
 
 
 def _hash_values(line: Line) -> Values | None:
@@ -268,6 +269,8 @@ def _require_newest_first(lines: list[Line]) -> None:
     """The order within a day comes from the file, so a file that was sorted again can't be used."""
     posted = []
     for line in lines:
+        if len(line.cells) != len(COLUMNS):
+            continue  # A malformed row may have another value in the date column
         try:
             posted.append(us_date(line.cells[0].partition(" as of ")[0]))
         except NeedsReviewError:

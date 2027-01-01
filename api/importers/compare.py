@@ -31,16 +31,19 @@ class Comparison:
 
 def compare(parsed: ParsedFile, saved: Sequence[SavedRow]) -> Comparison:
     covered, claimed = _find(parsed, {row.row_hash for row in saved})
-    rows = {item.lines: item.posted_date for item in parsed.transactions}
+    rows = {item.lines for item in parsed.transactions}
+    dates = [item.posted_date for item in parsed.transactions]
     for row in parsed.review:
-        if row.posted_date and (row.can_save or row.line in covered):
-            rows[row.line,] = row.posted_date
+        if row.posted_date is not None:
+            dates.append(row.posted_date)
+        if row.can_save or row.line in covered:
+            rows.add((row.line,))
     fresh = {lines for lines in rows if not covered.issuperset(lines)}
     gone = [row for row in saved if row.row_hash not in claimed]
-    first, last = min(rows.values(), default=date.max), max(rows.values(), default=date.min)
+    first, last = min(dates, default=date.max), max(dates, default=date.min)
     return Comparison(
         new=_first(fresh),
-        known=_first(rows.keys() - fresh),
+        known=_first(rows - fresh),
         missing=sum(first <= (row.posted_date or row.trade_date) <= last for row in gone),
         stops=_first((row.line,) for row in parsed.review if (row.line,) not in rows),
     )

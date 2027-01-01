@@ -19,7 +19,7 @@ from api.importers.schwab import WORDS, read_schwab
 from api.tests.importers.test_schwab import file
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "imports" / "compare"
-CASES = [f"C{n:02d}" for n in range(1, 5)]
+CASES = [f"C{n:02d}" for n in range(1, 6)]
 MATCHED = {"Bought": "Buy"}
 BOTH = MATCHED | {"Purchased": "Buy"}
 

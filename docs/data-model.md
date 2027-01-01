@@ -95,6 +95,7 @@ Schema conventions are in [ADR-0009](adr/0009-schema-conventions.md). In short: 
 - **Left out:** our type and signs, the description, the line number, kept columns, the account and the security.
 - **Never changed.** After the first saved import, another rule would make every saved row look new. A new rule needs a new version, and the import then compares both.
 - A row without a readable date, or with the wrong number of columns, has no hash and can't be saved.
+- The preview counts missing saved rows across the file's posted dates, including rows that stop the import because of an invalid or missing amount. Known purchases, sales and payments require an amount even if the action differs in case or spacing.
 
 ### Rows in review
 
