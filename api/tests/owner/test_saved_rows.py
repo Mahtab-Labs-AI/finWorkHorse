@@ -36,10 +36,15 @@ def test_only_the_accounts_own_rows(
     review(conn, a, txn_id=txn_id)
     cash = {"type": "deposit", "seq": 4, "amount": Decimal(7), "broker_label": "Journal"}
     insert(conn, "transactions", a.buy(**CASH | cash | {"row_hash": "four"}))
+    bond = a.buy(**CASH | {"seq": 5, "row_hash": "five"}) | {"security_id": a.security_id}
+    review(conn, a, txn_id=insert(conn, "transactions", bond | {"amount": 0}), symbol=None)
     traded, numbers = date(2026, 1, 2), (Decimal(10), Decimal("25.5"), Decimal(1), Decimal(-256))
     nothing = Decimal(0), Decimal(0)
     option = (Decimal(1), Decimal("1.25"), Decimal("0.65"), Decimal(7))
-    assert saved_rows(conn, a.account_id) == [  # In the order of the account
+    *others, last = saved_rows(conn, a.account_id)  # In the order of the account
+    # Its symbol wasn't saved, and the stock's ticker would hide that
+    assert last == SavedRow(None, None, traded, traded, *option[:3], Decimal(0), None, "five")
+    assert others == [
         SavedRow("Buy", ticker, traded, day, *numbers, None, "one"),
         # What the file said, not the stock that the option belongs to
         SavedRow(None, "ELMX 07/17/2026 20.00 P", traded, traded, *option, None, "two"),

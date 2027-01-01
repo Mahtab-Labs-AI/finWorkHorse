@@ -92,11 +92,20 @@ I tried a new export in which the bank shows an old purchase under a new ticker.
 | Case | Example | When it asks |
 | --- | --- | --- |
 | Only the action differs (decided on #51) | Saved: "Cash Dividend" 12.00 for AAA. New: "Qualified Dividend" 12.00, same day | Always |
-| Only the ticker or the posted date differs | Saved: 10 AAA bought on 2 March. New: 10 BBB bought on 2 March | Only if the file covers that day and no longer has the saved row. If both are in the file, both are real |
+| Only the ticker or the posted date differs | Saved: 10 AAA bought on 2 March. New: 10 BBB bought on 2 March | If the saved row isn't in the file, also when it is from before the file's first day. If both are in the file, both are real |
+| Nothing that is saved differs | Saved: 10 shares with one CUSIP. New: with another. Or the user removed the match of a word | As above, without saying what differs |
+| Half a split | One file has only one of a split's two lines, another has both | Always, whichever was saved first |
 
-The answers are "It is the same, leave it out" and "It is another one, add it". There is one question per pair of tickers or actions, not one per row. The answer isn't stored, so a later file with the same row asks again.
+The answers are "It is the same, leave it out" and "It is another one, add it". The answer isn't stored, so a later file with the same row asks again.
 
-If a day lies inside the file's dates and a saved row of that day is missing from the file, the preview says how many are missing. Usually the export was filtered.
+- **One question per pair of tickers or actions, not one per row,** if it can show what differs. Otherwise each row has its own, because one answer could be wrong for some of them.
+- **A row can be in more than one question,** if it resembles more than one saved row, up to about 10 of each kind. If any answer is "It is the same", the row is left out. Of equal rows, as many are left out as there are such answers.
+- **If the similar saved row is also in the file,** it is a question of its own, marked as such, because the two are probably really different.
+- **If half of a split is already saved,** leaving out the whole split isn't enough. The app stops and explains how to fix it with undo (#297, #298).
+
+A row that was saved without its action could have had any, so all of these cases count for it.
+
+If a day lies inside the file's dates and a saved row of that day is missing from the file, the preview says how many are missing, those in a question too. Usually the export was filtered.
 
 ### Order within a day
 
