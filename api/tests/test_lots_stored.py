@@ -427,6 +427,11 @@ def test_options_on_another_stock_keep_their_lots(event: StoredTransaction) -> N
     assert "C60" not in withheld_by_event([OLD_CALL, replace(event, security_id="STOCK 2")])
 
 
+@pytest.mark.parametrize("asset_type", ["etf", "fund"])
+def test_a_split_of_an_etf_or_fund_also_withholds_its_option(asset_type: str) -> None:
+    assert "C60" in withheld_by_event([OLD_CALL, replace(SPLIT, asset_type=asset_type)])
+
+
 def test_a_fee_after_the_split_is_no_trade() -> None:
     fee = option("fee", 5, security_id="C30", trade_date=AFTER, amount=-ONE, **CALL)
     rows = [OLD_CALL, *round_trip(BEFORE), replace(fee, qty=None), SPLIT]

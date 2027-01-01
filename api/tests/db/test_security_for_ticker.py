@@ -12,7 +12,7 @@ from sqlalchemy.exc import DBAPIError
 
 from api.db.session import set_current_user
 from api.tests.identities import create_person
-from api.tests.ticker_calls import DAY, assert_needs_review, find, new_ticker
+from api.tests.ticker_calls import DAY, assert_needs_review, find, find_option, new_ticker
 
 pytestmark = pytest.mark.db
 
@@ -70,11 +70,11 @@ def test_another_user_gets_the_same_security(conn: Connection) -> None:
     assert None not in found
 
 
-def wait_for_the_ticker_lock(engine: Engine) -> None:
-    waiting = text("""
+def wait_for_the_lock(engine: Engine, lock_class: int) -> None:
+    waiting = text(f"""
         SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
-        WHERE d.datname = current_database() AND l.locktype = 'advisory' AND l.classid = 2
-          AND l.objsubid = 2 AND NOT l.granted
+        WHERE d.datname = current_database() AND l.locktype = 'advisory'
+          AND l.classid = {lock_class} AND l.objsubid = 2 AND NOT l.granted
     """)
     deadline = time.monotonic() + 10
     with engine.connect() as conn:
@@ -83,20 +83,26 @@ def wait_for_the_ticker_lock(engine: Engine) -> None:
             time.sleep(0.02)
 
 
-def test_two_imports_at_once_create_one_security(app_engine: Engine) -> None:
+@pytest.mark.parametrize(("lock_class", "call"), [(2, find), (4, find_option)])
+def test_two_imports_at_once_create_one_security(
+    app_engine: Engine, lock_class: int, call: Any
+) -> None:
     ticker = new_ticker()
+    if call is find_option:
+        with app_engine.begin() as conn:
+            find(conn, ticker)
 
     def second_import() -> Any:
         with app_engine.begin() as conn:
-            return find(conn, ticker)
+            return call(conn, ticker)
 
     # Leaving the inner block commits the first import, which lets the second one go on.
     with ThreadPoolExecutor(1) as pool:
         with app_engine.begin() as conn:
-            first = find(conn, ticker)
+            first = call(conn, ticker)
             second = pool.submit(second_import)
-            wait_for_the_ticker_lock(app_engine)
-        assert second.result(timeout=30) == first
+            wait_for_the_lock(app_engine, lock_class)
+        assert first and second.result(timeout=30) == first
 
 
 @pytest.mark.parametrize(("stored", "in_file"), [("XNAS", None), (None, "XNAS")])
@@ -163,12 +169,13 @@ def test_a_wrong_call_is_refused(
 
 
 @pytest.mark.parametrize("level", ["REPEATABLE READ", "SERIALIZABLE"])
-def test_other_isolation_levels_are_refused(app_engine: Engine, level: str) -> None:
+@pytest.mark.parametrize("call", [find, find_option])
+def test_other_isolation_levels_are_refused(app_engine: Engine, level: str, call: Any) -> None:
     with (
         app_engine.connect().execution_options(isolation_level=level) as conn,
         pytest.raises(DBAPIError, match="must be READ COMMITTED"),
     ):
-        find(conn, new_ticker())
+        call(conn, new_ticker())
 
 
 @pytest.mark.parametrize(

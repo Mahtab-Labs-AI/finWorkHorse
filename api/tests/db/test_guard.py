@@ -47,6 +47,7 @@ EXTRA_POLICIES: set[tuple[str, str, str, bool, str, str | None, str | None]] = {
 SECURITY_DEFINERS = {
     "public.auth_resolve_user(text, text, text)",
     "public.security_for_ticker(text, text, text, date)",
+    "public.security_for_option(text, date, numeric, text, date)",
 }
 FULL_DML = {"SELECT", "INSERT", "UPDATE", "DELETE"}
 # An empty set means fwh_app has no access.
@@ -69,6 +70,7 @@ GRANTS = {
 OTHER_GRANTS = {
     ("function auth_resolve_user(text,text,text)", "EXECUTE"),
     ("function security_for_ticker(text,text,text,date)", "EXECUTE"),
+    ("function security_for_option(text,date,numeric,text,date)", "EXECUTE"),
     ("function uuidv7()", "EXECUTE"),
     ("schema public", "USAGE"),
     ("schema public", "PUBLIC USAGE"),
