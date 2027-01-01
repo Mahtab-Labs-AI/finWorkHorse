@@ -206,18 +206,32 @@ def _adjusted(
     that has such a row. Both come before the market opens: a contract closed on that day was still
     open. `options` are the trades and expiries in order, also `withheld` ones.
     """
-    other = [row for row in rows.values() if row.type not in OPTIONS and not _is_cash(row)]
-    options = [row for row in [*other, *options] if row.underlying_id]
+    events = [
+        row
+        for row in rows.values()
+        if row.type in ADJUSTING and row.asset_type in SHARES and row.security_id is not None
+    ]
+    if not events:
+        return []
+    affected = {row.security_id for row in events}
+    option_rows = [
+        row
+        for row in rows.values()
+        if row.underlying_id in affected and row.type not in OPTIONS and not _is_cash(row)
+    ]
+    option_rows.extend(row for row in options if row.underlying_id in affected)
     # On one date a transfer in comes last, so that in doubt a contract was open
-    options.sort(key=lambda row: (row.trade_date, row.type == "transfer_in"))
+    option_rows.sort(key=lambda row: (row.trade_date, row.type == "transfer_in"))
+    by_underlying = defaultdict[str | None, list[StoredTransaction]](list)
+    for row in option_rows:
+        by_underlying[row.underlying_id].append(row)
+
     found = dict[FlagRow, None]()
-    for event in rows.values():
-        if event.type not in ADJUSTING:
-            continue
+    for event in events:
         day = event.trade_date
         contracts = defaultdict[str | None, list[StoredTransaction]](list)
-        for row in options:
-            if row.underlying_id == event.security_id and not (row.expiry and row.expiry < day):
+        for row in by_underlying[event.security_id]:
+            if row.expiry is None or row.expiry >= day:
                 contracts[row.security_id].append(row)  # Else it was gone, even if booked later
         was_open = {x for x, own in contracts.items() if _was_open(own, day)}
         kept = {(contracts[name][0].option_right, contracts[name][0].expiry) for name in was_open}

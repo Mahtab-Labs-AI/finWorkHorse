@@ -187,12 +187,12 @@ def test_the_real_rules_build_what_older_ones_withheld_and_log_each_closure_once
     conn: Connection, owner_engine: Engine, a: Holder, case: str, use_rules: UseRules
 ) -> None:
     """Every closure of these cases needs a split, which version 1 withheld, or an option, which
-    version 3 did. Version 4 still did in OP19 and OP20. L03's split still has no quantity before
+    version 3 did. Version 4 still did in OP19 to OP21. L03's split has no quantity before
     it, as if saved before the column existed."""
     folders = {"L": stored.FIXTURES, "P": splits.FIXTURES, "O": options.FIXTURES}
     folder = folders.get(case[0], golden.FIXTURES)
     version, rule = (3, withhold_options) if case[0] in "OC" else (1, withhold_splits)
-    if case in ("OP19", "OP20"):
+    if case in ("OP19", "OP20", "OP21"):
         version = 4
     use_rules(version, rule)
     account_id, ids = load(conn, owner_engine, a, case, folder)
