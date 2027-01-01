@@ -1,0 +1,4 @@
+"Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Amount"
+"06/10/2026","Buy","ALDX","EXAMPLE TEXT","10","$5.00","","-$50.00"
+"06/10/2026","Buy","BIRX","EXAMPLE TEXT","10","$5.00","","-$50.00"
+"06/09/2026","Journal","","EXAMPLE TEXT","","","","$7.00"

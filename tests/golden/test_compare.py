@@ -4,7 +4,7 @@ import cProfile
 import json
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
@@ -13,13 +13,13 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from api.importers.compare import SavedRow, compare
+from api.importers.compare import Comparison, SavedRow, compare
 from api.importers.rows import ParsedFile
 from api.importers.schwab import WORDS, read_schwab
 from api.tests.importers.test_schwab import file
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "imports" / "compare"
-CASES = [f"C{n:02d}" for n in range(1, 6)]
+CASES = [f"C{n:02d}" for n in range(1, 9)]
 MATCHED = {"Bought": "Buy"}
 BOTH = MATCHED | {"Purchased": "Buy"}
 
@@ -29,18 +29,27 @@ def parse(case: str, name: str) -> ParsedFile:
     return read_schwab(data, words=MATCHED if (case, name) == ("C03", "second") else None)
 
 
-def saved(parsed: ParsedFile, lines: tuple[int, ...] | None = None) -> list[SavedRow]:
+def saved(parsed: ParsedFile, lines: Collection[int] | None = None) -> list[SavedRow]:
     """The rows of a file as the database gives them back, or only those that start on `lines`."""
     rows = {}
     for item in parsed.transactions:
-        days = item.trade_date, item.posted_date
-        rows[item.lines[0]] = SavedRow(item.row_hash, item.broker_label, *days)
+        hashed = {"qty_before": item.qty_before, "row_hash": item.row_hash}
+        rows[item.lines[0]] = SavedRow(**asdict(item.facts), **hashed)
     for row in parsed.review:
-        if row.can_save and row.posted_date and row.row_hash:
+        if row.can_save and row.facts and row.row_hash:
             # An action that the app doesn't know could be private text, so it isn't saved (#297)
-            label = row.cells[1] if row.cells[1] in WORDS.known else None
-            rows[row.line] = SavedRow(row.row_hash, label, row.posted_date, row.posted_date)
+            facts = asdict(row.facts)
+            if facts["label"] not in WORDS.known:
+                facts["label"] = None
+            rows[row.line] = SavedRow(**facts, qty_before=None, row_hash=row.row_hash)
     return [row for line, row in rows.items() if lines is None or line in lines]
+
+
+def asked(found: Comparison) -> list[list[object]]:
+    return [
+        [item.kind, item.saved, item.new, list(item.lines)] + ["both in the file"] * item.in_file
+        for item in found.questions
+    ]
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -48,7 +57,8 @@ def test_compare_golden(case: str) -> None:
     for order, expected in json.loads((FIXTURES / case / "expected.json").read_text()).items():
         name, before = order.split(" after ")
         found = compare(parse(case, name), saved(parse(case, before)))
-        assert json.loads(json.dumps(asdict(found))) == expected, order
+        result = json.loads(json.dumps(asdict(found))) | {"questions": asked(found)}
+        assert result == {"questions": []} | expected, order
 
 
 @pytest.mark.parametrize("name", ["first", "second"])
@@ -56,12 +66,16 @@ def test_compare_golden(case: str) -> None:
 def test_the_same_file_twice_changes_nothing(case: str, name: str) -> None:
     parsed = parse(case, name)
     first, again = compare(parsed, []), compare(parsed, saved(parsed))
-    assert (first.known, first.missing) == ((), 0)
-    assert (again.known, again.new, again.missing) == (first.new, (), 0)
+    assert (first.known, first.questions, first.missing) == ((), (), 0)
+    assert (again.known, again.new, again.questions, again.missing) == (first.new, (), (), 0)
 
 
 def buy(action: str, day: str = "06/10/2026") -> list[str]:
     return [day, action, "ALDX", "X", "10", "$5.00", "", "-$50.00"]
+
+
+def cells(symbol: str, qty: str = "10") -> list[str]:
+    return ["06/10/2026", "Buy", symbol, "X", qty, "$5.00", "", f"-${int(qty) * 5}.00"]
 
 
 @pytest.mark.parametrize("before", [[], ["Buy"], ["Buy", "Bought"]])
@@ -89,12 +103,114 @@ def test_two_words_that_are_matched_at_different_times() -> None:
 
 
 def test_a_row_is_missing_on_its_posted_date() -> None:
-    """Or on its trade date, if it was saved before there were posted dates."""
-    trade, posted = date(2026, 6, 10), date(2026, 6, 11)
-    rows = [SavedRow("a", "Buy", trade, posted), SavedRow("b", "Buy", trade, None)]
-    for day, missing in (("06/10/2026", rows[1:]), ("06/11/2026", rows[:1])):
-        parsed = read_schwab(file(buy("Buy", day)))
-        assert [compare(parsed, [row]).missing for row in rows] == [row in missing for row in rows]
+    before = saved(read_schwab(file(buy("Sell", "06/11/2026 as of 06/10/2026"))))
+    for day, missing in (("06/10/2026", 0), ("06/11/2026", 1)):
+        assert compare(read_schwab(file(buy("Buy", day))), before).missing == missing
+
+
+def test_a_row_saved_without_its_action_is_asked_about() -> None:
+    """Nobody knows which action it had, so also if its ticker or posted date is another one."""
+    late, row = "06/11/2026 as of 06/10/2026", buy("Bought")
+    before = saved(read_schwab(file(row)))
+    for new, question in (
+        (buy("Buy"), ["action", None, "Buy"]),
+        ([*row[:2], "BIRX", *row[3:]], ["ticker", "ALDX", "BIRX"]),
+        ([late, *row[1:]], ["posted_date", "2026-06-10", "2026-06-11"]),
+    ):
+        found = compare(read_schwab(file(new)), before)
+        assert (asked(found), found.new) == ([[*question, [2]]], ())
+
+
+def test_a_match_that_the_user_removed_is_asked_about() -> None:
+    before = saved(read_schwab(file(buy("Bought")), words=MATCHED))
+    found = compare(read_schwab(file(buy("Bought"))), before)
+    assert (asked(found), found.new) == ([["hidden", None, None, [2]]], ())
+
+
+def test_a_matched_word_counts_as_the_known_one() -> None:
+    """The saved row has its file's word, and here only its ticker is another one."""
+    before = saved(read_schwab(file(buy("Bought")), words=MATCHED))
+    found = compare(read_schwab(file(cells("BIRX")), words=MATCHED), before)
+    assert (asked(found), found.new) == ([["ticker", "ALDX", "BIRX", [2]]], ())
+
+
+def test_a_row_is_asked_about_each_saved_row_that_it_could_be() -> None:
+    before = saved(read_schwab(file(cells("ALDX"), cells("GUMX"), buy("Sell"))))
+    one, two = [["ticker", "GUMX"], ["ticker", "ALDX"]], ["action", "Sell", "Buy"]
+    found = compare(read_schwab(file(cells("BIRX"))), before)
+    assert asked(found) == [[*name, "BIRX", [2]] for name in one]
+    # Two equal rows could be one each
+    found = compare(read_schwab(file(cells("BIRX"), cells("BIRX"))), before)
+    assert asked(found) == [[*one[0], "BIRX", [3]], [*one[1], "BIRX", [2]]]
+    found = compare(read_schwab(file(buy("Buy"))), before[:1] + before[2:])
+    assert asked(found) == [["ticker", "GUMX", "ALDX", [2]], [*two, [2]]]
+
+
+def test_rows_share_a_question_only_if_it_shows_what_differs() -> None:
+    def bonds(*names: str) -> ParsedFile:
+        return read_schwab(file(*(cells(name, str(n)) for n, name in enumerate(names, start=1))))
+
+    found = compare(bonds("000000CC3", "000000DD4"), saved(bonds("000000AA1", "000000BB2")))
+    assert asked(found) == [["hidden", None, None, [3]], ["hidden", None, None, [2]]]
+
+
+def test_one_more_row_than_was_saved_is_new() -> None:
+    old, new = cells("ALDX"), cells("BIRX")
+    found = compare(read_schwab(file(new, new)), saved(read_schwab(file(old))))
+    assert (asked(found), found.new) == ([["ticker", "ALDX", "BIRX", [3]]], (2,))
+
+
+def test_a_saved_sale_is_compared_with_a_row_in_review() -> None:
+    """Saved with a sign, and as OAK.B. In review it has the file's numbers and OAK/B."""
+    sale = ["06/10/2026", "Sell", "OAK/B", "X", "10", "$5.00", "", "$50.00"]
+    parsed = read_schwab(file([sale[0], "Sold", *sale[2:]]))
+    found = compare(parsed, saved(read_schwab(file(sale))))
+    assert asked(found) == [["action", "Sell", "Sold", [2]]]
+
+
+def test_two_cusips_are_asked_about_without_showing_them() -> None:
+    before = saved(read_schwab(file(cells("000000AA1"))))
+    found = compare(read_schwab(file(cells("000000BB2"))), before)
+    assert asked(found) == [["hidden", None, None, [2]]]
+    assert "000000" not in repr(found)
+
+
+@pytest.mark.parametrize("amount", ["-$50.00", "$50.00"])  # The second can't be a purchase
+def test_a_question_shows_the_words_of_the_files_but_nothing_private(amount: str) -> None:
+    before = saved(read_schwab(file([*buy("Sell")[:-1], amount])))
+    for action, shown in (("Bought", "Bought"), ("Payee Jane Example", None)):
+        row = [*buy(action)[:-1], amount]
+        found = compare(read_schwab(file(row), words=MATCHED), before)
+        assert asked(found) == [["action", "Sell", shown, [2]]]
+
+
+def test_another_row_of_as_many_shares_on_the_day_of_a_split_is_new() -> None:
+    row = ["06/11/2026", "Expired", "ELMX 06/05/2026 20.00 P", "X", "30", "", "", ""]
+    assert compare(read_schwab(file(row)), saved(parse("C08", "first"))).new == (2,)
+
+
+def test_halves_of_two_splits_are_two_questions() -> None:
+    top, new, old = (FIXTURES / "C08" / "first.csv").read_text().splitlines()
+    other = [new.replace("ALDX", "BIRX"), old.replace("CC3", "DD4")]
+    other = [line.replace("ALDER", "BIRCH").replace("30", "60") for line in other]
+    both = read_schwab("\n".join([top, new, old, *other]).encode())
+    found = compare(read_schwab("\n".join([top, new, other[0]]).encode()), saved(both))
+    assert asked(found) == [["split", None, None, [3]], ["split", None, None, [2]]]
+
+
+def test_a_whole_split_under_another_ticker_is_not_half_a_split() -> None:
+    top, new, old = (FIXTURES / "C08" / "first.csv").read_text().splitlines()
+    rows = [new.replace("Reverse Split", "Stock Split").replace('"30"', '"600"')]
+    rows += [old.replace('"Reverse Split"', '"Stock Split Adj"').replace("XXXREVERSE", " FORWARD")]
+    before = saved(read_schwab("\n".join([top, *rows]).encode()))
+    data = "\n".join([top, *rows]).replace("ALDX", "GUMX").encode()
+    assert asked(compare(read_schwab(data), before)) == [["ticker", "ALDX", "GUMX", [2]]]
+
+
+def test_a_split_that_the_user_added_next_to_its_half_is_known() -> None:
+    half, whole = parse("C08", "second"), parse("C08", "first")
+    found = compare(whole, saved(half) + saved(whole))
+    assert (found.new, found.known, asked(found), found.missing) == ((), (2,), [], 0)
 
 
 @pytest.mark.parametrize("meaning", ["dividend", "Cash Dividend"])
@@ -121,6 +237,14 @@ def test_two_spellings_of_which_one_is_matched_are_two_rows() -> None:
     for before, new in ((file(buy("Bought")), 1), (both, 0)):
         found = compare(parsed, saved(read_schwab(before)))
         assert (len(found.new), len(found.known), found.missing) == (new, 2 - new, 0)
+    # The new one is the one whose own hash isn't saved, because the database refuses a second one
+    assert compare(parsed, saved(read_schwab(file(buy("Bought"))))).new == (3,)
+
+
+def test_the_known_row_is_the_one_with_the_saved_word() -> None:
+    before = saved(read_schwab(file(buy("Bought"))))
+    found = compare(read_schwab(file(buy("Bought"), buy("Buy")), words=MATCHED), before)
+    assert (found.new, found.known) == ((3,), (2,))
 
 
 def test_nothing_private_is_printed() -> None:
@@ -188,8 +312,10 @@ def test_overlapping_files_in_any_order_give_the_same_rows_as_one(
         words = [{}, {matched[0]: "Buy"}, BOTH][sum(number >= at for at in later)]
         parsed = read_schwab(file(*map(line, exported)), words=words)
         found = compare(parsed, stored)
-        assert len(found.new) + len(found.known) == len(exported)
-        stored += saved(parsed, found.new)
-        added += [exported[place - 2] for place in found.new]
+        # Each question is answered with "It is another one, add it"
+        new = {*found.new, *(place for item in found.questions for place in item.lines)}
+        assert len(new) + len(found.known) == len(exported)
+        stored += saved(parsed, new)
+        added += [exported[place - 2] for place in new]
     assert counted(added) == counted(rows)
     assert len({row.row_hash for row in stored}) == len(stored)  # The database refuses a second one
