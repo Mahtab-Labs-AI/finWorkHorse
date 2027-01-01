@@ -1,0 +1,3 @@
+txn_id,security_id,reason,row_type,qty_unmatched,proceeds_unmatched
+t2,IDX,unsupported_type,reorganization,,
+t3,IDX-C100,unclear_term,sell_to_close,,

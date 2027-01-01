@@ -8,7 +8,7 @@ Golden files: fixtures/lots/stored/, options/, splits/ and renames/.
 """
 
 from collections import defaultdict, deque
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -17,6 +17,7 @@ from typing import Literal, cast
 from analytics.lots import (
     Action,
     Lot,
+    LotBook,
     Side,
     Split,
     Term,
@@ -37,8 +38,10 @@ BUYING = {("option_assignment", "P"), ("option_exercise", "C")}  # The other two
 SHORT = {"sell_to_open", "buy_to_close"}
 TRADES = {"buy", "sell", "buy_to_open", "sell_to_close", *SHORT}
 OPTION_TRADES = TRADES - {"buy", "sell"}
-# On a stock, these can also be about its options: the exchange changes them, or one was assigned
-ADJUSTING = {"split", "reorganization", "other"}
+OPTIONS = OPTION_TRADES | {"option_expiration"}
+ADJUSTING = {"split", "reorganization"}  # The exchange can change the options on the stock too
+UNDERLYINGS = SHARES | {"index"}
+OPENING = {"buy_to_open", "sell_to_open", "transfer_in"}
 ZERO = Decimal(0)
 
 
@@ -60,6 +63,7 @@ class StoredTransaction:
     accrued_interest: Decimal | None
     option_right: str | None = None  # Only for an option: C or P
     underlying_type: str | None = None  # Only for an option: the asset type of its underlying
+    expiry: date | None = None  # Only for an option
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +93,7 @@ class ClosureRow:
     cost: Money
     premium_carried: Money
     realized_pnl: Money
-    term: Term
+    term: Term | None  # Null for an option on an index (ADR-0014 section 5)
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +108,7 @@ class FlagRow:
         "unsupported_asset",
         "needs_review",
         "ticker_change",
+        "unclear_term",
     ]
     row_type: TransactionType
     qty_unmatched: Qty | None = None
@@ -126,7 +131,8 @@ def build_lots(
     """Build the lots of one account from all its transactions, in any order.
 
     A security with a row that can't be used gets flags only: its lots could look right and be
-    wrong. A flag without a security warns about the account and withholds nothing.
+    wrong. A flag without a security warns about the account and withholds nothing. Neither do
+    `insufficient_lots` and `unclear_term`.
 
     `changes` are the ticker changes that the user confirmed, in any order. The lots, closures and
     flags of a changed security are under its last ticker.
@@ -136,8 +142,8 @@ def build_lots(
         raise ValueError("two transactions of the account have the same date and seq")
     rows = {row.txn_id: _renamed(row, changes) for row in transactions}
     renamed = {id for each in changes for id in (each.old_security_id, each.new_security_id)}
-    adjusted = {row.security_id for row in rows.values() if row.type in ADJUSTING}
-    flags = [flag for row in rows.values() for flag in _unusable(row, renamed, adjusted)]
+    unknown = {row.security_id for row in rows.values() if row.type == "other"}
+    flags = [flag for row in rows.values() for flag in _unusable(row, renamed, unknown)]
     flags += dict.fromkeys(
         FlagRow(row.txn_id, ticker, "ticker_change", row.type)
         for row, ticker, _ in unfit(transactions, changes)
@@ -152,7 +158,10 @@ def build_lots(
     expired = [row for row in rows.values() if row.type == "option_expiration"]
     options += sorted(expired, key=lambda row: row.seq)
     ordered = [row for row in [*splits, *trades, *options] if row.security_id not in withheld]
-    book = match_fifo(_to_event(row, number) for number, row in enumerate(ordered, 1))
+    adjusted = _adjusted(options, rows, withheld)
+    flags += adjusted
+    withheld = {flag.security_id for flag in adjusted}
+    book = _match(row for row in ordered if row.security_id not in withheld)
     sides = {lot.open_txn_id: lot.side for lot in book.lots}
     closures = [
         ClosureRow(
@@ -164,10 +173,12 @@ def build_lots(
             cost=closure.cost,
             premium_carried=quantize_money(Decimal(0)),  # Only an assignment or exercise has one
             realized_pnl=closure.realized_pnl,
-            term=closure.term,
+            term=None if rows[closure.close_txn_id].underlying_type == "index" else closure.term,
         )
         for closure in book.closures
     ]
+    unclear = dict.fromkeys(rows[each.close_txn_id] for each in closures if each.term is None)
+    flags += [FlagRow(x.txn_id, x.security_id, "unclear_term", x.type) for x in unclear]
     for flag in book.flags:
         row = rows[flag.txn_id]
         amount = flag.proceeds_unmatched
@@ -176,6 +187,74 @@ def build_lots(
         amounts = (flag.qty_unmatched, amount)
         flags.append(FlagRow(row.txn_id, row.security_id, flag.flag, row.type, *amounts))
     return LotRows([to_row(lot) for lot in book.lots], closures, flags)
+
+
+def _match(rows: Iterable[StoredTransaction]) -> LotBook:
+    return match_fifo(_to_event(row, number) for number, row in enumerate(rows, 1))
+
+
+def _adjusted(
+    options: Sequence[StoredTransaction],
+    rows: Mapping[str, StoredTransaction],
+    withheld: Collection[str | None],
+) -> list[FlagRow]:
+    """A flag for each contract that a split or reorganization of its stock makes unclear.
+
+    The exchange changes a contract that was open, and our rows don't show how. At a split it keeps
+    its right and expiry, so it can have become any contract with the same ones that is traded from
+    that day on. At a reorganization nothing is sure, also not for the options on another stock
+    that has such a row. Both come before the market opens: a contract closed on that day was still
+    open. `options` are the trades and expiries in order, also `withheld` ones.
+    """
+    events = [
+        row
+        for row in rows.values()
+        if row.type in ADJUSTING and row.asset_type in SHARES and row.security_id is not None
+    ]
+    if not events:
+        return []
+    affected = {row.security_id for row in events}
+    option_rows = [
+        row
+        for row in rows.values()
+        if row.underlying_id in affected and row.type not in OPTIONS and not _is_cash(row)
+    ]
+    option_rows.extend(row for row in options if row.underlying_id in affected)
+    # On one date a transfer in comes last, so that in doubt a contract was open
+    option_rows.sort(key=lambda row: (row.trade_date, row.type == "transfer_in"))
+    by_underlying = defaultdict[str | None, list[StoredTransaction]](list)
+    for row in option_rows:
+        by_underlying[row.underlying_id].append(row)
+
+    found = dict[FlagRow, None]()
+    for event in events:
+        day = event.trade_date
+        contracts = defaultdict[str | None, list[StoredTransaction]](list)
+        for row in by_underlying[event.security_id]:
+            if row.expiry is None or row.expiry >= day:
+                contracts[row.security_id].append(row)  # Else it was gone, even if booked later
+        was_open = {x for x, own in contracts.items() if _was_open(own, day)}
+        kept = {(contracts[name][0].option_right, contracts[name][0].expiry) for name in was_open}
+        for name, own in contracts.items():
+            same = event.type == "reorganization" or (own[0].option_right, own[0].expiry) in kept
+            unclear = name in was_open or (same and own[-1].trade_date >= day)
+            if unclear and name not in withheld:
+                found[FlagRow(event.txn_id, name, "needs_review", event.type)] = None
+    return list(found)
+
+
+def _was_open(rows: Sequence[StoredTransaction], day: date) -> bool:
+    """Whether the contract with these rows was open when that day began."""
+    before = [row for row in rows if row.trade_date < day]
+    if len(before) < len(rows) and rows[len(before)].type not in OPENING:
+        return True  # If nothing was left, it was bought before our rows start
+    if any(row.type not in OPTIONS or _bad_expiry(row) for row in before):
+        return True  # The engine can't take it, so nobody knows
+    return any(lot.qty_remaining for lot in _match(before).lots)
+
+
+def _bad_expiry(row: StoredTransaction) -> bool:
+    return row.type == "option_expiration" and (not row.qty or bool(row.amount))
 
 
 def to_row(lot: Lot) -> LotRow:
@@ -289,11 +368,12 @@ def _is_cash(row: StoredTransaction) -> bool:
 
 
 def _unusable(
-    row: StoredTransaction, renamed: Collection[str], adjusted: Collection[str | None]
+    row: StoredTransaction, renamed: Collection[str], unknown: Collection[str | None]
 ) -> list[FlagRow]:
     """The flags of a row that the engine can't take and that could change a position.
 
-    `renamed` are the tickers of all ticker changes, and `adjusted` those with an `ADJUSTING` row.
+    `renamed` are the tickers of all ticker changes. `unknown` are those with an `other` row, which
+    can be an assignment of any option on that stock (#50).
     """
     if row.type in ("buy", "sell"):
         if row.asset_type in SHARES and row.accrued_interest is None:
@@ -304,11 +384,11 @@ def _unusable(
             return [FlagRow(row.txn_id, row.security_id, "needs_review", row.type)]
         if row.qty_before > 0:  # Below zero is a short position, which has no lots until #190
             return []
-    if row.asset_type == "option" and row.type in OPTION_TRADES | {"option_expiration"}:
+    if row.asset_type == "option" and row.type in OPTIONS:
         if row.underlying_id in renamed:  # Its later rows can name another contract (ADR-0015)
             return [FlagRow(row.txn_id, row.security_id, "ticker_change", row.type)]
-        if row.underlying_type in SHARES and row.underlying_id not in adjusted:
-            if row.type == "option_expiration" and (not row.qty or row.amount):
+        if row.underlying_type in UNDERLYINGS and row.underlying_id not in unknown:
+            if _bad_expiry(row):
                 return [FlagRow(row.txn_id, row.security_id, "needs_review", row.type)]
             if row.accrued_interest is None:
                 return []

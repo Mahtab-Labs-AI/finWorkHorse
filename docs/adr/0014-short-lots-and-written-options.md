@@ -82,7 +82,13 @@ Closures are economic records on the trade date, not Form 1099-B lines. For shor
 
 **Cash-settled options,** such as those on SPX, deliver no shares. The option closes at the cash amount, and nothing is carried.
 
-**Adjusted contracts,** which deliver something other than the standard shares, are flagged for review. Until #291, so is every option on a stock that has a split, a reorganization or an unknown (`other`) row in the same account. Known limit: if the account never held the stock, its file may not show a split, and the old contract stays open without a flag (*added in #290*).
+**Adjusted contracts,** which deliver something other than the standard shares, are flagged for review. Our rows don't show how the exchange changes a contract, so these rules hold until there is a broker sample (*added in #290, changed in #291*):
+
+- **A contract that was open when its stock was split or reorganized** is flagged `needs_review` and gets no lots, closures or other flags. The date is that of the row of the split or reorganization, and both come before the trades and expiries of their day: a contract closed or expired on that day was still open, and after a split one opened on it is new. A contract closed before keeps its P&L, and so does one whose expiry date is before that day, even if the broker books its expiry later. If a contract's first row from that day on closes it without a lot, it was open too. The same goes for a contract with an earlier row that the engine can't take, such as an assignment.
+- **A contract it can have become** is withheld too: any option on the same stock with the same right and expiry that is traded on or after that day. In a 2:1 split, 1 call at 60 becomes 2 calls at 30. If the account also trades the 30 call, its first sale closes the older contracts, which our rows don't show.
+- **After a reorganization,** every option on that stock that is traded on or after that day is withheld. A merger can move contracts between stocks and change their terms, and there is no broker sample yet.
+- **An unknown (`other`) row on the stock** withholds all its options. It can be an assignment of any of them.
+- **Known limit:** if the account never held the stock, its file may not show a split. The old contract then stays open without a flag. And if the rows close more of a contract than they open, either all before the split or after it was first opened again, nothing says whether older ones were open at the split. It then keeps its lots with the flag `insufficient_lots`, as shares do.
 
 ### 4. When a short lot opens
 
@@ -109,7 +115,7 @@ Closures are economic records on the trade date, not Form 1099-B lines. For shor
 | Bought option sold or expired | By days held, like shares |
 | Option assigned or exercised, shares delivered | Null: it has no gain or loss |
 | Equity option assigned or exercised, settled in cash | Like a sale: `short` if written, by days held if bought |
-| Section 1256 contract, such as an SPX option | Null with a flag: tax treats it as 60% long and 40% short term |
+| Section 1256 contract, such as an SPX option | Null with a flag: tax treats it as 60% long and 40% short term. The app takes every option whose underlying is an index (`asset_type` `index`) for one, and flags each closing transaction `unclear_term`. Lots and P&L are as usual (*added in #291*) |
 | Shares sold through assignment or exercise | By days the shares were held |
 | Short shares bought back | `short`. The tax rule looks at how long the delivered shares were held ([26 CFR 1.1233-1](https://www.law.cornell.edu/cfr/text/26/1.1233-1)), and shares bought to cover are normally delivered at once |
 | Short shares, when the account also held long lots of the same security while the short was open | Null with a flag: special rules can make a loss long term |
