@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 
+from api.importers import row_hash
 from api.importers.reader import ImportFileError, Line, different_columns
 from api.schemas.activity import TransactionType
 
@@ -237,6 +238,9 @@ def map_words(bank: KnownWords, lines: list[Line], words: Mapping[str, str]) -> 
     replaces, or our type for a new kind of row. Any other new word is left for review."""
     for word, meaning in words.items():
         _check_word(bank, word, meaning)
+    meanings = {(row_hash.word(word), meaning) for word, meaning in words.items()}
+    if len(dict(meanings)) < len(meanings):
+        raise MappingError("Two spellings of one word are matched to two meanings.")
     kinds: dict[str, TransactionType] = {kind: kind for kind in bank.kinds}
     mapped = []
     for line in lines:

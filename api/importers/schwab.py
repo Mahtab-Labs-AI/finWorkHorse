@@ -5,7 +5,7 @@ dividends and bank transfers among them.
 """
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
@@ -34,7 +34,7 @@ from api.importers.reader import (
     require_rows,
     us_date,
 )
-from api.importers.row_hash import Values, joined_hash, row_hashes, row_values
+from api.importers.row_hash import Values, joined_hash, row_hashes, row_values, word
 from api.importers.rows import ImportedTransaction, ParsedFile, Reason, ReviewRow
 from api.schemas.activity import TransactionType
 
@@ -84,8 +84,12 @@ JOURNAL = "Journal"  # Cash moved to or from another account
 WITHOUT_SYMBOL = {"Bank Interest"}
 # The action of the new shares' row, and of the old shares' row right below it.
 SPLITS = {"Reverse Split": "Reverse Split", "Stock Split": "Stock Split Adj"}
+SPLIT_WORDS = {word(action) for pair in SPLITS.items() for action in pair}
+NEAR = 10  # Of the splits of one day, how many lines apart the two lines of one can be
+OPTION_TRADES = ("Buy to Open", "Sell to Open", "Buy to Close", "Sell to Close")
+PAID = {word(action) for action in (*TRADES, *CASH, JOURNAL, *OPTION_TRADES, "Cash In Lieu")}
 REVIEW: dict[str, Reason] = {
-    **dict.fromkeys(("Buy to Open", "Sell to Open", "Buy to Close", "Sell to Close"), "option"),
+    **dict.fromkeys(OPTION_TRADES, "option"),
     **dict.fromkeys(("Expired", "Assigned", "Exchange or Exercise"), "option"),
     **dict.fromkeys(("Reorganized Issue", "Mandatory Reorg Exc"), "corporate_action"),
     **dict.fromkeys(("Stock Merger", "Spin-off", "Cash In Lieu"), "corporate_action"),
@@ -131,10 +135,7 @@ def read_schwab(
     require_rows(lines)
     renamed = mapping is not None and renames_numbers(LAYOUT, mapping)
     try:
-        # A mapped row of the wrong length may have another date in the date's place
-        _require_newest_first(
-            [line for line in lines if mapping is None or len(line.cells) == len(COLUMNS)]
-        )
+        _require_newest_first(lines)
     except ImportFileError:
         if mapping is None or mapping.columns["Date"] == "Date":
             raise
@@ -158,20 +159,58 @@ def read_schwab(
                 transactions.append(item)
             except NeedsReviewError as error:
                 cells = line.original or line.cells
-                review.append(ReviewRow(line.number, error.reason, cells, row_hash=None))
+                review.append(ReviewRow(line.number, error.reason, cells, None, *_posted(line)))
     return _with_hashes(lines, ParsedFile(list(_in_order(transactions)), review))
 
 
 def _with_hashes(lines: list[Line], parsed: ParsedFile) -> ParsedFile:
     values = {line.number: found for line in lines if (found := _hash_values(line))}
     hashes = row_hashes(READER, values)
+    # As they were before the user matched their words
+    came = {
+        line.number: (*found[:2], word(line.label), *found[3:])
+        for line in lines
+        if line.label and (found := values.get(line.number))
+    }
+    earlier = row_hashes(READER, values | came)
+    # Another spelling of a matched word isn't matched, but had the same hashes before
+    now = {found: values[line] for line, found in came.items()}
+    equal = defaultdict(list)
+    splits = defaultdict(list)
+    for number, own in hashes.items():  # Oldest first
+        found = values[number]
+        equal[now.get(found, found)].append((number, own, earlier[number]))
+        if found[2] in SPLIT_WORDS:
+            splits[found[:2]].append(number)
     return ParsedFile(
         [
             replace(item, row_hash=joined_hash(READER, [hashes[line] for line in item.lines]))
             for item in parsed.transactions
         ],
         [replace(row, row_hash=hashes.get(row.line)) for row in parsed.review],
+        list(equal.values()),
+        {
+            joined_hash(READER, [hashes[new], hashes[old]]): (new, old)
+            for day in splits.values()
+            for place, old in enumerate(day, start=1)
+            for new in day[place : place + NEAR]
+        },
     )
+
+
+def _posted(line: Line) -> tuple[date | None, bool]:
+    """The posted date, and whether the row can be saved."""
+    if len(line.cells) != len(COLUMNS):
+        return None, False
+    try:
+        posted, _ = _dates(line.cells[0])
+    except NeedsReviewError:
+        return None, False
+    try:
+        amount = money(line.cells[-1])
+    except NeedsReviewError:
+        return posted, False
+    return posted, amount is not None or not (line.kind or word(line.cells[1]) in PAID)
 
 
 def _hash_values(line: Line) -> Values | None:
@@ -230,6 +269,8 @@ def _require_newest_first(lines: list[Line]) -> None:
     """The order within a day comes from the file, so a file that was sorted again can't be used."""
     posted = []
     for line in lines:
+        if len(line.cells) != len(COLUMNS):
+            continue  # A malformed row may have another value in the date column
         try:
             posted.append(us_date(line.cells[0].partition(" as of ")[0]))
         except NeedsReviewError:
