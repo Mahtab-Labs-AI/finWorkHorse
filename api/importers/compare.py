@@ -7,18 +7,32 @@ that differs from a saved one in a single word or date still counts as new: #296
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import Decimal
+from uuid import UUID
 
-from api.importers.rows import ParsedFile
+from sqlalchemy import Connection, text
+
+from api.importers.rows import Facts, ParsedFile
+
+# Row-level security shows all of the user's accounts, so the account is named. A row in review has
+# the symbol and numbers of its file. Rows from before there were posted dates count on their trade
+# date.
+SAVED = """
+    SELECT t.broker_label, CASE WHEN r.txn_id IS NULL THEN s.ticker ELSE r.symbol END, t.trade_date,
+           coalesce(t.posted_date, t.trade_date), coalesce(r.qty, t.qty),
+           coalesce(r.price, t.price), coalesce(r.fees, t.fees), t.amount, t.qty_before, t.row_hash
+    FROM transactions t LEFT JOIN securities s ON s.id = t.security_id
+    LEFT JOIN import_review_rows r ON r.txn_id = t.id AND r.user_id = t.user_id
+    WHERE t.account_id = :account_id ORDER BY t.trade_date, t.seq, t.id
+"""
 
 
 @dataclass(frozen=True, slots=True)
-class SavedRow:
+class SavedRow(Facts):
     """A saved transaction. The label is None for a row in review with an action we don't know."""
 
+    qty_before: Decimal | None  # Of a split
     row_hash: str = field(repr=False)
-    label: str | None = field(repr=False)
-    trade_date: date
-    posted_date: date | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,13 +43,17 @@ class Comparison:
     stops: tuple[int, ...]  # Lines that can't be saved, so the whole file is refused
 
 
+def saved_rows(conn: Connection, account_id: UUID) -> list[SavedRow]:
+    return [SavedRow(*row) for row in conn.execute(text(SAVED), {"account_id": account_id})]
+
+
 def compare(parsed: ParsedFile, saved: Sequence[SavedRow]) -> Comparison:
     covered, claimed = _find(parsed, {row.row_hash for row in saved})
     rows = {item.lines for item in parsed.transactions}
     dates = [item.posted_date for item in parsed.transactions]
     for row in parsed.review:
-        if row.posted_date is not None:
-            dates.append(row.posted_date)
+        if row.facts:
+            dates.append(row.facts.posted_date)
         if row.can_save or row.line in covered:
             rows.add((row.line,))
     fresh = {lines for lines in rows if not covered.issuperset(lines)}
@@ -44,7 +62,7 @@ def compare(parsed: ParsedFile, saved: Sequence[SavedRow]) -> Comparison:
     return Comparison(
         new=_first(fresh),
         known=_first(rows - fresh),
-        missing=sum(first <= (row.posted_date or row.trade_date) <= last for row in gone),
+        missing=sum(first <= row.posted_date <= last for row in gone),
         stops=_first((row.line,) for row in parsed.review if (row.line,) not in rows),
     )
 

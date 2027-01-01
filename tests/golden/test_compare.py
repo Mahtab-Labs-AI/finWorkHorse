@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from api.importers.compare import SavedRow, compare
-from api.importers.rows import ParsedFile
+from api.importers.rows import Facts, ParsedFile
 from api.importers.schwab import WORDS, read_schwab
 from api.tests.importers.test_schwab import file
 
@@ -33,13 +34,15 @@ def saved(parsed: ParsedFile, lines: tuple[int, ...] | None = None) -> list[Save
     """The rows of a file as the database gives them back, or only those that start on `lines`."""
     rows = {}
     for item in parsed.transactions:
-        days = item.trade_date, item.posted_date
-        rows[item.lines[0]] = SavedRow(item.row_hash, item.broker_label, *days)
+        hashed = {"qty_before": item.qty_before, "row_hash": item.row_hash}
+        rows[item.lines[0]] = SavedRow(**asdict(item.facts), **hashed)
     for row in parsed.review:
-        if row.can_save and row.posted_date and row.row_hash:
+        if row.can_save and row.facts and row.row_hash:
             # An action that the app doesn't know could be private text, so it isn't saved (#297)
-            label = row.cells[1] if row.cells[1] in WORDS.known else None
-            rows[row.line] = SavedRow(row.row_hash, label, row.posted_date, row.posted_date)
+            facts = asdict(row.facts)
+            if facts["label"] not in WORDS.known:
+                facts["label"] = None
+            rows[row.line] = SavedRow(**facts, qty_before=None, row_hash=row.row_hash)
     return [row for line, row in rows.items() if lines is None or line in lines]
 
 
@@ -89,12 +92,9 @@ def test_two_words_that_are_matched_at_different_times() -> None:
 
 
 def test_a_row_is_missing_on_its_posted_date() -> None:
-    """Or on its trade date, if it was saved before there were posted dates."""
-    trade, posted = date(2026, 6, 10), date(2026, 6, 11)
-    rows = [SavedRow("a", "Buy", trade, posted), SavedRow("b", "Buy", trade, None)]
-    for day, missing in (("06/10/2026", rows[1:]), ("06/11/2026", rows[:1])):
-        parsed = read_schwab(file(buy("Buy", day)))
-        assert [compare(parsed, [row]).missing for row in rows] == [row in missing for row in rows]
+    before = saved(read_schwab(file(buy("Sell", "06/11/2026 as of 06/10/2026"))))
+    for day, missing in (("06/10/2026", 0), ("06/11/2026", 1)):
+        assert compare(read_schwab(file(buy("Buy", day))), before).missing == missing
 
 
 @pytest.mark.parametrize("meaning", ["dividend", "Cash Dividend"])
@@ -121,6 +121,22 @@ def test_two_spellings_of_which_one_is_matched_are_two_rows() -> None:
     for before, new in ((file(buy("Bought")), 1), (both, 0)):
         found = compare(parsed, saved(read_schwab(before)))
         assert (len(found.new), len(found.known), found.missing) == (new, 2 - new, 0)
+
+
+def test_what_a_row_in_review_says() -> None:
+    """A number that can't be read and a CUSIP stay out, and the word is the file's own."""
+    days = "06/11/2026 as of 06/10/2026"
+    rows = [
+        [days, "Bought", "OAK/B", "X", "10", "5.00", "$x", "$50.00"],  # A purchase never pays
+        [days, "Example Action", "000000CC3", "X", "", "", "", ""],
+    ]
+    parsed = read_schwab(file(*rows), words=MATCHED)
+    traded, posted = date(2026, 6, 10), date(2026, 6, 11)
+    numbers = Decimal(10), Decimal(5), None, Decimal(50)
+    assert [row.facts for row in parsed.review] == [
+        Facts("Bought", "OAK/B", traded, posted, *numbers),
+        Facts("Example Action", None, traded, posted, None, None, None, None),
+    ]
 
 
 def test_nothing_private_is_printed() -> None:
