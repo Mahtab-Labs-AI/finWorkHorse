@@ -6,7 +6,7 @@ dividends and bank transfers among them.
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
@@ -35,7 +35,7 @@ from api.importers.reader import (
     us_date,
 )
 from api.importers.row_hash import Values, joined_hash, row_hashes, row_values, word
-from api.importers.rows import ImportedTransaction, ParsedFile, Reason, ReviewRow
+from api.importers.rows import SYMBOL, Facts, ImportedTransaction, ParsedFile, Reason, ReviewRow
 from api.schemas.activity import TransactionType
 
 READER = "schwab"  # Part of every row_hash, so it can never change
@@ -159,7 +159,7 @@ def read_schwab(
                 transactions.append(item)
             except NeedsReviewError as error:
                 cells = line.original or line.cells
-                review.append(ReviewRow(line.number, error.reason, cells, None, *_posted(line)))
+                review.append(ReviewRow(line.number, error.reason, cells, None, *_facts(line)))
     return _with_hashes(lines, ParsedFile(list(_in_order(transactions)), review))
 
 
@@ -198,19 +198,27 @@ def _with_hashes(lines: list[Line], parsed: ParsedFile) -> ParsedFile:
     )
 
 
-def _posted(line: Line) -> tuple[date | None, bool]:
-    """The posted date, and whether the row can be saved."""
+def _facts(line: Line) -> tuple[Facts | None, bool]:
+    """What the row says, and whether it can be saved."""
     if len(line.cells) != len(COLUMNS):
         return None, False
+    dates, action, symbol, _, *numbers, amount = line.cells
     try:
-        posted, _ = _dates(line.cells[0])
+        posted, trade = _dates(dates)
     except NeedsReviewError:
         return None, False
+    qty, price = (_or_none(quantity, cell) for cell in numbers[:2])
+    fees, cash = _or_none(money, numbers[2]), _or_none(money, amount)
+    known = symbol if re.fullmatch(SYMBOL, symbol) else None
+    facts = Facts(line.label or action, known, trade, posted, qty, price, fees, cash)
+    return facts, cash is not None or not (amount or line.kind or word(action) in PAID)
+
+
+def _or_none(read: Callable[[str], Decimal | None], cell: str) -> Decimal | None:
     try:
-        amount = money(line.cells[-1])
+        return read(cell)
     except NeedsReviewError:
-        return posted, False
-    return posted, amount is not None or not (line.kind or word(line.cells[1]) in PAID)
+        return None
 
 
 def _hash_values(line: Line) -> Values | None:

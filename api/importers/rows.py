@@ -24,6 +24,12 @@ Reason = Literal[
     "unreadable",
 ]
 
+# The symbols that can be saved for a row in review (import_review_rows, migration 0017).
+SYMBOL = (
+    "[A-Z]{1,5}([/.][A-Z]{1,3}){0,2}"
+    "|[A-Z]{1,6}([/.][A-Z])?[0-9]? [0-9]{2}/[0-9]{2}/[0-9]{4} [0-9.,]{1,16} [CP]"
+)
+
 # Never quote the file here: messages reach logs, and a cell can hold anything.
 MESSAGES: dict[Reason, str] = {
     "amount_mismatch": "The amount doesn't match the quantity, price and fees.",
@@ -39,6 +45,20 @@ MESSAGES: dict[Reason, str] = {
     "unknown_action": "The importer doesn't know this action.",
     "unreadable": "A date or number can't be read.",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class Facts:
+    """What a row says, as far as it can be saved, to compare it with a saved row (#51)."""
+
+    label: str | None = field(repr=False)  # The file's word. None for one that wasn't saved
+    symbol: str | None  # None also for one that is never saved, such as a CUSIP
+    trade_date: date
+    posted_date: date
+    qty: Decimal | None
+    price: Decimal | None
+    fees: Decimal | None
+    amount: Decimal | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +87,11 @@ class ImportedTransaction:
     # New columns that the user keeps: (label, text). Shown, never used in a calculation
     extra: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
+    @property
+    def facts(self) -> Facts:
+        numbers = self.qty, self.price, self.fees, self.amount
+        return Facts(self.broker_label, self.symbol, self.trade_date, self.posted_date, *numbers)
+
 
 @dataclass(frozen=True, slots=True)
 class ReviewRow:
@@ -75,7 +100,7 @@ class ReviewRow:
     cells: tuple[str, ...] = field(repr=False)  # As in the file, to show to its owner
     # As for a transaction. None without a readable date, or with other columns
     row_hash: str | None = field(repr=False)
-    posted_date: date | None  # None if the dates or columns can't be read
+    facts: Facts | None  # None if the dates or columns can't be read
     can_save: bool  # Requires readable dates, the right columns and a valid amount when needed
 
     @property
