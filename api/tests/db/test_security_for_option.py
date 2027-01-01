@@ -56,8 +56,8 @@ def test_each_term_makes_another_contract(conn: Connection, root: str) -> None:
 
 
 INDEXES = {
-    **{"SPX": "SPX SPXO SPXW", "XSP": "XSP", "NDX": "NDX NDXP", "XND": "XND", "RUT": "RUT RUTW"},
-    **{"MRUT": "MRUT", "DJX": "DJX DJXW", "OEX": "OEX XEO", "VIX": "VIX VIXW"},
+    **{"SPX": "SPX SPXO SPXPM SPXW", "XSP": "XSP", "NDX": "NDX NDXP", "XND": "XND"},
+    **{"RUT": "RUT RUTW", "MRUT": "MRUT", "DJX": "DJX DJXW", "OEX": "OEX XEO", "VIX": "VIX VIXW"},
 }
 
 

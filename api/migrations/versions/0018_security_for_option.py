@@ -16,11 +16,11 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 FUNCTION = "public.security_for_option(text, date, numeric, text, date)"
-# Each index, and every symbol that its options trade under. Only a migration adds to this list. As
-# TICKER rows they also stop security_for_ticker from adding one of them as a stock. The exchanges'
-# specifications give each of them a multiplier of 100.
+# Each index, and the symbols that its options trade or traded under (SPXPM until May 2017). Only a
+# migration adds to this list. As TICKER rows they also stop security_for_ticker from adding one of
+# them as a stock. The exchanges' specifications and filings give each a multiplier of 100.
 INDEXES = {
-    "SPX": ("S&P 500 Index", ("SPX", "SPXO", "SPXW")),
+    "SPX": ("S&P 500 Index", ("SPX", "SPXO", "SPXPM", "SPXW")),
     "XSP": ("Mini-SPX Index", ("XSP",)),
     "NDX": ("Nasdaq-100 Index", ("NDX", "NDXP")),
     "XND": ("Nasdaq-100 Micro Index", ("XND",)),
