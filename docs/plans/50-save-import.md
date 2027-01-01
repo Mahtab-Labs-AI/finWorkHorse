@@ -92,14 +92,15 @@ I tried a new export in which the bank shows an old purchase under a new ticker.
 | Case | Example | When it asks |
 | --- | --- | --- |
 | Only the action differs (decided on #51) | Saved: "Cash Dividend" 12.00 for AAA. New: "Qualified Dividend" 12.00, same day | Always |
-| Only the ticker or the posted date differs | Saved: 10 AAA bought on 2 March. New: 10 BBB bought on 2 March | If the saved row isn't in the file, also when it is from before the file's first day. If both are in the file, both are real |
+| Only the ticker or the posted date differs (a row with another trade date is new) | Saved: 10 AAA bought on 2 March. New: 10 BBB bought on 2 March | If the saved row isn't in the file, also when it is from before the file's first day. If both are in the file, both are real |
 | Nothing that is saved differs | Saved: 10 shares with one CUSIP. New: with another. Or the user removed the match of a word | As above, without saying what differs |
 | Half a split | One file has only one of a split's two lines, another has both | Always, whichever was saved first |
 
 The answers are "It is the same, leave it out" and "It is another one, add it". The answer isn't stored, so a later file with the same row asks again.
 
 - **One question per pair of tickers or actions, not one per row,** if it can show what differs. Otherwise each row has its own, because one answer could be wrong for some of them.
-- **A row can be in more than one question,** if it resembles more than one saved row, up to about 10 of each kind. If any answer is "It is the same", the row is left out. Of equal rows, as many are left out as there are such answers.
+- **A row can be in more than one question,** if it resembles more than one saved row, up to about 10 of each kind. If any answer is "It is the same", the row is left out.
+- **"It is the same" leaves out as many rows as the question lists,** one for each saved row. If two such answers list the same line, the second leaves out another of the equal rows. Example: two saved purchases of 10 AAA are now two purchases of 10 BBB. That is one question with two lines, and the answer leaves out both.
 - **If the similar saved row is also in the file,** it is a question of its own, marked as such, because the two are probably really different.
 - **If half of a split is already saved,** leaving out the whole split isn't enough. The app stops and explains how to fix it with undo (#297, #298).
 

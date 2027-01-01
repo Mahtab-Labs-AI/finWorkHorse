@@ -25,6 +25,7 @@ Kind = Literal["action", "ticker", "posted_date", "split", "hidden"]
 type _Name = tuple[str | None, str | None]  # To compare, and to show
 type _View = tuple[tuple[object, ...], _Name]
 type _Shares = tuple[date, Decimal]
+type _Alike = tuple[int, Decimal | None, Decimal | None, str | None]
 NOTHING: _Name = (None, None)
 ZERO = Decimal(0)
 OTHER = ("ticker", "posted_date")
@@ -57,8 +58,8 @@ class Question:
     """Are these new rows the saved ones, with only this changed? One for each pair of names, or for
     each row if they can't be shown. A row in two questions could be one of two saved rows.
 
-    Equal rows (ParsedFile.equal) share the saved rows they could be. So if two questions with the
-    same line are answered with "the same", a second equal row is left out too (#297)."""
+    "The same" leaves out as many rows as the question lists, one for each saved row. If two such
+    answers list the same line, the second leaves out another of its equal rows (#297)."""
 
     kind: Kind
     saved: str | None = field(repr=False)  # None if it can't be shown
@@ -136,8 +137,9 @@ def _questions(
     known: Iterable[Facts],
     gone: Sequence[SavedRow],
 ) -> list[Question]:
-    """For each new row, the saved rows that differ from it in a single word or date. Two rows that
-    are both in the file are both real, but for one that differs only in the action (#51)."""
+    """For each new row, the saved rows that differ from it only in the action, ticker or posted
+    date. One with another trade date is new. Two rows that are both in the file are both real,
+    but for one that differs only in the action (#51)."""
 
     def action(row: Facts) -> _Name:
         if row.label is None:
@@ -159,7 +161,7 @@ def _questions(
     splits: set[_Shares] = set()
     pieces: set[_Shares] = set()
     for row in gone:
-        for kind, (rest, name) in _views(row, action(row)).items():
+        for kind, (rest, name) in _views(row, action(row), row.qty_before).items():
             index[kind, rest][name, False] += 1
         if row.qty_before:
             splits |= _both(row, row.qty_before)
@@ -169,26 +171,22 @@ def _questions(
         rest, name = _views(facts, action(facts))["action"]
         index["action", rest][name, True] += 1
 
-    whole = {
-        item.lines: _both(item.facts, item.qty_before)
-        for item in parsed.transactions
-        if item.qty_before
-    }
+    before = {item.lines: item.qty_before for item in parsed.transactions if item.qty_before}
     group = {line: place for place, rows in enumerate(parsed.equal) for line, *_ in rows}
     asked: dict[tuple[Kind, str | None, str | None, bool, object], set[int]] = defaultdict(set)
-    equal: dict[object, tuple[Facts, list[int]]] = {}
+    equal: dict[_Alike, tuple[Facts, list[int]]] = {}
     for lines, facts in sorted(fresh.items(), reverse=True):  # Oldest first
-        other = whole[lines] & pieces if lines in whole else piece(facts) & splits
+        other = _both(facts, before[lines]) & pieces if lines in before else piece(facts) & splits
         if lines in half or other:
             asked["split", None, None, False, lines].add(lines[0])
         if lines not in half:
-            same = group[lines[0]], len(lines), action(facts)[0]
+            same = group[lines[0]], facts.qty, before.get(lines), action(facts)[0]
             equal.setdefault(same, (facts, []))[1].append(lines[0])
 
     # A saved row without its action could have had any, so its ticker and date are compared too
     looks = {
-        same: [*_views(facts, action(facts)).items()]
-        + [view for view in _views(facts, NOTHING).items() if view[0] in OTHER]
+        same: [*_views(facts, action(facts), same[2]).items()]
+        + [view for view in _views(facts, NOTHING, same[2]).items() if view[0] in OTHER]
         for same, (facts, _) in equal.items()
     }
     rivals = Counter(look for views in looks.values() for look in views)
@@ -214,10 +212,11 @@ def _both(row: Facts, before: Decimal) -> set[_Shares]:
     return {(row.trade_date, abs(qty)) for qty in (before, before + (row.qty or ZERO))}
 
 
-def _views(row: Facts, action: _Name) -> dict[Kind, _View]:
+def _views(row: Facts, action: _Name, before: Decimal | None = None) -> dict[Kind, _View]:
     """For each kind of question: all that must be equal, and the one thing that isn't."""
     qty = None if row.qty is None else abs(row.qty)  # A saved sale has a sign, a file has none
-    numbers = row.trade_date, qty, row.price, row.fees or ZERO, row.amount or ZERO
+    shares = qty, before and abs(before)  # Splits of other numbers of shares aren't alike
+    numbers = row.trade_date, shares, row.price, row.fees or ZERO, row.amount or ZERO
     ticker = row.symbol and row.symbol.replace("/", ".")
     posted = row.posted_date
     return {

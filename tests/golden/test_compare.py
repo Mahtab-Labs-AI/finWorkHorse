@@ -316,6 +316,27 @@ def test_a_split_and_an_equal_single_line_are_not_equal_rows() -> None:
     assert asked(found) == [["split", None, None, [5]], ["ticker", "ALDX", "GUMX", [2]]]
 
 
+def test_a_row_with_another_number_or_trade_date_is_new() -> None:
+    row = ["06/10/2026", "Example Action", "ALDX", "X", "30", "$5.00", "$1.00", "$9.00"]
+    before = saved(read_schwab(file(row)))
+    for place, other in enumerate(("40", "$6.00", "$2.00", "$8.00"), start=4):
+        new = [*row[:place], other, *row[place + 1 :]]
+        assert compare(read_schwab(file(new)), before).new == (2,)
+    new = ["06/10/2026 as of 06/09/2026", *row[1:]]
+    assert compare(read_schwab(file(new)), before).new == (2,)
+
+
+def test_splits_of_other_numbers_of_shares_are_not_almost_equal() -> None:
+    data = (FIXTURES / "C08" / "first.csv").read_bytes()  # 300 shares become 30
+    other = (
+        data.replace(b'"300"', b'"400"').replace(b'"-300"', b'"-400"').replace(b'"30"', b'"130"')
+    )
+    assert other.count(b"400") == other.count(b"130") == 1
+    for new in (other, other.replace(b"ALDX", b"GUMX")):  # As many shares fewer
+        found = compare(read_schwab(new), saved(read_schwab(data)))
+        assert (asked(found), found.new) == ([], (2,))
+
+
 def test_as_many_shares_as_a_split_never_hide_the_real_question() -> None:
     moved = ["06/11/2026", "Example Action", "BIRX", "X", "30", "", "", ""]
     data = (FIXTURES / "C08" / "first.csv").read_bytes()
