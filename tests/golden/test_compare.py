@@ -20,7 +20,7 @@ from api.importers.schwab import WORDS, read_schwab
 from api.tests.importers.test_schwab import file
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "imports" / "compare"
-CASES = [f"C{n:02d}" for n in range(1, 9)]
+CASES = [f"C{n:02d}" for n in range(1, 11)]
 MATCHED = {"Bought": "Buy"}
 BOTH = MATCHED | {"Purchased": "Buy"}
 
@@ -226,6 +226,15 @@ def test_half_a_split_gets_no_other_question() -> None:
     assert asked(found) == [["split", None, None, [2]]]
 
 
+def test_half_a_split_is_found_if_its_posted_date_changed() -> None:
+    data = (FIXTURES / "C08" / "first.csv").read_bytes()
+    late = b"\n".join(data.splitlines()[:2]).replace(b"2026", b"2026 as of 06/11/2026")
+    found = compare(
+        read_schwab(late.replace(b"06/11/2026 as", b"06/12/2026 as")), saved(read_schwab(data))
+    )
+    assert asked(found) == [["split", None, None, [2]]]
+
+
 def test_a_whole_split_under_another_ticker_is_not_half_a_split() -> None:
     top, new, old = (FIXTURES / "C08" / "first.csv").read_text().splitlines()
     rows = [new.replace("Reverse Split", "Stock Split").replace('"30"', '"600"')]
@@ -325,14 +334,30 @@ def test_a_split_and_an_equal_single_line_are_not_equal_rows() -> None:
     assert asked(found) == [["split", None, None, [5]], ["ticker", "ALDX", "GUMX", [2]]]
 
 
-def test_a_row_with_another_number_or_trade_date_is_new() -> None:
+def test_a_row_with_another_number_is_new() -> None:
     row = ["06/10/2026", "Example Action", "ALDX", "X", "30", "$5.00", "$1.00", "$9.00"]
     before = saved(read_schwab(file(row)))
     for place, other in enumerate(("40", "$6.00", "$2.00", "$8.00"), start=4):
         new = [*row[:place], other, *row[place + 1 :]]
         assert compare(read_schwab(file(new)), before).new == (2,)
-    new = ["06/10/2026 as of 06/09/2026", *row[1:]]
-    assert compare(read_schwab(file(new)), before).new == (2,)
+
+
+def test_another_trade_date_is_asked_about_like_another_ticker() -> None:
+    late = "06/10/2026 as of 06/09/2026"
+    dates = ["trade_date", "2026-06-10", "2026-06-09"]
+    # As many of the equal rows as were saved, also if the action wasn't
+    for action in ("Buy", "Example Action"):
+        before = saved(read_schwab(file(buy(action), buy(action))))
+        found = compare(read_schwab(file(*[buy("Buy", late)] * 3)), before)
+        assert (asked(found), found.new) == ([[*dates, [4, 3]]], (2,))
+    # Another posted date or ticker too is more than one difference
+    for other in (buy("Buy", "06/11/2026"), [late, *cells("BIRX")[1:]]):
+        assert compare(read_schwab(file(other)), before).new == (2,)
+    # Many similar tickers don't hide it
+    names = [f"A{letter}" for letter in "ABCDEFGHIJKLMNO"]
+    before = saved(read_schwab(file(*map(cells, names), [late, *cells("ALDX")[1:]])))
+    found = compare(read_schwab(file(cells("ALDX"))), before)
+    assert Counter(item.kind for item in found.questions) == {"ticker": 11, "trade_date": 1}
 
 
 def test_splits_of_other_numbers_of_shares_are_not_almost_equal() -> None:

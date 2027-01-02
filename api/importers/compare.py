@@ -21,14 +21,14 @@ from api.importers.schwab import SPLIT_WORDS, WORDS
 
 # "split": only one line of a split is saved, or in the file. "hidden": what differs isn't saved,
 # such as a CUSIP.
-Kind = Literal["action", "ticker", "posted_date", "split", "hidden"]
+Kind = Literal["action", "ticker", "posted_date", "trade_date", "split", "hidden"]
 type _Name = tuple[str | None, str | None]  # To compare, and to show
 type _View = tuple[tuple[object, ...], _Name]
-type _Shares = tuple[date, Decimal]
+type _Shares = tuple[str, date, Decimal]
 type _Alike = tuple[int, Decimal | None, Decimal | None, str | None]
 NOTHING: _Name = (None, None)
 ZERO = Decimal(0)
-OTHER = ("ticker", "posted_date")
+OTHER = ("ticker", "posted_date", "trade_date")
 MOST = 10  # Saved rows that one new row is asked about, for each kind
 KNOWN = {word(action) for action in WORDS.known}
 NO_SPLIT = KNOWN - SPLIT_WORDS
@@ -137,9 +137,9 @@ def _questions(
     known: Iterable[Facts],
     gone: Sequence[SavedRow],
 ) -> list[Question]:
-    """For each new row, the saved rows that differ from it only in the action, ticker or posted
-    date. One with another trade date is new. Two rows that are both in the file are both real,
-    but for one that differs only in the action (#51)."""
+    """For each new row, the saved rows that differ from it only in the action, ticker, posted
+    date or trade date. Two rows that are both in the file are both real, but for one that differs
+    only in the action (#51)."""
 
     def action(row: Facts) -> _Name:
         if row.label is None:
@@ -155,7 +155,7 @@ def _questions(
         """What the row says, if it could be one line of a split."""
         if row.price is not None or row.amount or not row.qty or action(row)[0] in NO_SPLIT:
             return set()
-        return {(row.trade_date, abs(row.qty))}
+        return _shares(row, row.qty)
 
     index: dict[object, Counter[tuple[_Name, bool]]] = defaultdict(Counter)
     splits: set[_Shares] = set()
@@ -209,19 +209,26 @@ def _questions(
 
 def _both(row: Facts, before: Decimal) -> set[_Shares]:
     """A split's old shares and its new ones."""
-    return {(row.trade_date, abs(qty)) for qty in (before, before + (row.qty or ZERO))}
+    return _shares(row, before, before + (row.qty or ZERO))
+
+
+def _shares(row: Facts, *numbers: Decimal) -> set[_Shares]:
+    """On both dates, because either of them can change."""
+    days = ("trade", row.trade_date), ("posted", row.posted_date)
+    return {(kind, day, abs(qty)) for kind, day in days for qty in numbers}
 
 
 def _views(row: Facts, action: _Name, before: Decimal | None = None) -> dict[Kind, _View]:
     """For each kind of question: all that must be equal, and the one thing that isn't."""
     qty = None if row.qty is None else abs(row.qty)  # A saved sale has a sign, a file has none
     shares = qty, before and abs(before)  # Splits of other numbers of shares aren't alike
-    numbers = row.trade_date, shares, row.price, row.fees or ZERO, row.amount or ZERO
+    numbers = shares, row.price, row.fees or ZERO, row.amount or ZERO
     ticker = row.symbol and row.symbol.replace("/", ".")
-    posted = row.posted_date
+    traded, posted = row.trade_date, row.posted_date
     return {
-        "hidden": ((numbers, action[0], ticker, posted), NOTHING),
-        "ticker": ((numbers, action[0], posted), (ticker, row.symbol)),
-        "posted_date": ((numbers, action[0], ticker), (posted.isoformat(), posted.isoformat())),
-        "action": ((numbers, ticker, posted), action),
+        "hidden": ((numbers, action[0], ticker, traded, posted), NOTHING),
+        "ticker": ((numbers, action[0], traded, posted), (ticker, row.symbol)),
+        "posted_date": ((numbers, action[0], ticker, traded), (str(posted), str(posted))),
+        "trade_date": ((numbers, action[0], ticker, posted), (str(traded), str(traded))),
+        "action": ((numbers, ticker, traded, posted), action),
     }

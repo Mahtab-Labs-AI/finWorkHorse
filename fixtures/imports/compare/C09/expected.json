@@ -1,0 +1,4 @@
+{
+  "second after first": {"new": [3], "known": [4], "questions": [["trade_date", "2026-06-10", "2026-06-09", [2]]], "missing": 1, "stops": []},
+  "first after second": {"new": [], "known": [3], "questions": [["trade_date", "2026-06-09", "2026-06-10", [2]]], "missing": 2, "stops": []}
+}

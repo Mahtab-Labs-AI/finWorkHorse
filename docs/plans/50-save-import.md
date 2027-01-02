@@ -92,9 +92,9 @@ I tried a new export in which the bank shows an old purchase under a new ticker.
 | Case | Example | When it asks |
 | --- | --- | --- |
 | Only the action differs (decided on #51) | Saved: "Cash Dividend" 12.00 for AAA. New: "Qualified Dividend" 12.00, same day | Always |
-| Only the ticker or the posted date differs (a row with another trade date is new) | Saved: 10 AAA bought on 2 March. New: 10 BBB bought on 2 March | If the saved row isn't in the file, also when it is from before the file's first day. If both are in the file, both are real |
+| Only the ticker, the posted date or the trade date differs (trade date added on 2027-01-02) | Saved: 10 AAA bought on 2 March. New: 10 BBB bought on 2 March | If the saved row isn't in the file, also when it is from before the file's first day. If both are in the file, both are real |
 | Nothing that is saved differs | Saved: 10 shares with one CUSIP. New: with another. Or the user removed the match of a word | As above, without saying what differs |
-| Half a split | One file has only one of a split's two lines, another has both | Always, whichever was saved first |
+| Half a split | One file has only one of a split's two lines, another has both | Always, whichever was saved first, also if one of its two dates differs |
 
 The answers are "It is the same, leave it out" and "It is another one, add it". The answer isn't stored, so a later file with the same row asks again.
 
