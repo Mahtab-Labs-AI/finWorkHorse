@@ -53,9 +53,10 @@ ADD_ROW = """
 ADD_REVIEW = """
     INSERT INTO import_review_rows
         (user_id, account_id, txn_id, reason, line, symbol, qty, price, fees)
-    SELECT user_id, account_id, id, :reason, :line, :symbol, :file_qty, :file_price, :file_fees
-    FROM transactions WHERE import_batch_id = :batch_id AND row_hash = :row_hash
+    VALUES (:user_id, :account_id, :txn_id, :reason, :line, :symbol, :file_qty, :file_price,
+            :file_fees)
 """
+IDS = "SELECT row_hash, id FROM transactions WHERE import_batch_id = :batch_id"
 
 type Securities = Mapping[tuple[str, date], UUID | None]  # None if a person must decide
 
@@ -117,7 +118,11 @@ def save_import(
     order = _renumber(conn, account_id, parsed, new)
     conn.execute(text(ADD_ROW), [keys | row | {"seq": order[row["row_hash"]]} for row in new])
     # Only for the type `other`, which the database doesn't check
-    if review := [keys | row for row in new if row["type"] == "other"]:
+    ids = {row_hash: txn_id for row_hash, txn_id in conn.execute(text(IDS), keys)}
+    review = [
+        keys | row | {"txn_id": ids[row["row_hash"]]} for row in new if row["type"] == "other"
+    ]
+    if review:
         conn.execute(text(ADD_REVIEW), review)
     rebuild_lots(conn, account_id)
     after: dict[str, Value] = {"status": "committed", "kind": "transactions"}
