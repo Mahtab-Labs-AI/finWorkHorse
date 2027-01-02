@@ -17,3 +17,5 @@ question has its kind, the saved and the new word or date, and the rows. Without
 | C06 | Another action. Also when both rows are in the file (line 5 of the second file) |
 | C07 | Another ticker, and another posted date. The same purchase of another company, in both files, is no question |
 | C08 | Half a split: only the line of the new shares (second file) or of the old shares (third file) |
+| C09 | Another trade date, as in "posted as of traded". The same purchase on another trade date, in one file with the saved one, is no question |
+| C10 | Another trade date of a split, whole (second file) and only half of it (third file) |
