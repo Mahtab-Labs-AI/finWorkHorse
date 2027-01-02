@@ -226,6 +226,15 @@ def test_half_a_split_gets_no_other_question() -> None:
     assert asked(found) == [["split", None, None, [2]]]
 
 
+def test_half_a_split_is_found_if_its_posted_date_changed() -> None:
+    data = (FIXTURES / "C08" / "first.csv").read_bytes()
+    late = b"\n".join(data.splitlines()[:2]).replace(b"2026", b"2026 as of 06/11/2026")
+    found = compare(
+        read_schwab(late.replace(b"06/11/2026 as", b"06/12/2026 as")), saved(read_schwab(data))
+    )
+    assert asked(found) == [["split", None, None, [2]]]
+
+
 def test_a_whole_split_under_another_ticker_is_not_half_a_split() -> None:
     top, new, old = (FIXTURES / "C08" / "first.csv").read_text().splitlines()
     rows = [new.replace("Reverse Split", "Stock Split").replace('"30"', '"600"')]
@@ -341,9 +350,9 @@ def test_another_trade_date_is_asked_about_like_another_ticker() -> None:
         before = saved(read_schwab(file(buy(action), buy(action))))
         found = compare(read_schwab(file(*[buy("Buy", late)] * 3)), before)
         assert (asked(found), found.new) == ([[*dates, [4, 3]]], (2,))
-    # Another posted date too is more than one difference
-    found = compare(read_schwab(file(buy("Buy", "06/11/2026"))), before)
-    assert found.new == (2,)
+    # Another posted date or ticker too is more than one difference
+    for other in (buy("Buy", "06/11/2026"), [late, *cells("BIRX")[1:]]):
+        assert compare(read_schwab(file(other)), before).new == (2,)
     # Many similar tickers don't hide it
     names = [f"A{letter}" for letter in "ABCDEFGHIJKLMNO"]
     before = saved(read_schwab(file(*map(cells, names), [late, *cells("ALDX")[1:]])))
