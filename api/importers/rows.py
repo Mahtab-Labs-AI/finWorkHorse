@@ -118,3 +118,5 @@ class ParsedFile:
     equal: Sequence[Sequence[tuple[int, str, str]]] = field(default=(), repr=False)
     # The hash of each two neighbouring lines that could be one split, read as one or not
     joined: Mapping[str, tuple[int, int]] = field(default_factory=dict, repr=False)
+    # The words that the user matched, and the known ones as row_hash.word writes them
+    words: Mapping[str, str] = field(default_factory=dict, repr=False)

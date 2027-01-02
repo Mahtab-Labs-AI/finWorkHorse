@@ -160,7 +160,10 @@ def read_schwab(
             except NeedsReviewError as error:
                 cells = line.original or line.cells
                 review.append(ReviewRow(line.number, error.reason, cells, None, *_facts(line)))
-    return _with_hashes(lines, ParsedFile(list(_in_order(transactions)), review))
+    meant = {new: word(known) for new, known in (words or {}).items()}
+    return replace(
+        _with_hashes(lines, ParsedFile(list(_in_order(transactions)), review)), words=meant
+    )
 
 
 def _with_hashes(lines: list[Line], parsed: ParsedFile) -> ParsedFile:
