@@ -203,8 +203,9 @@ def test_a_question_shows_the_words_of_the_files_but_nothing_private(amount: str
 
 def test_another_row_of_as_many_shares_on_the_day_of_a_split_is_new() -> None:
     expired = ["06/11/2026", "Expired", "ELMX 06/05/2026 20.00 P", "X", "30", "", "", ""]
-    bought = ["06/11/2026", "Example Action", "BIRX", "X", "30", "$5.00", "", "-$150.00"]
-    for row in (expired, bought):
+    bought = ["06/11/2026", "Example Action", "BIRX", "X", "30", "$5.00", "", ""]
+    paid = ["06/11/2026", "Example Action", "BIRX", "X", "30", "", "", "-$150.00"]
+    for row in (expired, bought, paid):
         assert compare(read_schwab(file(row)), saved(parse("C08", "first"))).new == (2,)
 
 
@@ -215,6 +216,14 @@ def test_halves_of_two_splits_are_two_questions() -> None:
     both = read_schwab("\n".join([top, new, old, *other]).encode())
     found = compare(read_schwab("\n".join([top, new, other[0]]).encode()), saved(both))
     assert asked(found) == [["split", None, None, [3]], ["split", None, None, [2]]]
+
+
+def test_half_a_split_gets_no_other_question() -> None:
+    """A split of another ticker with the same numbers is saved too."""
+    data = (FIXTURES / "C08" / "first.csv").read_bytes()
+    half = saved(read_schwab(b"\n".join(data.splitlines()[:2])))
+    found = compare(read_schwab(data), half + saved(read_schwab(data.replace(b"ALDX", b"GUMX"))))
+    assert asked(found) == [["split", None, None, [2]]]
 
 
 def test_a_whole_split_under_another_ticker_is_not_half_a_split() -> None:

@@ -106,6 +106,10 @@ A row of a bank's file that the importer can't read is saved as a transaction of
 - **`qty`, `price` and `fees`** are the file's numbers without the signs of the API, in the transaction's currency. They are numeric columns, so other text can't get in.
 - A cell that doesn't fit stays null, and `line` points the user to it in their own file.
 - **The description is never saved.** The table has no column for free text.
+- **The action** is the transaction's `broker_label`, only if it is one that the app knows. Any other word could be private, also one that the user matched, so it stays null (#297).
+- **A ticker that `security_for_ticker` can't settle** puts all its rows of the file in review (`unclear_ticker`).
+
+**Saving an import (`api/importers/save.py`, #297).** One transaction holds the batch, the new rows, the rows in review, the lots and the audit entry. The tickers are looked up before it, in a transaction of their own. Nothing is written if the file has a line that can't be saved, if a question is open, if the account would have more than 5,000 transactions, or if all rows are already saved. The file isn't kept, so `file_key` is `not_kept`.
 
 ### Bonds
 
@@ -162,7 +166,7 @@ Benchmarks read `prices_daily.adj_close` so every comparison is total return.
 
 | Event | action / entity | before | after | Written by |
 | --- | --- | --- | --- | --- |
-| Import saved | `import_committed` / `import_batch` | status | status, account id, kind, row count | #50 |
+| Import saved | `import_committed` / `import_batch` | null | status, account id, kind, row count | #50 |
 | Import undone | `import_undone` / `import_batch` | status, account id, row count | status | #51 |
 | Ticker change confirmed or undone | `created` or `deleted` / `ticker_change` | null, or both security ids and first day | both security ids and first day, or null | #285 |
 | Edit | `created`, `edited` or `deleted` / the table | the changed fields | the changed fields | each edit feature |

@@ -60,6 +60,7 @@ def test_a_type_that_the_reader_cannot_check_is_refused(meaning: str) -> None:
     "word",
     [
         *("", "--", "12", "$5.00", "03/02/2026", "x" * 101, "person@example.test"),
+        *("Bou\0ght", "Bought\x1b", "=Bought", "+Bought"),  # Can't be saved, or could be a formula
         *("Transfer 1234567", "Transfer ...123", "Transfer 1234-5678", "Transfer x1234"),
         *("Name of payer", "To account", "Memo", "Description", "Home address"),
         *("Wire to beneficiary Jane Example", "Payee Jane Example", "Owner Jane Example"),

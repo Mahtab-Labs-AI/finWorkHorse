@@ -39,6 +39,18 @@ def row(kind: str, **other: Any) -> StoredTransaction:
 NO_SECURITY = {"security_id": None, "asset_type": None}
 
 
+def test_a_row_in_review_hides_the_lots_of_its_ticker() -> None:
+    """An import saves a row that it can't read as `other` (#297), so this must stay."""
+    rows = [
+        row("buy"),
+        row("other", qty=None, seq=2),
+        row("buy", txn_id="2", security_id="B", seq=3),
+    ]
+    found = build_lots(rows)
+    assert [lot.security_id for lot in found.lots] == ["B"]
+    assert found.flags == [FlagRow("other-1", "TEST", "unsupported_type", "other")]
+
+
 @pytest.mark.parametrize(
     ("changes", "unflagged"),
     [
