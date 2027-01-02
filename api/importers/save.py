@@ -191,6 +191,7 @@ def _renumber(
     that it came after. Returns the place of each row by its hash.
     """
     lines = {row_hash: pair[0] for row_hash, pair in parsed.joined.items()}
+    lines |= {before: line for rows in parsed.equal for line, _, before in rows}
     lines |= {own: line for rows in parsed.equal for line, own, _ in rows}
     days = list({row["trade_date"] for row in new})
     rows = [*conn.execute(text(DAYS), {"account_id": account_id, "days": days})]

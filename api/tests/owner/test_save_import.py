@@ -120,12 +120,16 @@ def test_rows_of_one_day_from_different_files_keep_their_order(
     for part in (file(sold), file(sold, BUY), file(DIVIDEND)):  # The last is without the others
         store(conn, account, read_schwab(part))
     assert rows(conn, account, 1, 2) == [[1, "buy"], [2, "sell"], [3, "dividend"]]
-    # A row whose word was matched since then has another hash, and keeps its place too
+    # A row whose word was matched since then has another hash, but the file still has it
     bought = changed(BUY, action="Bought", symbol="GUMX")
     store(conn, account, read_schwab(file(bought)))
     last = changed(BUY, quantity="4", amount="-$40.00")
     store(conn, account, read_schwab(file(last, bought, DIVIDEND), words=MATCHED))
     assert rows(conn, account, 2) == [["buy"], ["sell"], ["dividend"], ["other"], ["buy"]]
+    other = create_account(conn, _owner(conn, account))
+    store(conn, other, read_schwab(file(sold, bought)))
+    store(conn, other, read_schwab(file(bought, BUY), words=MATCHED))
+    assert rows(conn, other, 2) == [["buy"], ["other"], ["sell"]]
 
 
 def test_the_batch_and_the_audit_log(conn: Connection, account: UUID) -> None:
