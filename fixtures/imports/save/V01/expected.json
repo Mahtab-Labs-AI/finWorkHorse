@@ -1,0 +1,20 @@
+{
+  "orders": [["first"]],
+  "transactions": [
+    ["2026-06-08", 1, "deposit", "Journal", null, null, null, null, "2000", "0", null],
+    ["2026-06-08", 2, "buy", "Buy", "ALDX", "200", null, "5", "-1000", "0", null],
+    ["2026-06-09", 1, "dividend", "Cash Dividend", "ALDX", null, null, null, "12", "0", null],
+    ["2026-06-09", 2, "buy", "Buy", "ALDX", "100", null, "6", "-600", "0", null],
+    ["2026-06-10", 1, "other", "Buy to Open", null, null, null, null, "-125.65", "0", "option"],
+    ["2026-06-10", 2, "buy", "Buy", "OAK.B", "2", null, "5", "-10", "0", null],
+    ["2026-06-11", 1, "split", "Reverse Split", "ALDX", "-270", "300", null, "0", "0", null],
+    ["2026-06-11", 2, "dividend", "Cash Dividend", "OAK.B", null, null, null, "1", "0", null],
+    ["2026-06-12", 1, "sell", "Sell", "ALDX", "-10", null, "60", "599.5", "0.5", null],
+    ["2026-06-12", 2, "other", null, "OAK.B", null, null, null, "7", "0", "unknown_action"]
+  ],
+  "lots": [
+    ["ALDX", "2026-06-08", "20", "10", "1000", "500"],
+    ["ALDX", "2026-06-09", "10", "10", "600", "600"]
+  ],
+  "flags": [[null, "unsupported_type", "other"], ["OAK.B", "unsupported_type", "other"]]
+}
