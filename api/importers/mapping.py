@@ -31,6 +31,7 @@ _NOT_KEPT = re.compile(
 )
 # "Shareholder Distribution" is a kind of row
 _NOT_A_WORD = re.compile(rf"{_TEXT_OR_PERSON}|(?<!share)(?<!stock)(?<!unit)holder", re.IGNORECASE)
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # A zero character can't be saved
 _NOT_PLAIN = re.compile(r"short|cover|open|clos")  # A trade with a short position or an option
 _DATE = re.compile(
     r"(?:(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12][0-9]|3[01])/(?:19|20)[0-9]{2}"
@@ -177,7 +178,8 @@ def can_keep(text: str) -> bool:
 def can_match(word: str) -> bool:
     """Whether a word for a kind of row has no sign of a description or personal details."""
     return (
-        any(map(str.isalpha, word))
+        word[:1].isalpha()
+        and not _CONTROL.search(word)
         and not _NOT_A_WORD.search(word)
         and not looks_personal(word)
         and can_keep(word)

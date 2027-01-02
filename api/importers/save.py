@@ -2,14 +2,18 @@
 
 Both functions work in the caller's transaction and never commit. find_securities gets a short one
 of its own, before the save: it locks each ticker for everybody until its transaction ends.
+
+Part 2 of #297 must come before a route calls this: until then, an assigned option doesn't flag its
+stock, and a file with an open question is refused.
 """
 
+import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, replace
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal, NamedTuple
+from typing import Literal, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import Connection, text
@@ -34,8 +38,8 @@ ADD_BATCH = """
     RETURNING id
 """
 DAYS = """
-    SELECT id, trade_date, type, coalesce(posted_date, trade_date), row_hash, seq
-    FROM transactions WHERE account_id = :account_id AND trade_date = ANY(:days)
+    SELECT id, trade_date, type, coalesce(posted_date, trade_date), row_hash
+    FROM transactions WHERE account_id = :account_id AND trade_date = ANY(:days) ORDER BY seq
 """
 # One statement, because two rows of a day can change places
 RENUMBER = """
@@ -183,23 +187,27 @@ def _renumber(
 ) -> dict[object, int]:
     """Put each day that gets new rows in order: splits, then by posted date, then as in the file.
 
-    Saved rows that aren't in the file come before those of their posted date that are. Returns the
-    place of each row by its hash.
+    A saved row that isn't in the file, such as an export of one ticker, stays behind the saved row
+    that it came after. Returns the place of each row by its hash.
     """
     lines = {row_hash: pair[0] for row_hash, pair in parsed.joined.items()}
     lines |= {own: line for rows in parsed.equal for line, own, _ in rows}
     days = list({row["trade_date"] for row in new})
     rows = [*conn.execute(text(DAYS), {"account_id": account_id, "days": days})]
-    names = ("id", "trade_date", "type", "posted_date", "row_hash", "seq")
-    rows += [tuple(row.get(name, 0) for name in names) for row in new]
-
-    def place(row: Sequence[Any]) -> tuple[object, ...]:
-        _, day, kind, posted, row_hash, seq = row
-        return day, kind != "split", posted, row_hash in lines, -lines.get(row_hash, 0), seq
+    names = ("id", "trade_date", "type", "posted_date", "row_hash")
+    rows += [tuple(row.get(name) for name in names) for row in new]
+    behind: dict[object, int] = {}
+    places = {}
+    for _, day, kind, posted, row_hash in rows:
+        group = day, kind != "split", posted
+        if row_hash in lines:
+            behind[group] = -lines[row_hash]  # The file is newest first
+        # Without such a row it comes first
+        places[row_hash] = *group, behind.get(group, -sys.maxsize), row_hash not in lines
 
     count: Counter[object] = Counter()
     order, saved = {}, {}
-    for id_, day, _, _, row_hash, _ in sorted(rows, key=place):
+    for id_, day, _, _, row_hash in sorted(rows, key=lambda row: places[row[4]]):
         count[day] += 1
         order[row_hash] = count[day]
         if id_:

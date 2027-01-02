@@ -74,7 +74,7 @@ def account(conn: Connection, a: Holder) -> UUID:
     return create_account(conn, a.user_id)
 
 
-@pytest.mark.parametrize("case", ["V01", "V02"])
+@pytest.mark.parametrize("case", ["V01", "V02", "V03"])
 def test_save_golden(conn: Connection, a: Holder, case: str) -> None:
     expected = json.loads((FIXTURES / case / "expected.json").read_text())
     for order in expected["orders"]:
@@ -120,6 +120,12 @@ def test_rows_of_one_day_from_different_files_keep_their_order(
     for part in (file(sold), file(sold, BUY), file(DIVIDEND)):  # The last is without the others
         store(conn, account, read_schwab(part))
     assert rows(conn, account, 1, 2) == [[1, "buy"], [2, "sell"], [3, "dividend"]]
+    # A row whose word was matched since then has another hash, and keeps its place too
+    bought = changed(BUY, action="Bought", symbol="GUMX")
+    store(conn, account, read_schwab(file(bought)))
+    last = changed(BUY, quantity="4", amount="-$40.00")
+    store(conn, account, read_schwab(file(last, bought, DIVIDEND), words=MATCHED))
+    assert rows(conn, account, 2) == [["buy"], ["sell"], ["dividend"], ["other"], ["buy"]]
 
 
 def test_the_batch_and_the_audit_log(conn: Connection, account: UUID) -> None:
